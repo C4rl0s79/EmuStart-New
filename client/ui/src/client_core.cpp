@@ -1985,14 +1985,24 @@ void ClientCore::play(const QString& gameId, const QString& saves, const QString
 }
 
 // Miniatura mogła przyjść z innego urządzenia, więc dekoduje ją es-imgdec, a okno dostaje jego wynik.
-QString ClientCore::savePicture(const fs::path& picture) const {
-    constexpr std::uintmax_t kMaxPicture = std::uintmax_t{16} << 20U;
+QString ClientCore::savePicture(const fs::path& picture) {
     std::error_code ec;
-    if (picture.empty() || fs::file_size(picture, ec) > kMaxPicture || ec) {
+    const auto size = picture.empty() ? 0 : fs::file_size(picture, ec);
+    const auto time = picture.empty() || ec ? fs::file_time_type{} : fs::last_write_time(picture, ec);
+    if (picture.empty() || ec) {
         return {};
     }
-    std::ifstream in(picture, std::ios::binary);
-    const std::string bytes{std::istreambuf_iterator<char>(in), {}};
+    auto& [known_size, known_time, url] = save_pictures_[picture];
+    if (known_size == size && known_time == time) {
+        return url;
+    }
+    known_size = size;
+    known_time = time;
+    url.clear();
+    const std::string bytes = app::picture_bytes(picture);
+    if (bytes.empty()) {
+        return {};
+    }
     const fs::path dir = client_root_->data() / "images" / "podglad";
     const fs::path file = dir / ("zapis-" + crypto::to_hex(crypto::sha256(bytes)) + ".webp");
     if (!fs::exists(file, ec)) {
@@ -2011,7 +2021,8 @@ QString ClientCore::savePicture(const fs::path& picture) const {
             return {};
         }
     }
-    return QUrl::fromLocalFile(QString::fromStdWString(file.wstring())).toString();
+    url = QUrl::fromLocalFile(QString::fromStdWString(file.wstring())).toString();
+    return url;
 }
 
 void ClientCore::publishSaves(const QString& gameId, const QString& message) {

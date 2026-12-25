@@ -5,6 +5,51 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6d — kilku graczy na jednym komputerze, jeden gracz na wielu (zaakceptowany 2026-12-25)
+
+Wymóg użytkownika 2026-12-25: każdy użytkownik ma swoje ustawienia, grafiki, ustawienia emulatorów i zapisy. Jeden użytkownik może mieć
+wiele urządzeń, a z jednego urządzenia może korzystać wielu użytkowników.
+
+Stan obecny: zapisy, wybrane grafiki, kolekcje, serie, wybór emulatora i wersji należą do konta i wędrują między urządzeniami. Wspólne dla
+wszystkich na komputerze są ustawienia emulatorów, układ Decka, ukryte gry i serie oraz wygląd. Komputer pamięta jedno konto, a zmiana konta
+to ponowne łączenie z serwerem.
+
+Poprzednie wersje (EmustartNXT `profiles.py`, `ingame.py`): do przeniesienia są ustawienia emulatorów osobno dla gracza, lista wartości
+zależnych od komputera (ścieżki, karta graficzna, dźwięk), usuwanie haseł i tokenów z kopii, wykrywanie zmian zrobionych w samym
+emulatorze, historia 10 zmian z cofnięciem i PIN gracza. Pominięte: dowiązania folderów i blokada profilu, bo zapisy mają już foldery kont.
+
+| Krok | Zakres |
+|---|---|
+| 6d-1 | Kilka kont na jednym komputerze: wybór gracza przy starcie i w menu (pulpit, TV), dodanie i usunięcie konta, opcjonalny PIN. Gry, emulatory i pobrane pliki grafik są wspólne, reszta osobna |
+| 6d-2 | Ustawienia klienta dzielą się na konto (wygląd, ukryte gry i serie, układ Decka) i urządzenie (foldery, pady, limity pobierania). Część konta przechowuje serwer |
+| 6d-3 | Ustawienia emulatorów na konto: przed grą wczytane, po grze zapisane i wysłane. Wartości zależne od komputera zostają na nim, hasła i tokeny nie są wysyłane. Historia z cofnięciem |
+
+Start nowego gracza na komputerze: kopia wyborów grafik, wyglądu, układu Decka i ustawień emulatorów pierwszego gracza; późniejsze zmiany są
+osobne. Kto ma już własne na serwerze, dostaje swoje. Zapisy, hasła, konto RetroAchievements, ukryte gry, kolekcje i poprawki serii zaczynają
+się od zera. Bez hardlinków: emulator pisze w istniejącym pliku i zmieniłby ustawienia obu graczom, a pliki grafik są wspólne po sumie SHA-256.
+
+Zakres systemowy: każda tabela, plik i klucz ustawień klienta dostaje jednego właściciela, konto albo urządzenie; żadnego „wspólnego przez
+przypadek”.
+U innych użytkowników: jedno konto na komputerze działa bez dodatkowego pytania przy starcie.
+
+### Plan: 6c-3b — obrazki przy zapisach i zapisy Amigi bez plików systemowych
+
+Zgłoszenie użytkownika: przy zapisach z RetroArch nie widać zrzutu ekranu. Przyczyna: klient włączał obrazki stanów, ale nie zapis stanu przy
+wyjściu, więc bez ręcznego zapisu nie było czego pokazać. Przy okazji: gra z Amigi wysyłała jako zapis pliki systemowe WHDLoad.
+
+Poprzednie wersje (EmustartNXT `ingame.py`, `savebundles.py`, `savemgr.py`): przeniesione są zapis stanu przy każdym wyjściu z RetroArch
+z obrazkiem, brak samoczynnego wczytania, zrzut z wnętrza stanu PCSX2 i DuckStation oraz zapisy Amigi tylko z `WHDSaves`. Pominięte jest
+rozpoznawanie podfolderu gry w `WHDSaves`, bo tutaj każda gra ma własny folder.
+
+- RetroArch przy wyjściu zapisuje stan „Automatyczny” z obrazkiem. Gra dalej startuje od początku, chyba że gracz wybierze zapis.
+- Stany PS1 i PS2 pokazują obrazek, który emulator trzyma w środku pliku. Nowy format DuckStation (zstd) też, czego stara wersja nie umiała.
+- Pliki systemowe WHDLoad nie są wysyłane ani pobierane. Na dysku zostają; w starych paczkach na serwerze są pomijane.
+
+Czego nie zmienia: numerowanych stanów, slotów, kosza, serwera. Zapisy sprzed zmiany i rdzenie bez obsługi stanów dalej nie mają obrazka.
+Zakres systemowy: wszystkie rdzenie RetroArch przez wspólne ustawienia oraz wszystkie rodziny emulatorów z listą stanów (RetroArch, PCSX2,
+DuckStation); jedno miejsce odczytu obrazka i jedno miejsce wyłączania plików z paczki.
+U innych użytkowników: bez ustawiania czegokolwiek; po każdej grze wysyła się dodatkowo jeden stan.
+
 ### Plan: 8-22 — gry zainstalowane przez Steam i loga GOG i Steam w Decku
 
 Życzenie użytkownika 2026-12-25: pokazać to, co Steam już zainstalował, i uruchamiać te gry. Instalowanie i usuwanie zostaje w Steamie.

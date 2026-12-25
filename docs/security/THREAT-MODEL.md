@@ -598,6 +598,8 @@ Decyzje części 7–8 mają pierwszeństwo przed wpisami wyżej, gdzie się ró
   odpowiedź „brakuje” nie zdradza, co mają inne konta. Limity: 4 MiB na żądanie, 1 GiB i 1000 plików na paczkę, 20 GiB na konto
   razem ze spisami, 2 GiB wolnego miejsca na dysku,
   1200 żądań na minutę na urządzenie. Klient (6c-2) sprawdza nazwy i skróty przed zapisem u siebie.
+- **Obrazki stanów gry (6c-3b):** `es-imgdec` czyta też nagłówek stanu DuckStation (zstd): rozmiar i położenie sprawdzone przed
+  użyciem, bufor wyjściowy z limitu wymiarów. Stan mógł przyjść z innego urządzenia konta, więc klient sam go nie rozpakowuje.
 - **Animacje (7-2):** nowe parsery w `es-imgdec`: giflib, libwebpdemux i własne dzielenie APNG na klatki. Ta sama izolacja; limity: 64 MB,
   płótno 16 Mpx, 1000 klatek, 2048 Mpx łącznie, liczone przed zakodowaniem kolejnej klatki, i limit czasu procesu.
 - **Baza LaunchBox (7-11):** serwer łączy się z `gamesdb.launchbox-app.com` (lista hostów, HTTPS). Paczka do 1 GB, rozpakowanie w `es-extract`,

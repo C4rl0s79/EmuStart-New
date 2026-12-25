@@ -141,6 +141,9 @@ std::map<std::string, std::string> default_emu_policy(std::string_view family) {
             {"savestate_thumbnail_enable", "true"},
             {"quit_on_close_content", "2"},
             {"savestate_auto_index", "true"},
+            // Stan przy wyjściu, razem z obrazkiem do listy zapisów; sam się nie wczytuje.
+            {"savestate_auto_save", "true"},
+            {"savestate_auto_load", "false"},
             {"input_joypad_driver", "xinput"},
             {"input_enable_hotkey_btn", "7"},
             {"input_menu_toggle_btn", "nul"},

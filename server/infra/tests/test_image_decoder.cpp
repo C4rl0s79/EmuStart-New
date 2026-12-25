@@ -23,11 +23,14 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <zlib.h>
+#include <zstd.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace es::srv::infra;
@@ -326,6 +329,39 @@ TEST_CASE("es-imgdec: PNG, JPEG i WebP kodowane ponownie do WebP, bez powiekszan
     REQUIRE(migrate(db, server_migrations()).has_value());
     MediaStore store(dir.path() / "media", db);
     CHECK(store.add(img).has_value());
+}
+
+TEST_CASE("es-imgdec 6c-3b: obrazek ze stanu DuckStation", "[fast][imgdec]") {
+    const std::uint32_t w = 32;
+    const std::uint32_t h = 24;
+    const std::vector<std::uint8_t> px(std::size_t{w} * h * 4, 90);
+    const auto state = [&](std::uint32_t kind, const std::vector<std::uint8_t>& data, std::uint32_t size) {
+        std::vector<std::uint8_t> out(300, 0);
+        std::ranges::copy(std::string_view("DUCC"), out.begin());
+        std::size_t at = 180;
+        for (const std::uint32_t v : {kind, w, h, size, 300U}) {
+            for (int shift = 0; shift < 32; shift += 8) {
+                out[at++] = static_cast<std::uint8_t>(v >> shift);
+            }
+        }
+        out.insert(out.end(), data.begin(), data.end());
+        out.insert(out.end(), 50, 7);  // dalej są dane stanu
+        return out;
+    };
+    std::vector<std::uint8_t> packed(ZSTD_compressBound(px.size()));
+    packed.resize(ZSTD_compress(packed.data(), packed.size(), px.data(), px.size(), 1));
+    const auto size = static_cast<std::uint32_t>(packed.size());
+    ImageDecoder dec = decoder();
+    for (const auto& input : {state(2, packed, size), state(0, px, w * h * 4)}) {
+        const auto img = dec.decode(input);
+        REQUIRE(img.has_value());
+        CHECK(img->w == 32);
+        CHECK(img->h == 24);
+    }
+    CHECK(error_of(dec.decode(state(2, packed, size - 4))) == "invalid");
+    CHECK(error_of(dec.decode(state(2, packed, 0xFFFFFFFFU))) == "invalid");
+    CHECK(error_of(dec.decode(state(1, packed, size))) == "unsupported");
+    CHECK(error_of(dec.decode(bytes_of("DUCC"))) == "invalid");
 }
 
 TEST_CASE("es-imgdec: limity przed dekodowaniem i odrzucenia", "[fast][imgdec]") {

@@ -8,6 +8,7 @@
 #include <charconv>
 #include <chrono>
 #include <format>
+#include <fstream>
 #include <system_error>
 #include <utility>
 
@@ -186,6 +187,33 @@ std::optional<std::string> free_state_name(const std::string& name, const std::s
     return std::nullopt;
 }
 
+std::string picture_bytes(const fs::path& picture) {
+    constexpr std::uintmax_t kMaxPicture = std::uintmax_t{16} << 20U;  // tyle przyjmuje es-imgdec
+    constexpr std::uintmax_t kMaxState = std::uintmax_t{256} << 20U;
+    constexpr std::uintmax_t kDuckStationHead = std::uintmax_t{4} << 20U;  // obraz jest przed danymi stanu
+    const std::string name = folded_name(common::utf8_of(picture.filename()));
+    const bool ps2 = name.ends_with(".p2s");
+    std::error_code ec;
+    std::uintmax_t size = picture.empty() ? 0 : fs::file_size(picture, ec);
+    if (name.ends_with(".sav")) {
+        size = std::min(size, kDuckStationHead);
+    }
+    if (ec || size == 0 || size > (ps2 ? kMaxState : kMaxPicture)) {
+        return {};
+    }
+    std::ifstream in(picture, std::ios::binary);
+    std::string out(static_cast<std::size_t>(size), '\0');
+    if (!in.read(out.data(), static_cast<std::streamsize>(size))) {
+        return {};
+    }
+    if (ps2) {
+        // Zrzut leży w ZIP-ie bez kompresji, więc wystarczy początek PNG; resztę sprawdza es-imgdec.
+        const std::size_t at = out.find("\x89PNG\r\n\x1a\n");
+        out = at == std::string::npos ? std::string() : out.substr(at, kMaxPicture);
+    }
+    return out;
+}
+
 std::vector<SavedState> list_states(const fs::path& dir) {
     std::vector<SavedState> out;
     std::error_code ec;
@@ -199,7 +227,7 @@ std::vector<SavedState> list_states(const fs::path& dir) {
         fs::path picture = picture_of(it->path());
         std::error_code none;
         if (!fs::exists(picture, none)) {
-            picture.clear();
+            picture = name.ends_with(".p2s") || name.ends_with(".sav") ? it->path() : fs::path();
         }
         const auto number = state_number(name);
         out.push_back({std::move(name), number, file_time(it->path()), std::move(picture)});

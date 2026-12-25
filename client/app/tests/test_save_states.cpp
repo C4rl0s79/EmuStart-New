@@ -87,6 +87,27 @@ TEST_CASE("6c-3: stan z kosza wraca, takze gdy numer jest juz zajety", "[fast][c
     CHECK(text(dir / "gra.state.auto") == "obecny");
 }
 
+TEST_CASE("6c-3b: obrazek obok stanu albo w jego srodku", "[fast][client]") {
+    const Dir tmp;
+    const std::string png = "\x89PNG\r\n\x1a\nobraz";
+    put(tmp.path / "gra.state.auto", "stan", 5);
+    put(tmp.path / "gra.state.auto.png", png);
+    put(tmp.path / "SLUS-1 (AB).resume.p2s", "PK pamiec Screenshot.png" + png, 4);
+    put(tmp.path / "SLUS-1 (AB).01.p2s", "PK bez obrazka", 3);
+    put(tmp.path / "SLUS-2_1.sav", "DUCC naglowek", 2);
+    put(tmp.path / "gra.state2", "stan", 1);
+    const auto states = app::list_states(tmp.path);
+    REQUIRE(states.size() == 5);
+    CHECK(app::picture_bytes(states[0].picture) == png);
+    CHECK(app::picture_bytes(states[1].picture) == png);
+    CHECK(app::picture_bytes(states[2].picture).empty());
+    CHECK(app::picture_bytes(states[3].picture) == "DUCC naglowek");
+    CHECK(app::picture_bytes(states[4].picture).empty());
+    const auto policy = app::default_emu_policy("retroarch");
+    CHECK(policy.at("savestate_auto_save") == "true");
+    CHECK(policy.at("savestate_auto_load") == "false");
+}
+
 TEST_CASE("6c-3: wybrany stan wczytuje sie jako autozapis, a autozapis gracza wraca", "[fast][client]") {
     const Dir tmp;
     const fs::path& dir = tmp.path;

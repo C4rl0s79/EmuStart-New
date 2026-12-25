@@ -253,7 +253,7 @@ Docelowo (Etap 7, rewizja 2026-12-23; kroki w `plan/ETAPY.md`):
 | `es_srv_http` | lib | app, api, Beast | router, auth, strefy sieci, blokady, WS hub, problem+json |
 | `es_srv_admin_ipc` | lib | http | nasłuch named pipe / gniazda Unix z kontrolami ADR 0019 |
 | `es-server` | exe | http, admin_ipc | `main`, konfiguracja, usługa Windows (pierwszy administrator powstaje w panelu lokalnym, T-08) |
-| `es-extract`, `es-imgdec` | exe | common, libarchive / libwebp, libpng, libjpeg-turbo | procesy pomocnicze bez sieci, z limitami; `es-imgdec` także w paczce klienta (ADR 0020) |
+| `es-extract`, `es-imgdec` | exe | common, libarchive / libwebp, libpng, libjpeg-turbo, zstd | procesy pomocnicze bez sieci, z limitami; `es-imgdec` także w paczce klienta (ADR 0020) |
 | `es-admin` | exe | admin_core, es_admin_ui (moduł QML `EsAdmin`), es_ui | okno panelu administracji (QML): sekcje, tabele z akcjami, postęp z `/admin/events` |
 | `es-admin-cli` | exe | admin_cli, admin_ipc | ten sam panel w konsoli, do skryptów |
 | `es_admin_core` | lib | api, admin_ipc | `AdminClient`: typowane trasy `/admin/*` i kanał zdarzeń, bez Qt |
