@@ -95,10 +95,10 @@ std::optional<RaAccount> read_account(const std::string& family, const fs::path&
 
 }  // namespace
 
-KeyCheck ra_login(storage::SecretStore& keys, std::string_view user, std::string_view password,
-                  const ArtSend& send) {
+std::expected<RaAccount, KeyCheck> ra_check(std::string_view user, std::string_view password,
+                                            const ArtSend& send) {
     if (!valid(user, "x") || password.empty() || password.size() > 512) {
-        return KeyCheck::malformed;
+        return std::unexpected(KeyCheck::malformed);
     }
     net::PublicRequest q;
     q.method = boost::beast::http::verb::post;
@@ -107,18 +107,18 @@ KeyCheck ra_login(storage::SecretStore& keys, std::string_view user, std::string
     q.body = "r=login2&u=" + common::url_encode(user) + "&p=" + common::url_encode(password);
     const auto res = send(q);
     if (!res) {
-        return KeyCheck::unavailable;
+        return std::unexpected(KeyCheck::unavailable);
     }
     boost::system::error_code ec;
     const auto doc = boost::json::parse(res->body(), ec);
     const auto* o = ec ? nullptr : doc.if_object();
     const auto* success = o == nullptr ? nullptr : o->if_contains("Success");
     if (success == nullptr || !success->is_bool()) {
-        return KeyCheck::unavailable;  // strona błędu, nie odpowiedź na logowanie
+        return std::unexpected(KeyCheck::unavailable);  // strona błędu, nie odpowiedź na logowanie
     }
     if (!success->get_bool()) {
-        return res->result_int() == 429 || res->result_int() >= 500 ? KeyCheck::unavailable
-                                                                    : KeyCheck::rejected;
+        return std::unexpected(res->result_int() == 429 || res->result_int() >= 500 ? KeyCheck::unavailable
+                                                                                    : KeyCheck::rejected);
     }
     const auto text = [&](const char* name) {
         const auto* v = o->if_contains(name);
@@ -130,10 +130,15 @@ KeyCheck ra_login(storage::SecretStore& keys, std::string_view user, std::string
     }
     const std::string token = text("Token");
     if (!valid(name, token)) {
-        return KeyCheck::unavailable;
+        return std::unexpected(KeyCheck::unavailable);
     }
-    return ra_save(keys, {.user = name, .token = storage::SecretValue(token)}) ? KeyCheck::saved
-                                                                               : KeyCheck::not_saved;
+    return RaAccount{.user = name, .token = storage::SecretValue(token)};
+}
+
+KeyCheck ra_login(storage::SecretStore& keys, std::string_view user, std::string_view password,
+                  const ArtSend& send) {
+    const auto account = ra_check(user, password, send);
+    return !account ? account.error() : ra_save(keys, *account) ? KeyCheck::saved : KeyCheck::not_saved;
 }
 
 bool ra_save(storage::SecretStore& keys, const RaAccount& account) {

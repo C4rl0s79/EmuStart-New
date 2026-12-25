@@ -123,7 +123,7 @@ public:
         const std::string& state = {});
     // Ekran „Zapisy”. Zmiana jest odrzucana, gdy działa emulator.
     // Zadanie ma osobny `Launcher` (8-33), a ekran zapisów pokazał ten drugi.
-    void follow_shown(const Launcher& other) { shown_ = other.shown_; }
+    void follow_shown(std::optional<SaveGame> shown) { shown_ = std::move(shown); }
     [[nodiscard]] ClientResult<SavesView> saves_of(const api::RuntimeResolution& runtime);
     [[nodiscard]] ClientResult<void> change_saves(const api::RuntimeResolution& runtime,
                                                   const SavesChange& change,

@@ -61,8 +61,10 @@ ClientResult<void> push(Session& session, db::Database& db) {
         }
         for (const api::CollectionEntry& e : *items) {
             if (auto r = detail::write_row(
-                    db, db::Sql("UPDATE collections SET pending = 0 WHERE name = ?1 AND game = ?2"),
-                    [&](detail::Bind& b) { b.text(e.name).text(e.game); });
+                    db,
+                    db::Sql("UPDATE collections SET pending = 0 WHERE name = ?1 AND game = ?2 AND "
+                            "member = ?3"),  // gracz mógł ją w tym czasie zmienić (8-36)
+                    [&](detail::Bind& b) { b.text(e.name).text(e.game).num(e.member ? 1 : 0); });
                 !r) {
                 return from_db(r.error());
             }
@@ -147,7 +149,10 @@ ClientResult<bool> sync_collections(Session& session, db::Database& db) {
         }
         for (const api::CollectionEntry& e : page->items) {
             if (auto r = detail::write_row(
-                    db, db::Sql("INSERT OR REPLACE INTO collections(name, game, member) VALUES(?1, ?2, ?3)"),
+                    db,
+                    db::Sql(
+                        "INSERT INTO collections(name, game, member) VALUES(?1, ?2, ?3) ON CONFLICT(name, "
+                        "game) DO UPDATE SET member = excluded.member WHERE pending = 0"),
                     [&](detail::Bind& b) { b.text(e.name).text(e.game).num(e.member ? 1 : 0); });
                 !r) {
                 return from_db(r.error());

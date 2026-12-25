@@ -8,6 +8,7 @@
 #include "es/storage/secret_store.hpp"
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -31,6 +32,9 @@ struct RaFound {
     RaAccount account;
 };
 
+// Logowanie bez zapisu.
+[[nodiscard]] std::expected<RaAccount, KeyCheck> ra_check(std::string_view user, std::string_view password,
+                                                          const ArtSend& send);
 // Loguje i zapisuje token w sejfie. Każdy wynik inny niż `saved` zostawia poprzednie konto.
 [[nodiscard]] KeyCheck ra_login(storage::SecretStore& keys, std::string_view user, std::string_view password,
                                 const ArtSend& send);

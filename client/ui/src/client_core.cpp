@@ -31,7 +31,9 @@
 #include <set>
 #include <span>
 #include <sstream>
+#include <thread>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace es::ui {
@@ -100,6 +102,7 @@ std::string joined(const std::vector<std::string>& items) {
     }
     return out;
 }
+const QString kAccountTry = QStringLiteral("retroachievements");  // w `key_try_` obok dostawców grafik
 const QString kRevoked = QStringLiteral("Urządzenie zostało unieważnione. Zarejestruj je ponownie.");
 
 }  // namespace
@@ -118,21 +121,88 @@ ClientCore::ClientCore(QObject* parent, std::chrono::milliseconds reconnect,
     job_side_->moveToThread(&job_thread_);
     connect(&job_thread_, &QThread::finished, job_side_, &QObject::deleteLater);
     job_thread_.start();
+    for (Lane* lane : {&player_net_, &back_net_}) {
+        lane->side = new QObject;  // NOLINT(cppcoreguidelines-owning-memory): usuwa go koniec wątku
+        lane->side->moveToThread(&lane->thread);
+        connect(&lane->thread, &QThread::finished, lane->side, &QObject::deleteLater);
+        lane->thread.start();
+    }
 }
 
 ClientCore::~ClientCore() {
     stopping_ = true;
-    job_thread_.quit();
-    job_thread_.wait();  // zadanie używa pól tego obiektu
+    if (link_) {
+        link_->closed = true;
+    }
     stopSeries();
     stopArt();
+    // Praca w wątkach używa pól tego obiektu.
+    for (QThread* t : {&job_thread_, &player_net_.thread, &back_net_.thread}) {
+        t->quit();
+    }
+    for (QThread* t : {&job_thread_, &player_net_.thread, &back_net_.thread}) {
+        t->wait();
+    }
 }
 
-// Zapytania w toku wracają od razu z błędem, zamiast trzymać wątek do limitu czasu.
+void ClientCore::away(Lane& lane, std::function<void()> work, std::function<void()> done) {
+    QMetaObject::invokeMethod(
+        lane.side,
+        [this, work = std::move(work), done = std::move(done)]() mutable {
+            if (stopping_) {
+                return;
+            }
+            work();
+            QMetaObject::invokeMethod(this, std::move(done), Qt::QueuedConnection);
+        },
+        Qt::QueuedConnection);
+}
+
+template <class Work, class Done>
+void ClientCore::ask(Lane& lane, Work work, Done done) {
+    if (!link_) {
+        return;
+    }
+    const auto result = std::make_shared<std::optional<std::invoke_result_t<Work&, Link&>>>();
+    away(
+        lane,
+        [link = link_, work = std::move(work), result]() mutable {
+            if (!link->closed) {
+                result->emplace(work(*link));
+            }
+        },
+        [this, link = link_, done = std::move(done), result]() mutable {
+            if (link == link_ && *result) {
+                done(std::move(**result));
+            }
+        });
+}
+
+void ClientCore::settled(std::function<void()> f) {
+    away(
+        back_net_, [] {},
+        [this, f = std::move(f)] { away(player_net_, [] {}, [this, f] { exclusive(f); }); });
+}
+
+void ClientCore::closeLink() {
+    if (link_) {
+        link_->closed = true;
+    }
+    link_.reset();
+    link_open_ = false;
+    // Wyniki kroków w toku już nie wrócą.
+    media_running_ = false;
+    media_queue_.clear();
+    runtime_running_ = false;
+    series_art_total_ = 0;
+    art_busy_ = art_due_ = false;
+    connected_ = pump_busy_ = poll_busy_ = false;
+    prefs_next_.reset();
+}
+
 void ClientCore::stopArt() {
     if (art_) {
-        art_api_->cancel();
-        art_files_->cancel();
+        art_->stop();
         art_.reset();
     }
 }
@@ -515,38 +585,58 @@ void ClientCore::openSession() {
                                  "urządzenie ponownie."));
         return;
     }
-    if (!job_db_) {
-        auto db = infra::open_client_db(client_root_->data() / "client.sqlite");
-        if (!db) {
-            emit phaseChanged(QStringLiteral("offline"),
-                              QStringLiteral("Nie da się otworzyć bazy klienta: ") + qs(db.error().message));
-            return;
-        }
-        job_db_ = std::make_unique<db::Database>(std::move(*db));
+    const auto open = [this] { return infra::open_client_db(client_root_->data() / "client.sqlite"); };
+    auto player_db = open();
+    auto back_db = open();
+    auto job_db = open();
+    if (!player_db || !back_db || !job_db) {
+        const auto& e = !player_db ? player_db.error() : !back_db ? back_db.error() : job_db.error();
+        emit phaseChanged(QStringLiteral("offline"),
+                          QStringLiteral("Nie da się otworzyć bazy klienta: ") + qs(e.message));
+        return;
     }
     art_timer_->stop();
     stopSeries();
-    stopArt();  // trzyma wskaźnik poprzedniej sesji
+    stopArt();
+    closeLink();
     prefs_.reset();
-    session_ = std::make_unique<app::Session>(std::move(*id));
+    session_ = std::make_shared<app::Session>(std::move(*id));
+    const auto link =
+        std::make_shared<Link>(session_, std::move(*player_db), std::move(*back_db), client_root_->data());
+    link->player = makeServices(link->player_db);
+    link->back = makeServices(link->back_db);
+    link_ = link;
     Services now = makeServices(*db_);
     installer_ = std::move(now.installer);
     launcher_ = std::move(now.launcher);
-    finalizer_ = std::move(now.finalizer);
-    provisioner_ = std::move(now.provisioner);
-    actions_ = std::move(now.actions);
+    scheduler_.reset();
+    job_ = {};
+    job_db_ = std::make_unique<db::Database>(std::move(*job_db));
     job_ = makeServices(*job_db_);
     job_updates_ = std::make_unique<infra::UpdateStore>(*job_db_);
     launcher_->recover();
     applyLanguages();
-    sync_ = std::make_unique<app::LibrarySync>(*session_, *cache_);
     media_ = std::make_unique<app::MediaSync>(*session_, *db_, client_root_->data() / "images");
     scheduler_ = std::make_unique<app::UpdateScheduler>(*job_.installer, *job_updates_);
-    approvals_ = std::make_unique<app::DeviceApprovals>(*session_);
-    updater_ = std::make_unique<app::ClientUpdater>(*session_, root_);
     program_check_ = {};
     (void)installer_->recover();  // dziennik aktualizacji po awarii
-    auto synced = sync_->sync();
+    online_ = false;
+    ask(
+        back_net_, [](Link& l) { return l.sync.sync(); },
+        [this](const app::ClientResult<std::int64_t>& synced) { opened(synced); });
+    // Serwer, który milczy, nie zasłania gier z tego komputera.
+    QTimer::singleShot(std::chrono::seconds(3), this, [this, wait = std::weak_ptr(link)] {
+        const auto rev = cache_->rev();
+        if (wait.lock() == link_ && link_ && !link_open_ && rev && *rev) {
+            emit phaseChanged(QStringLiteral("offline"), QStringLiteral("Łączę się z serwerem…"));
+            publishInstalled();
+            publishLibrary(true);
+        }
+    });
+}
+
+void ClientCore::opened(const app::ClientResult<std::int64_t>& synced) {
+    link_open_ = true;
     if (!synced) {
         emit phaseChanged(QStringLiteral("offline"),
                           synced.error().code == app::ClientErrc::pin_mismatch
@@ -577,15 +667,21 @@ void ClientCore::openSession() {
 }
 
 void ClientCore::syncPreferences() {
-    auto prefs = app::sync_preferences(*session_, strings(QLocale::system().uiLanguages()));
-    if (!prefs) {
-        return;  // zostają języki z ostatniego połączenia
-    }
-    prefs_ = std::move(*prefs);
-    (void)updates_->set_setting(kLanguagesKey, joined(prefs_->rom_languages));
-    (void)updates_->set_setting(kRegionsKey, joined(prefs_->rom_regions));
-    applyLanguages();
-    publishSettings();
+    ask(
+        player_net_,
+        [wanted = strings(QLocale::system().uiLanguages())](Link& l) {
+            return app::sync_preferences(*l.session, wanted);
+        },
+        [this](app::ClientResult<api::AccountPreferences> prefs) {
+            if (!prefs || prefs_next_) {
+                return;  // zostają języki z ostatniego połączenia albo właśnie wybrane
+            }
+            prefs_ = std::move(*prefs);
+            (void)updates_->set_setting(kLanguagesKey, joined(prefs_->rom_languages));
+            (void)updates_->set_setting(kRegionsKey, joined(prefs_->rom_regions));
+            applyLanguages();
+            publishSettings();
+        });
 }
 
 void ClientCore::applyLanguages() {
@@ -594,7 +690,6 @@ void ClientCore::applyLanguages() {
                                              : QLocale::system().uiLanguages();
     const auto languages = strings(list);
     languages_ = saved && *saved ? languages : app::player_languages(languages);
-    actions_->set_languages(languages_);  // `job_.actions` dostaje je przed zadaniem
 }
 
 // Języki i kolejność regionów są na koncie, więc zmiana wymaga serwera.
@@ -604,17 +699,29 @@ void ClientCore::setPreference(const std::string& key, const QString& value) {
         publishSettings();  // ekran pokazał już nową wartość
         return;
     }
-    api::AccountPreferences next = *prefs_;
-    (key == kLanguagesKey ? next.rom_languages : next.rom_regions) = list;
-    if (auto r = app::save_preferences(*session_, next); !r) {
+    if (!link_) {
         publishSettings();
-        emit jobFinished(false, describe(r.error()));
         return;
     }
-    prefs_ = std::move(next);
-    (void)updates_->set_setting(key, joined(list));
-    applyLanguages();
-    publishSettings();
+    api::AccountPreferences next = prefs_next_.value_or(*prefs_);
+    (key == kLanguagesKey ? next.rom_languages : next.rom_regions) = list;
+    prefs_next_ = next;
+    ask(
+        player_net_, [next](Link& l) { return app::save_preferences(*l.session, next); },
+        [this, next](const app::ClientResult<void>& r) {
+            if (r) {
+                prefs_ = next;
+                (void)updates_->set_setting(kLanguagesKey, joined(next.rom_languages));
+                (void)updates_->set_setting(kRegionsKey, joined(next.rom_regions));
+                applyLanguages();
+            } else {
+                emit jobFinished(false, describe(r.error()));
+            }
+            if (prefs_next_ == next) {  // inaczej idzie już następna zmiana
+                prefs_next_.reset();
+                publishSettings();
+            }
+        });
 }
 
 void ClientCore::publishSettings() {
@@ -675,14 +782,30 @@ void ClientCore::setArtKey(const QString& provider, const QString& key) {
                           true);
         return;
     }
-    net::PublicHttpsOptions o;
-    o.allowed_hosts = app::art_key_hosts();
-    o.timeout = std::chrono::seconds(10);
-    o.max_response_bytes = std::size_t{1} << 20U;
-    o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
-    net::PublicHttpsClient http(std::move(o));
-    const auto r = app::check_and_save_key(*keys_, *id, utf8(key.trimmed()),
-                                           [&](const net::PublicRequest& q) { return http.send(q); });
+    const int turn = ++key_try_[provider];
+    const auto r = std::make_shared<app::KeyCheck>(app::KeyCheck::unavailable);
+    const auto work = [id = *id, value = storage::SecretValue(utf8(key.trimmed())), r] {
+        net::PublicHttpsOptions o;
+        o.allowed_hosts = app::art_key_hosts();
+        o.timeout = std::chrono::seconds(10);
+        o.max_response_bytes = std::size_t{1} << 20U;
+        o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
+        net::PublicHttpsClient http(std::move(o));
+        *r = app::check_key(id, value.reveal(), [&](const net::PublicRequest& q) { return http.send(q); });
+    };
+    away(player_net_, work,
+         [this, provider, turn, id = *id, value = storage::SecretValue(utf8(key.trimmed())), r] {
+             if (key_try_.value(provider) != turn || !keys_) {
+                 return;  // klucz zmieniony albo usunięty w czasie sprawdzania
+             }
+             if (*r == app::KeyCheck::saved && !keys_->set(app::art_key_name(id), value)) {
+                 *r = app::KeyCheck::not_saved;
+             }
+             keyChecked(provider, *r);
+         });
+}
+
+void ClientCore::keyChecked(const QString& provider, app::KeyCheck r) {
     QString message;
     switch (r) {
         case app::KeyCheck::saved:
@@ -734,15 +857,32 @@ void ClientCore::raLogin(const QString& user, const QString& password) {
         publishAchievements(QStringLiteral("Nie da się otworzyć pliku kluczy na tym komputerze."), true);
         return;
     }
-    net::PublicHttpsOptions o;
-    o.allowed_hosts = {std::string(app::kRaHost)};
-    o.timeout = std::chrono::seconds(10);
-    o.max_response_bytes = std::size_t{1} << 20U;
-    o.max_redirects = 0;  // hasło nie idzie za przekierowaniem
-    net::PublicHttpsClient http(std::move(o));
+    const int turn = ++key_try_[kAccountTry];
+    using Found = std::expected<app::RaAccount, app::KeyCheck>;
+    const auto found = std::make_shared<Found>(std::unexpected(app::KeyCheck::unavailable));
+    const auto work = [name = utf8(user), secret = storage::SecretValue(utf8(password)), found] {
+        net::PublicHttpsOptions o;
+        o.allowed_hosts = {std::string(app::kRaHost)};
+        o.timeout = std::chrono::seconds(10);
+        o.max_response_bytes = std::size_t{1} << 20U;
+        o.max_redirects = 0;  // hasło nie idzie za przekierowaniem
+        net::PublicHttpsClient http(std::move(o));
+        *found =
+            app::ra_check(name, secret.reveal(), [&](const net::PublicRequest& q) { return http.send(q); });
+    };
+    away(player_net_, work, [this, turn, found] {
+        if (key_try_.value(kAccountTry) != turn || !keys_) {
+            return;  // w tym czasie inne logowanie albo wylogowanie
+        }
+        raChecked(!*found                         ? found->error()
+                  : app::ra_save(*keys_, **found) ? app::KeyCheck::saved
+                                                  : app::KeyCheck::not_saved);
+    });
+}
+
+void ClientCore::raChecked(app::KeyCheck r) {
     QString message;
-    switch (app::ra_login(*keys_, utf8(user), utf8(password),
-                          [&](const net::PublicRequest& q) { return http.send(q); })) {
+    switch (r) {
         case app::KeyCheck::saved:
             break;
         case app::KeyCheck::malformed:
@@ -763,6 +903,7 @@ void ClientCore::raLogin(const QString& user, const QString& password) {
 
 void ClientCore::raUse(const QString& family) {
     bool ok = false;
+    ++key_try_[kAccountTry];
     for (const app::RaFound& f : app::ra_found(client_root_->root / "emulators")) {
         if (keys_ && f.family == utf8(family)) {
             ok = app::ra_save(*keys_, f.account);
@@ -772,6 +913,7 @@ void ClientCore::raUse(const QString& family) {
 }
 
 void ClientCore::raLogout() {
+    ++key_try_[kAccountTry];
     const bool ok = keys_ && app::ra_logout(*keys_);
     exclusive([this] {
         if (launcher_) {
@@ -782,6 +924,7 @@ void ClientCore::raLogout() {
 }
 
 void ClientCore::removeArtKey(const QString& provider) {
+    ++key_try_[provider];
     const auto id = api::parse<api::ArtProvider>(utf8(provider));
     const bool ok = id && keys_ && keys_->erase(app::art_key_name(*id));
     if (ok) {  // „usuń” obejmuje też odłożone pliki z innego komputera
@@ -805,24 +948,29 @@ void ClientCore::chooseArt(const QString& gameId, const QString& kind, bool anim
     if (!k || (!ref.isEmpty() && (!p || !app::art_url(*p, utf8(ref))))) {
         return;
     }
-    if (!session_ || !online_) {
+    if (!link_ || !online_) {
         emit jobFinished(false,
                          QStringLiteral("Bez połączenia z serwerem nie da się zapisać wyboru grafiki."));
         return;
     }
-    const auto r = app::ArtSync::choose(
-        *session_, *db_, {utf8(gameId), *k, animated, ref.isEmpty() ? std::nullopt : p, utf8(ref), true});
-    if (!r) {
-        emit jobFinished(false, describe(r.error()));
-        return;
-    }
-    art_chosen_ = true;
-    publishLibrary(true);
-    restartArt();
-    emit jobFinished(true,
-                     animated && !ref.isEmpty()
-                         ? QStringLiteral("Wybór zapisany. Animacja zagra w bibliotece, gdy się przygotuje.")
-                         : QString());
+    const api::ArtChoice choice{utf8(gameId), *k,  animated, ref.isEmpty() ? std::nullopt : p,
+                                utf8(ref),    true};
+    const QString note =
+        animated && !ref.isEmpty()
+            ? QStringLiteral("Wybór zapisany. Animacja zagra w bibliotece, gdy się przygotuje.")
+            : QString();
+    ask(
+        player_net_, [choice](Link& l) { return app::ArtSync::choose(*l.session, l.player_db, choice); },
+        [this, note](const app::ClientResult<void>& r) {
+            if (!r) {
+                emit jobFinished(false, describe(r.error()));
+                return;
+            }
+            art_chosen_ = true;
+            publishLibrary(true);
+            restartArt();
+            emit jobFinished(true, note);
+        });
 }
 
 void ClientCore::rememberArt(const app::ArtSync::Matches& changed) {
@@ -832,7 +980,7 @@ void ClientCore::rememberArt(const app::ArtSync::Matches& changed) {
             return;
         }
     }
-    if (session_ && online_) {
+    if (link_ && online_) {
         restartArt();
     }
 }
@@ -870,15 +1018,22 @@ bool valid_setting(const std::string& k, const std::string& v) {
 }  // namespace
 
 void ClientCore::syncSettings() {
-    if (!session_ || !online_) {
+    if (!link_ || !online_ || link_->settings_asked.exchange(true)) {
         return;  // zmiany czekają w bazie
     }
-    const auto changed = app::sync_settings(*session_, *db_, valid_setting);
-    if (!changed) {
-        artFailed(changed.error().message);
-    } else if (*changed) {
-        publishSettings();
-    }
+    ask(
+        back_net_,
+        [](Link& l) {
+            l.settings_asked = false;
+            return app::sync_settings(*l.session, l.back_db, valid_setting);
+        },
+        [this](const app::ClientResult<bool>& changed) {
+            if (!changed) {
+                artFailed(changed.error().message);
+            } else if (*changed) {
+                publishSettings();
+            }
+        });
 }
 
 void ClientCore::setSetting(const QString& key, const QString& value) {
@@ -978,26 +1133,28 @@ void ClientCore::checkUpdatesNow() {
 }
 
 void ClientCore::checkProgram(bool force) {
-    const auto now = std::chrono::steady_clock::now();
-    if (!updater_ || (!force && now < program_check_)) {
+    if (!force && std::chrono::steady_clock::now() < program_check_) {
         return;
     }
-    auto found = updater_->check();
-    if (!found) {
-        common::diag::line("nowa wersja programu: " + found.error().message);
-        if (force && found.error().code == app::ClientErrc::protocol) {
-            emit jobFinished(false, describe(found.error()));
-        }
-        return;  // następna próba za godzinę
-    }
-    program_check_ = now + std::chrono::hours(24);
-    release_ = std::move(*found);
-    emit programUpdateFound(release_ ? qs(release_->version) : QString(),
-                            release_ ? static_cast<double>(release_->size) : 0.0);
+    ask(
+        back_net_, [root = root_](Link& l) { return app::ClientUpdater(*l.session, root).check(); },
+        [this, force](app::ClientResult<std::optional<app::ClientRelease>> found) {
+            if (!found) {
+                common::diag::line("nowa wersja programu: " + found.error().message);
+                if (force && found.error().code == app::ClientErrc::protocol) {
+                    emit jobFinished(false, describe(found.error()));
+                }
+                return;  // następna próba za godzinę
+            }
+            program_check_ = std::chrono::steady_clock::now() + std::chrono::hours(24);
+            release_ = std::move(*found);
+            emit programUpdateFound(release_ ? qs(release_->version) : QString(),
+                                    release_ ? static_cast<double>(release_->size) : 0.0);
+        });
 }
 
 void ClientCore::installProgram(const QStringList& args) {
-    if (!updater_ || !release_) {
+    if (!link_ || !release_) {
         return;
     }
     const QString title = QStringLiteral("Pobieranie nowej wersji programu");
@@ -1007,10 +1164,10 @@ void ClientCore::installProgram(const QStringList& args) {
         cancel_ = false;
         emit jobProgress(title, 0, static_cast<double>(release_->size), QStringLiteral("bytes"));
     }
-    exclusive([this, args, title, release = *release_] {
-        const auto r = std::make_shared<std::optional<decltype(updater_->download(release, {}, {}, {}))>>();
-        const auto work = [this, title, release, r] {
-            app::ClientUpdater updater(*session_, root_);  // `updater_` w tym czasie może pytać o wersję
+    exclusive([this, args, title, release = *release_, session = session_] {
+        const auto r = std::make_shared<std::optional<app::ClientResult<void>>>();
+        const auto work = [this, title, release, r, session] {
+            app::ClientUpdater updater(*session, root_);
             *r = updater.download(
                 release,
                 [&](std::uint64_t done, std::uint64_t total) {
@@ -1053,39 +1210,44 @@ void ClientCore::installProgram(const QStringList& args) {
 }
 
 void ClientCore::pollPending() {
-    if (playing_) {
+    if (playing_ || !link_ || !admin_ || poll_busy_ || session_->offline()) {
         return;
     }
-    if (!approvals_ || !admin_ || session_->offline()) {  // pytanie wyłączonego serwera blokuje wątek
-        return;
-    }
-    auto list = approvals_->list();
-    if (!list) {
-        return;  // serwer niedostępny: następna próba za 30 s
-    }
-    if (!*list) {
-        admin_ = false;  // 403: nie admin albo strefa publiczna
-        pending_->stop();
-        return;
-    }
-    QVariantList out;
-    for (const api::EnrollRequestInfo& r : **list) {
-        QVariantMap m;
-        m.insert(QStringLiteral("id"), QVariant::fromValue<qint64>(r.id));
-        m.insert(QStringLiteral("login"), qs(r.login));
-        m.insert(QStringLiteral("deviceName"), qs(r.device_name));
-        out.push_back(m);
-    }
-    emit pendingDevices(out);
+    poll_busy_ = true;
+    ask(
+        back_net_, [](Link& l) { return app::DeviceApprovals(*l.session).list(); },
+        [this](const app::ClientResult<std::optional<std::vector<api::EnrollRequestInfo>>>& list) {
+            poll_busy_ = false;
+            if (!list) {
+                return;  // serwer niedostępny: następna próba za 30 s
+            }
+            if (!*list) {
+                admin_ = false;  // 403: nie admin albo strefa publiczna
+                pending_->stop();
+                return;
+            }
+            QVariantList out;
+            for (const api::EnrollRequestInfo& r : **list) {
+                QVariantMap m;
+                m.insert(QStringLiteral("id"), QVariant::fromValue<qint64>(r.id));
+                m.insert(QStringLiteral("login"), qs(r.login));
+                m.insert(QStringLiteral("deviceName"), qs(r.device_name));
+                out.push_back(m);
+            }
+            emit pendingDevices(out);
+        });
 }
 
 void ClientCore::decideDevice(qint64 requestId, bool allow) {
-    if (approvals_) {
-        if (auto r = approvals_->decide(requestId, allow); !r) {
-            emit jobFinished(false, describe(r.error()));
-        }
-    }
-    pollPending();
+    ask(
+        player_net_,
+        [requestId, allow](Link& l) { return app::DeviceApprovals(*l.session).decide(requestId, allow); },
+        [this](const app::ClientResult<void>& r) {
+            if (!r) {
+                emit jobFinished(false, describe(r.error()));
+            }
+            pollPending();
+        });
 }
 
 void ClientCore::publishLibrary(bool force) {
@@ -1139,7 +1301,6 @@ void ClientCore::publishLibrary(bool force) {
 }
 
 void ClientCore::queueLogos(const std::vector<api::LibraryItem>& items) {
-    const bool running = !logo_queue_.empty();
     std::set<std::string> keys;
     for (const api::LibraryItem& g : items) {
         keys.insert(g.system_id ? "sys:" + *g.system_id : "src:" + std::string(api::to_string(g.source)));
@@ -1158,7 +1319,7 @@ void ClientCore::queueLogos(const std::vector<api::LibraryItem>& items) {
             logo_queue_.push_back(logo);
         }
     }
-    if (!running && !logo_queue_.empty()) {
+    if (!logo_busy_ && !logo_queue_.empty()) {
         QTimer::singleShot(0, this, &ClientCore::logoSlice);
     }
     if (own_new) {
@@ -1167,49 +1328,56 @@ void ClientCore::queueLogos(const std::vector<api::LibraryItem>& items) {
 }
 
 void ClientCore::logoSlice() {
-    if (resting(&ClientCore::logoSlice)) {
+    if (logo_busy_ || resting(&ClientCore::logoSlice) || logo_queue_.empty()) {
         return;
     }
-    if (logo_queue_.empty()) {
-        return;
-    }
-    if (!logo_http_) {
-        net::PublicHttpsOptions o;
-        o.allowed_hosts = {std::string(app::kSystemLogoHost)};
-        o.timeout = std::chrono::seconds(10);
-        o.max_response_bytes = std::size_t{1} << 20U;
-        o.keep_alive = true;
-        logo_http_ = std::make_unique<net::PublicHttpsClient>(std::move(o));
-    }
-    const app::SystemLogo& logo = *logo_queue_.back();
-    bool offline = false;
-    const bool ok =
-        app::fetch_system_logo(logo, client_root_->data() / "images",
-                               [this, &offline](const std::string& url) -> std::optional<std::string> {
-                                   net::PublicRequest request;
-                                   request.url = url;
-                                   auto res = logo_http_->send(request);
-                                   offline = !res;
-                                   if (!res || res->result_int() != 200) {
-                                       return std::nullopt;
-                                   }
-                                   return std::move(res->body());
-                               });
-    if (ok) {
-        const QString tint = logo.tint.empty() ? QString() : u'/' + qs(std::string(logo.tint));
-        logos_.insert(qs(std::string(logo.key)), qs(std::string(logo.sha256)) + tint);
-        logo_queue_.pop_back();
-    } else if (!offline) {  // jeden zły plik nie zatrzymuje pozostałych
-        artFailed("logo " + std::string(logo.key) + ": brak pliku albo inna zawartość");
-        logo_queue_.pop_back();
-    } else {
-        logo_queue_.clear();  // bez internetu nie próbujemy kolejnych: widać nazwy platform
-    }
-    if (logo_queue_.empty()) {
-        emit logosLoaded(logos_);
-        return;
-    }
-    QTimer::singleShot(0, this, &ClientCore::logoSlice);
+    logo_busy_ = true;
+    struct Got {
+        bool ok = false;
+        bool offline = false;
+    };
+    const auto got = std::make_shared<Got>();
+    const app::SystemLogo* logo = logo_queue_.back();
+    const auto work = [this, logo, got] {
+        if (!logo_http_) {
+            net::PublicHttpsOptions o;
+            o.allowed_hosts = {std::string(app::kSystemLogoHost)};
+            o.timeout = std::chrono::seconds(10);
+            o.max_response_bytes = std::size_t{1} << 20U;
+            o.keep_alive = true;
+            logo_http_ = std::make_unique<net::PublicHttpsClient>(std::move(o));
+        }
+        got->ok = app::fetch_system_logo(*logo, client_root_->data() / "images",
+                                         [&](const std::string& url) -> std::optional<std::string> {
+                                             net::PublicRequest request;
+                                             request.url = url;
+                                             auto res = logo_http_->send(request);
+                                             got->offline = !res;
+                                             if (!res || res->result_int() != 200) {
+                                                 return std::nullopt;
+                                             }
+                                             return std::move(res->body());
+                                         });
+    };
+    away(back_net_, work, [this, logo, got] {
+        logo_busy_ = false;
+        if (got->ok) {
+            const QString tint = logo->tint.empty() ? QString() : u'/' + qs(std::string(logo->tint));
+            logos_.insert(qs(std::string(logo->key)), qs(std::string(logo->sha256)) + tint);
+        } else if (!got->offline) {  // jeden zły plik nie zatrzymuje pozostałych
+            artFailed("logo " + std::string(logo->key) + ": brak pliku albo inna zawartość");
+        }
+        if (got->ok || !got->offline) {
+            std::erase(logo_queue_, logo);  // lista mogła się w tym czasie zmienić
+        } else {
+            logo_queue_.clear();  // bez internetu nie próbujemy kolejnych: widać nazwy platform
+        }
+        if (logo_queue_.empty()) {
+            emit logosLoaded(logos_);
+            return;
+        }
+        logoSlice();
+    });
 }
 
 void ClientCore::publishSeriesArt() {
@@ -1224,13 +1392,24 @@ void ClientCore::publishSeriesArt() {
 
 // Tylko serie z biblioteki gracza, nie cała paczka serwera.
 void ClientCore::syncSeriesArt() {
-    if (!session_ || !online_ || series_art_total_ > 0) {
+    if (!link_ || !online_ || series_art_total_ > 0) {
         return;
     }
-    if (const auto r = series_art_->refresh(*session_); !r) {
-        artFailed(r.error().message);
-        return;
-    }
+    ask(
+        back_net_, [](Link& l) { return l.series_art.refresh(*l.session); },
+        [this](const app::ClientResult<void>& r) {
+            if (!r) {
+                artFailed(r.error().message);
+            } else if (series_art_total_ == 0) {
+                queueSeriesArt();
+            }
+        });
+}
+
+void ClientCore::queueSeriesArt() {
+    // Lista zapisana przez wątek sieci.
+    series_art_ = std::make_unique<app::SeriesArt>(client_root_->data() / "images",
+                                                   client_root_->data() / "series-art.json");
     QSet<QString> wanted;
     if (const auto known = app::load_series(*db_)) {
         for (const api::GameSeries& s : *known) {
@@ -1266,14 +1445,23 @@ void ClientCore::seriesArtSlice() {
         QTimer::singleShot(std::chrono::seconds(5), this, &ClientCore::seriesArtSlice);
         return;
     }
+    if (!link_ || !online_ || series_art_queue_.empty()) {
+        seriesArtStep(std::unexpected(app::ClientError{}));
+        return;
+    }
     const fs::path exe = fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";
-    const auto got =
-        session_ && online_ && !series_art_queue_.empty()
-            ? series_art_->fetch(*session_, series_art_queue_.back(),
-                                 [&exe](std::span<const std::uint8_t> b, const imgdec::DecodeRequest& r) {
-                                     return imgdec::ImageDecoder(exe).decode(b, r);
-                                 })
-            : std::unexpected(app::ClientError{});
+    ask(
+        back_net_,
+        [item = series_art_queue_.back(), exe](Link& l) {
+            return l.series_art.fetch(
+                *l.session, item, [&exe](std::span<const std::uint8_t> b, const imgdec::DecodeRequest& r) {
+                    return imgdec::ImageDecoder(exe).decode(b, r);
+                });
+        },
+        [this](const app::ClientResult<app::SeriesArt::Got>& got) { seriesArtStep(got); });
+}
+
+void ClientCore::seriesArtStep(const app::ClientResult<app::SeriesArt::Got>& got) {
     if (got && *got == app::SeriesArt::Got::limited) {
         QTimer::singleShot(std::chrono::seconds(5), this, &ClientCore::seriesArtSlice);
         return;
@@ -1338,51 +1526,85 @@ void ClientCore::publishInstalled() {
 }
 
 void ClientCore::syncMedia() {
-    if (!media_ || media_running_) {
+    if (!link_ || media_running_) {
         return;
     }
-    // Raz na uruchomienie (5c-20): serwer zapomina, co urządzenie ma, i planuje od zera; pliki obecne na
-    // dysku tylko się zgłaszają, brakujące (zgubiona baza, ręcznie usunięte) pobierają się ponownie.
-    if (!media_resynced_ && media_->forget()) {
-        media_resynced_ = true;
-    }
-    auto items = media_->plan();
-    if (!items || items->empty()) {
-        return;  // serwer niedostępny albo nic do pobrania: bez komunikatu (biblioteka działa offline)
-    }
-    media_queue_ = std::move(*items);
+    media_running_ = true;
+    media_queue_.clear();
     media_pos_ = media_done_ = media_reported_ = media_downloaded_ = 0;
     media_rounds_ = 0;
-    media_running_ = true;
-    emit jobProgress(QStringLiteral("Pobieranie grafik"), 0, static_cast<double>(media_queue_.size()),
-                     QStringLiteral("items"), true);
-    QTimer::singleShot(0, this, &ClientCore::mediaSlice);
+    planMedia(true);
+}
+
+void ClientCore::planMedia(bool first) {
+    struct Plan {
+        bool forgot = false;
+        app::ClientResult<std::vector<api::MediaPlanItem>> items;
+    };
+    ask(
+        back_net_,
+        // Raz na uruchomienie (5c-20): serwer zapomina, co urządzenie ma, i planuje od zera; pliki obecne na
+        // dysku tylko się zgłaszają, brakujące (zgubiona baza, ręcznie usunięte) pobierają się ponownie.
+        [again = !media_resynced_](Link& l) {
+            const bool forgot = again && l.media.forget().has_value();
+            return Plan{forgot, l.media.plan()};
+        },
+        [this, first](Plan plan) {
+            media_resynced_ = media_resynced_ || plan.forgot;
+            if (!plan.items || plan.items->empty()) {
+                // Serwer niedostępny albo nic do pobrania: bez komunikatu (biblioteka działa offline).
+                mediaOver(true, {}, first);
+                return;
+            }
+            media_queue_ = std::move(*plan.items);
+            media_pos_ = 0;
+            media_reported_ = 0;
+            if (first) {
+                emit jobProgress(QStringLiteral("Pobieranie grafik"), 0,
+                                 static_cast<double>(media_queue_.size()), QStringLiteral("items"), true);
+            }
+            mediaSlice();
+        });
+}
+
+void ClientCore::mediaOver(bool ok, const QString& message, bool quiet) {
+    media_running_ = false;
+    media_queue_.clear();
+    if (!quiet) {
+        emit jobFinished(ok, message);
+    }
+    if (media_downloaded_ > 0) {
+        publishLibrary(true);
+    }
+    startRuntime();
 }
 
 void ClientCore::mediaSlice() {
     if (resting(&ClientCore::mediaSlice)) {
         return;
     }
-    // Porcja na jeden przebieg pętli zdarzeń: polecenia z UI (GRAJ, ZAINSTALUJ) wchodzą między porcje.
+    // Między porcjami wchodzi pozostała praca tego wątku.
     constexpr std::size_t kSlice = 25;
+    if (!media_running_) {
+        return;
+    }
+    const std::size_t n = std::min(kSlice, media_queue_.size() - media_pos_);
+    const auto from = media_queue_.begin() + static_cast<std::ptrdiff_t>(media_pos_);
+    ask(
+        back_net_,
+        [items = std::vector(from, from + static_cast<std::ptrdiff_t>(n))](Link& l) {
+            return l.media.fetch(items);
+        },
+        [this](const app::ClientResult<app::MediaSync::Batch>& batch) { mediaStep(batch); });
+}
+
+void ClientCore::mediaStep(const app::ClientResult<app::MediaSync::Batch>& batch) {
     constexpr int kMaxRounds = 100;
     if (!media_running_) {
         return;
     }
-    const QString title = QStringLiteral("Pobieranie grafik");
-    const auto finish = [this](bool ok, const QString& message) {
-        media_running_ = false;
-        media_queue_.clear();
-        emit jobFinished(ok, message);
-        if (media_downloaded_ > 0) {
-            publishLibrary(true);
-        }
-        startRuntime();
-    };
-    const std::size_t n = std::min(kSlice, media_queue_.size() - media_pos_);
-    auto batch = media_->fetch(std::span(media_queue_).subspan(media_pos_, n));
     if (!batch) {
-        finish(false, describe(batch.error()));
+        mediaOver(false, describe(batch.error()));
         return;
     }
     media_pos_ += batch->done;
@@ -1390,8 +1612,8 @@ void ClientCore::mediaSlice() {
     media_reported_ += batch->reported;
     media_downloaded_ += batch->downloaded;
     const std::size_t total = media_done_ + (media_queue_.size() - media_pos_);
-    emit jobProgress(title, static_cast<double>(media_done_), static_cast<double>(total),
-                     QStringLiteral("items"), true);
+    emit jobProgress(QStringLiteral("Pobieranie grafik"), static_cast<double>(media_done_),
+                     static_cast<double>(total), QStringLiteral("items"), true);
     if (batch->limited) {
         if (batch->downloaded > 0) {
             publishLibrary(true);  // pobrane okładki widać od razu, nie dopiero po całości
@@ -1405,18 +1627,10 @@ void ClientCore::mediaSlice() {
     }
     // Koniec planu: następny plan (powyżej limitu), chyba że runda nic nie zgłosiła (pozostałe niedostępne).
     if (media_reported_ == 0 || ++media_rounds_ >= kMaxRounds) {
-        finish(true, {});
+        mediaOver(true, {});
         return;
     }
-    auto items = media_->plan();
-    if (!items || items->empty()) {
-        finish(true, {});
-        return;
-    }
-    media_queue_ = std::move(*items);
-    media_pos_ = 0;
-    media_reported_ = 0;
-    QTimer::singleShot(0, this, &ClientCore::mediaSlice);
+    planMedia(false);
 }
 
 // Grafika sklepu, chyba że gracz wybrał inną albo dostawca ma pierwszeństwo; bez niej grafika od dostawcy.
@@ -1459,15 +1673,22 @@ void ClientCore::publishGroups() {
 }
 
 void ClientCore::syncCollections() {
-    if (!session_ || !online_) {
+    if (!link_ || !online_ || link_->collections_asked.exchange(true)) {
         return;  // zmiany czekają w bazie
     }
-    const auto changed = app::sync_collections(*session_, *db_);
-    if (!changed) {
-        artFailed(changed.error().message);
-    } else if (*changed) {
-        publishGroups();
-    }
+    ask(
+        back_net_,
+        [](Link& l) {
+            l.collections_asked = false;
+            return app::sync_collections(*l.session, l.back_db);
+        },
+        [this](const app::ClientResult<bool>& changed) {
+            if (!changed) {
+                artFailed(changed.error().message);
+            } else if (*changed) {
+                publishGroups();
+            }
+        });
 }
 
 void ClientCore::setCollection(const QString& gameId, const QString& name, bool member) {
@@ -1522,202 +1743,137 @@ void ClientCore::setSeries(const QString& gameId, const QString& mode, const QSt
 }
 
 void ClientCore::syncArt() {
-    if (session_ && !art_timer_->isActive()) {
-        series_due_ = true;
+    if (link_ && !art_timer_->isActive()) {
+        series_due_ = art_due_ = true;
         art_over_ = false;
-        art_timer_->start(0);
+        if (!art_busy_) {
+            art_timer_->start(0);
+        }
     }
 }
 
 void ClientCore::stopSeries() {
-    series_stop_ = true;
-    if (series_http_) {
-        series_http_->cancel();
-    }
-    if (series_result_.valid()) {
-        series_result_.wait();
-        series_result_ = {};
-    }
-    series_.reset();
-    series_http_.reset();
-    series_stop_ = false;
-}
-
-bool ClientCore::startSeries() {
-    net::PublicHttpsOptions o;
-    o.allowed_hosts = {"id.twitch.tv", "api.igdb.com", std::string(app::kWikidataHost)};
-    o.timeout = std::chrono::seconds(20);
-    o.total_timeout = std::chrono::seconds(30);
-    o.max_response_bytes = std::size_t{16} << 20U;
-    o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
-    series_http_ = std::make_shared<net::PublicHttpsClient>(std::move(o));
-    const app::ArtSend send =
-        [this, http = series_http_](const net::PublicRequest& q) -> net::NetResult<net::Response> {
-        if (series_stop_) {
-            return std::unexpected(net::NetError{});
-        }
-        return http->send(q);
-    };
-    app::IgdbQuery query;
-    if (keys_) {
-        if (const auto key = keys_->get(app::art_key_name(api::ArtProvider::igdb))) {
-            query = app::igdb(*key, send);
-        }
-    }
-    series_ = std::make_unique<app::SeriesSync>(*session_, *db_, static_cast<bool>(query),
-                                                [] { return QDateTime::currentMSecsSinceEpoch(); });
-    series_ask_ = [query, send](const std::vector<app::SeriesGame>& games) {
-        return app::recognise_series(query, send, games);
-    };
-    const auto work = series_->begin();
-    if (!work) {
-        artFailed(work.error().message);
-    }
-    syncCollections();
-    publishGroups();  // `begin` odbiera też serie z innych urządzeń
-    if (!work || !*work) {
+    if (series_) {
+        series_->stop();
         series_.reset();
-        return false;
     }
-    return true;
-}
-
-bool ClientCore::seriesSlice() {
-    if (!series_ && !std::exchange(series_due_, false)) {
-        return false;
-    }
-    if (!series_ && !startSeries()) {
-        return false;
-    }
-    if (series_result_.valid()) {
-        if (series_result_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-            return true;
-        }
-        const app::SeriesResult found = series_result_.get();
-        bool go_on = true;
-        if (found) {
-            const auto saved = series_->save(*found);
-            go_on = saved.has_value();
-            if (!saved) {
-                artFailed(saved.error().message);
-            } else {
-                publishGroups();
-            }
-        } else if (found.error().why == app::ArtFail::Why::rejected) {
-            go_on = false;
-            publishArtSources(QStringLiteral("igdb"),
-                              QStringLiteral("Serwis nie przyjmuje już tego klucza. Wpisz nowy."), true);
-        } else {
-            artFailed("serie gier: IGDB nie odpowiada");
-            go_on = series_->skip();
-        }
-        if (!go_on) {
-            series_.reset();  // reszta za godzinę
-            if (!art_) {
-                emit jobFinished(true, {});
-            }
-            return false;
-        }
-    }
-    auto games = series_->batch();
-    if (games.empty()) {
-        series_.reset();
-        if (!art_) {
-            emit jobFinished(true, {});
-        }
-        return false;
-    }
-    if (!art_) {
-        showArtProgress();
-    }
-    series_result_ = std::async(std::launch::async, series_ask_, std::move(games));
-    return true;
-}
-
-bool ClientCore::startArt() {
-    constexpr std::size_t kSearches = 12;
-    constexpr std::size_t kDownloads = 6;
-    const auto client = [](std::vector<std::string> hosts, std::chrono::seconds timeout, std::size_t max,
-                           std::size_t connections) {
-        net::PublicHttpsOptions o;
-        o.max_connections = connections;
-        o.allowed_hosts = std::move(hosts);
-        o.timeout = timeout;
-        o.max_response_bytes = max;
-        o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
-        o.total_timeout = 3 * timeout;
-        o.min_interval = std::chrono::milliseconds(100);
-        return std::make_unique<net::PublicHttpsClient>(std::move(o));
-    };
-    art_api_ = client(app::art_key_hosts(), std::chrono::seconds(10), std::size_t{16} << 20U, kSearches);
-    art_files_ = client(app::art_file_hosts(), std::chrono::seconds(20), std::size_t{32} << 20U, kDownloads);
-    app::ArtSync::Options o;
-    o.searches = kSearches;
-    o.downloads = kDownloads;
-    o.providers = app::art_providers(
-        keys_ ? &*keys_ : nullptr, [this](const net::PublicRequest& q) { return art_api_->send(q); },
-        client_root_->data() / "libretro", 100);
-    o.download = [this](const net::PublicRequest& q) { return art_files_->send(q); };
-    const fs::path exe = fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";
-    o.decode = [exe](std::span<const std::uint8_t> bytes, const imgdec::DecodeRequest& request) {
-        return imgdec::ImageDecoder(exe).decode(bytes, request);
-    };
-    o.now = [] { return QDateTime::currentMSecsSinceEpoch(); };
-    art_ = std::make_unique<app::ArtSync>(*session_, *db_, client_root_->data() / "images", std::move(o));
-    const auto work = art_->begin();
-    if (!work) {
-        artFailed(work.error().message);
-    }
-    if (!work || !*work) {
-        stopArt();
-        return false;
-    }
-    return true;
 }
 
 void ClientCore::artSlice() {
     if (resting(&ClientCore::artSlice)) {
         return;
     }
-    if (!session_ || !online_) {
+    if (!link_ || !online_) {
         stopSeries();
         stopArt();
         return;
     }
-    if (media_running_ || runtime_running_) {
-        art_timer_->start(std::chrono::seconds(5));
+    if (media_running_ || runtime_running_) {  // samo pytanie serwera o listę trwa krótko
+        art_timer_->start(media_queue_.empty() && runtime_queue_.empty() ? std::chrono::milliseconds(200)
+                                                                         : std::chrono::seconds(5));
         return;
     }
-    const bool series = seriesSlice();
-    if (!art_ && (art_over_ || !startArt())) {
-        art_over_ = art_over_ || series;
+    if (art_busy_) {
+        return;
+    }
+    art_due_ = false;
+    const storage::SecretStore* keys = keys_ ? &*keys_ : nullptr;
+    if (!series_ && std::exchange(series_due_, false)) {
+        series_ = std::make_shared<SeriesRun>(*link_->session, link_->back_db, keys);
+        series_step_ = {};
+        syncCollections();
+    }
+    if (!art_ && !art_over_) {
+        art_ = std::make_shared<ArtRun>(
+            *link_->session, link_->back_db, keys, client_root_->data(),
+            fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe");
+        art_step_ = {};
+    }
+    // Przerwa dostawcy grafik nie zatrzymuje serii.
+    const auto art = series_ && std::chrono::steady_clock::now() < art_resume_ ? nullptr : art_;
+    if (!series_ && !art) {
+        art_chosen_ = false;
+        return;
+    }
+    art_busy_ = true;
+    using Steps = std::pair<std::optional<SeriesRun::Step>, std::optional<ArtRun::Step>>;
+    ask(
+        back_net_,
+        [series = series_, art](Link& /*l*/) {
+            Steps out;
+            if (series) {
+                out.first = series->step();
+            }
+            if (art) {
+                out.second = art->step();
+            }
+            return out;
+        },
+        [this, series = series_, art](const Steps& steps) {
+            art_busy_ = false;
+            // Runda zatrzymana w czasie kroku (nowy klucz, wybór gracza): jej wynik już się nie liczy.
+            if (series && series == series_) {
+                seriesStep(*steps.first);
+            }
+            if (art && art == art_) {
+                artStep(*steps.second);
+            } else if (series_ || art_) {
+                art_timer_->start(std::chrono::milliseconds(500));
+            }
+            if (art_due_ && !art_timer_->isActive()) {
+                art_timer_->start(0);
+            }
+        });
+}
+
+void ClientCore::seriesStep(const SeriesRun::Step& s) {
+    for (const std::string& e : s.errors) {
+        artFailed(e);
+    }
+    if (s.rejected) {
+        publishArtSources(QStringLiteral("igdb"),
+                          QStringLiteral("Serwis nie przyjmuje już tego klucza. Wpisz nowy."), true);
+    }
+    if (s.groups) {
+        publishGroups();
+    }
+    series_step_ = s;
+    if (s.over) {
+        series_.reset();
+        if (!art_ && !s.nothing) {
+            emit jobFinished(true, {});
+        }
+    } else if (!art_) {
+        showArtProgress();
+    }
+}
+
+void ClientCore::artStep(const ArtRun::Step& s) {
+    const bool series = series_ != nullptr;
+    if (!s.error.empty()) {
+        artFailed(s.error);
+    }
+    if (s.rejected) {
+        publishArtSources(qs(std::string(api::to_string(*s.rejected))),
+                          QStringLiteral("Serwis nie przyjmuje już tego klucza. Wpisz nowy."), true);
+    }
+    art_step_ = s;
+    if (s.nothing) {
+        stopArt();
+        art_over_ = series;
         art_chosen_ = false;
         if (series) {
             art_timer_->start(std::chrono::milliseconds(500));
         }
         return;
     }
-    if (series && std::chrono::steady_clock::now() < art_resume_) {
-        art_timer_->start(std::chrono::milliseconds(500));
-        return;
-    }
-    const std::size_t before = art_->downloaded();
-    const auto p = art_->next();
-    if (p && p->rejected) {
-        const QString id = qs(std::string(api::to_string(*p->rejected)));
-        publishArtSources(id, QStringLiteral("Serwis nie przyjmuje już tego klucza. Wpisz nowy."), true);
-    }
-    if (!p) {
-        artFailed(p.error().message);
-    }
-    const bool over = !p || p->done;
     // Nowe grafiki widać w trakcie, co 25, a nie dopiero po całej bibliotece.
-    if (art_->downloaded() / 25 != before / 25 || (over && art_->downloaded() % 25 != 0) ||
-        (art_chosen_ && art_->files_settled())) {
+    if (s.downloaded / 25 != s.before / 25 || (s.over && s.downloaded % 25 != 0) ||
+        (art_chosen_ && s.settled)) {
         art_chosen_ = false;
         publishLibrary(true);
     }
-    if (over) {
+    if (s.over) {
         stopArt();
         emit jobFinished(true, {});  // błąd sieci: następna próba za godzinę
         art_chosen_ = false;
@@ -1727,18 +1883,18 @@ void ClientCore::artSlice() {
         }
         return;
     }
-    if (series) {  // przerwa dostawcy grafik nie zatrzymuje serii
-        art_resume_ = std::chrono::steady_clock::now() + p->wait;
+    if (series) {
+        art_resume_ = std::chrono::steady_clock::now() + s.wait;
         showArtProgress();
         art_timer_->start(0);
         return;
     }
-    if (p->wait.count() > 0) {
+    if (s.wait.count() > 0) {
         emit jobFinished(true, {});  // limit dostawcy: pasek znika do wznowienia
     } else {
         showArtProgress();
     }
-    art_timer_->start(p->wait);
+    art_timer_->start(s.wait);
 }
 
 // Jeden licznik na obie prace: tytuł zmieniany w trakcie zerowałby szacowany czas.
@@ -1749,30 +1905,40 @@ void ClientCore::showArtProgress() {
                          static_cast<double>(series_art_total_), QStringLiteral("items"), true);
         return;
     }
-    const std::size_t done = (art_ ? art_->position() : 0) + (series_ ? series_->position() : 0);
-    const std::size_t total = (art_ ? art_->total() : 0) + (series_ ? series_->total() : 0);
-    emit jobProgress(!series_ && art_ && art_->extras() ? QStringLiteral("Szukanie dodatkowych grafik w iiDB")
-                     : !series_                         ? QStringLiteral("Szukanie brakujących grafik")
-                     : art_                             ? QStringLiteral("Szukanie grafik i serii gier")
-                                                        : QStringLiteral("Rozpoznawanie serii gier"),
+    const std::size_t done = (art_ ? art_step_.position : 0) + (series_ ? series_step_.position : 0);
+    const std::size_t total = (art_ ? art_step_.total : 0) + (series_ ? series_step_.total : 0);
+    emit jobProgress(!series_ && art_ && art_step_.extras
+                         ? QStringLiteral("Szukanie dodatkowych grafik w iiDB")
+                     : !series_ ? QStringLiteral("Szukanie brakujących grafik")
+                     : art_     ? QStringLiteral("Szukanie grafik i serii gier")
+                                : QStringLiteral("Rozpoznawanie serii gier"),
                      static_cast<double>(done), static_cast<double>(total), QStringLiteral("items"), true);
 }
 
 void ClientCore::startRuntime() {
-    if (!provisioner_ || runtime_running_ || media_running_) {
+    if (!link_ || runtime_running_ || media_running_) {
         return;  // po grafikach wywoła ją ich zakończenie
     }
-    auto items = provisioner_->missing();
-    if (!items || items->empty()) {
-        return;  // serwer niedostępny (następna próba za godzinę) albo wszystko jest
-    }
-    runtime_queue_ = std::move(*items);
+    runtime_running_ = true;
+    runtime_queue_.clear();
+    ask(
+        back_net_, [](Link& l) { return l.back.provisioner->missing(); },
+        [this](app::ClientResult<std::vector<api::RuntimePackage>> items) {
+            if (!items || items->empty()) {
+                runtime_running_ = false;
+                return;  // serwer niedostępny (następna próba za godzinę) albo wszystko jest
+            }
+            installRuntime(std::move(*items));
+        });
+}
+
+void ClientCore::installRuntime(std::vector<api::RuntimePackage> items) {
+    runtime_queue_ = std::move(items);
     runtime_pos_ = runtime_failed_ = 0;
     runtime_done_ = runtime_total_ = runtime_no_space_ = 0;
     for (const api::RuntimePackage& p : runtime_queue_) {
         runtime_total_ += static_cast<double>(p.size);
     }
-    runtime_running_ = true;
     exclusive([this] { runtimeSlice(); });
 }
 
@@ -1839,7 +2005,7 @@ void ClientCore::runtimeSlice() {
     startJob({.work = work, .done = done, .background = true});
 }
 
-// Zaległości wobec serwera; bez połączenia czekają na nie do `pumpEvents`, bo każde pytanie blokuje wątek.
+// Zaległości wobec serwera; bez połączenia czekają na nie do `pumpEvents`.
 void ClientCore::catchUp() {
     catch_up_ = false;
     syncPreferences();
@@ -1868,79 +2034,95 @@ void ClientCore::setOnline(bool online) {
 }
 
 void ClientCore::pumpEvents() {
-    if (!session_ || playing_) {
+    if (!link_ || playing_ || pump_busy_ ||
+        (!connected_ && std::chrono::steady_clock::now() < next_connect_)) {
         return;
     }
-    if (!events_) {
-        if (std::chrono::steady_clock::now() < next_connect_) {
-            return;
-        }
-        const auto& id = session_->identity();
+    pump_busy_ = true;
+    ask(back_net_, [](Link& l) { return pump(l); }, [this](const Pumped& p) { pumped(p); });
+}
+
+ClientCore::Pumped ClientCore::pump(Link& l) {
+    Pumped p;
+    if (!l.events) {
+        const auto& id = l.session->identity();
         std::vector<net::Endpoint> eps;
         for (const auto& e : id.endpoints) {
             eps.push_back({e.host, e.port, e.ca});
         }
-        auto token = session_->access_token();
+        const auto token = l.session->access_token();
         auto ev = std::make_unique<net::EventsClient>(std::move(eps), id.spki_sha256, id.host);
-        bool unreachable = !token && token.error().code == app::ClientErrc::network;
+        p.failed = true;
+        p.unreachable = !token && token.error().code == app::ClientErrc::network;
         if (token) {
-            if (auto r = ev->connect(*token)) {
-                events_ = std::move(ev);
+            if (const auto r = ev->connect(*token)) {
+                l.events = std::move(ev);
+                p.failed = false;
+                p.connected = true;
             } else {
-                unreachable =
+                p.unreachable =
                     r.error().code == net::NetErrc::unreachable || r.error().code == net::NetErrc::timeout;
             }
         }
-        if (!events_) {
-            // Od końca próby: nieudana trwa dziesiątki sekund, a na tym samym wątku czekają polecenia gracza.
-            next_connect_ = std::chrono::steady_clock::now() + reconnect_;
-            reconnect_ = std::min<std::chrono::milliseconds>(reconnect_ * 2, kReconnectMax);
-            if (unreachable) {
-                setOnline(false);
+        return p;
+    }
+    // Kilka ramek na takt, bez czekania: wątek obsługuje też grafiki i serie.
+    for (int i = 0; i < 16; ++i) {
+        const auto r = app::pump_event(*l.events, l.sync, std::chrono::milliseconds(1));
+        if (!r) {
+            l.events.reset();  // ponowne połączenie za `reconnect_base_`; `hello` dogoni bibliotekę
+            p.lost = true;
+            p.revoked = r.error().code == app::ClientErrc::rejected;
+            if (r.error().code == app::ClientErrc::token_expired) {
+                // 4001 (docs/api/events.md): nowy token; dopiero 401 z `/auth/token` znaczy unieważnienie.
+                const auto fresh = l.session->refresh(std::nullopt);
+                p.revoked = !fresh && fresh.error().code == app::ClientErrc::rejected;
             }
-            return;
+            break;
         }
+        if (*r == app::EventsState::revoked) {
+            p.revoked = true;
+            break;
+        }
+    }
+    return p;
+}
+
+void ClientCore::pumped(const Pumped& p) {
+    pump_busy_ = false;
+    if (p.failed) {
+        next_connect_ = std::chrono::steady_clock::now() + reconnect_;
+        reconnect_ = std::min<std::chrono::milliseconds>(reconnect_ * 2, kReconnectMax);
+        if (p.unreachable) {
+            setOnline(false);
+        }
+        return;
+    }
+    if (p.connected) {
+        connected_ = true;
         reconnect_ = reconnect_base_;
         next_connect_ = std::chrono::steady_clock::now() + reconnect_base_;
         setOnline(true);
         if (catch_up_) {
             catchUp();
         }
+        return;
     }
-    // Kilka ramek na takt, bez czekania: wątek roboczy obsługuje też polecenia z UI.
-    for (int i = 0; i < 16; ++i) {
-        auto r = app::pump_event(*events_, *sync_, std::chrono::milliseconds(1));
-        if (!r) {
-            events_.reset();  // ponowne połączenie za `reconnect_base_`; `hello` dogoni bibliotekę
-            bool revoked = r.error().code == app::ClientErrc::rejected;
-            if (r.error().code == app::ClientErrc::token_expired) {
-                // 4001 (docs/api/events.md): nowy token; dopiero 401 z `/auth/token` znaczy unieważnienie.
-                auto fresh = session_->refresh(std::nullopt);
-                revoked = !fresh && fresh.error().code == app::ClientErrc::rejected;
-            }
-            if (revoked) {
-                endSession(kRevoked);
-            }
-            break;
-        }
-        if (*r == app::EventsState::revoked) {
-            endSession(kRevoked);
-            break;
-        }
+    if (p.lost) {
+        connected_ = false;
+    }
+    if (p.revoked) {
+        endSession(kRevoked);
     }
     publishLibrary();
 }
 
 // Koniec pracy z serwerem do ponownej rejestracji (timery stoją, bez zapytań starym tokenem).
 void ClientCore::endSession(const QString& message) {
-    events_.reset();
-    media_running_ = false;  // porcja grafik w kolejce kończy się bez pobierania
-    media_queue_.clear();
     art_timer_->stop();
     stopSeries();
     stopArt();
-    series_art_total_ = 0;
-    runtime_running_ = false;
+    closeLink();
     pump_->stop();
     hourly_->stop();
     pending_->stop();
@@ -1954,6 +2136,7 @@ void ClientCore::startEnroll() {
 }
 
 void ClientCore::cancelEnroll() {
+    enroll_cancel_ = true;
     exclusive([this] {
         if (session_) {
             openSession();
@@ -1963,6 +2146,7 @@ void ClientCore::cancelEnroll() {
 
 void ClientCore::enroll(const QString& link, const QString& login, const QString& password,
                         const QString& deviceName) {
+    enroll_cancel_ = false;
     exclusive([=, this] { enrollNow(link, login, password, deviceName); });
 }
 
@@ -1973,11 +2157,32 @@ void ClientCore::enrollNow(const QString& link, const QString& login, const QStr
         emit enrollFailed(QStringLiteral("To nie jest link rejestracji EmuStart (esn-enroll:…)."));
         return;
     }
-    auto id = app::enroll(*target, {utf8(login), utf8(password), utf8(deviceName)}, {});
-    if (!id) {
-        emit enrollFailed(describe(id.error()));
-        return;
-    }
+    const auto id = std::make_shared<app::ClientResult<infra::DeviceIdentity>>(
+        std::unexpected(app::ClientError{app::ClientErrc::cancelled, {}}));
+    const auto work = [this, id, target = std::move(*target),
+                       who = app::Credentials{utf8(login), utf8(password), utf8(deviceName)}] {
+        app::EnrollOptions o;
+        o.cancelled = [this] { return enroll_cancel_ || stopping_; };
+        o.sleep = [&](std::chrono::seconds time) {  // rezygnacja nie czeka na następne pytanie
+            const auto until = std::chrono::steady_clock::now() + time;
+            while (!o.cancelled() && std::chrono::steady_clock::now() < until) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        };
+        *id = app::enroll(target, who, o);
+    };
+    const auto done = [this, id, login] {
+        if (enroll_cancel_ || !*id) {
+            emit enrollFailed(enroll_cancel_ ? QString() : describe(id->error()));
+            return;
+        }
+        closeLink();
+        settled([this, id, login] { enrolled(**id, login); });
+    };
+    startJob({.work = work, .done = done, .background = true});
+}
+
+void ClientCore::enrolled(const infra::DeviceIdentity& id, const QString& login) {
     // Przed zapisem urządzenia: po awarii między krokami zostaje najwyżej pełna synchronizacja więcej.
     // Nowy gracz (6d-1) nie miał jeszcze serwera, a grafiki ma już skopiowane.
     std::error_code ec;
@@ -1997,7 +2202,7 @@ void ClientCore::enrollNow(const QString& link, const QString& login, const QStr
             return;
         }
     }
-    if (auto saved = infra::save_device(client_root_->device_file(), *id); !saved) {
+    if (auto saved = infra::save_device(client_root_->device_file(), id); !saved) {
         emit enrollFailed(QStringLiteral("Nie da się zapisać pliku urządzenia: ") +
                           qs(saved.error().message));
         return;
@@ -2021,60 +2226,76 @@ void ClientCore::scanSteam() {
     }
 }
 
-std::optional<app::GameView> ClientCore::view(const QString& gameId, bool page) {
-    const auto failed = [&](const QString& message) {
-        if (page) {
-            emit gameFailed(gameId, message);
-        } else {
-            emit jobFinished(false, message);
-        }
-        return std::nullopt;
-    };
-    if (gameId.startsWith(QStringLiteral("steam:"))) {
-        const auto game = cache_->find(utf8(gameId));
-        if (!game || !*game) {
-            return failed(QStringLiteral("Tej gry nie ma już w Steamie na tym komputerze."));
-        }
-        app::GameView v;
-        v.details.id = (*game)->id;
-        v.details.source = api::GameSource::steam;
-        v.details.title = (*game)->title;
-        v.package = (*game)->id;
-        v.state = app::PackageState::installed;
-        return v;
+app::ClientResult<app::GameView> ClientCore::viewOf(db::Database& db, Services& s, const std::string& game) {
+    if (!game.starts_with("steam:")) {
+        return s.actions->view(game);
     }
-    if (!actions_) {
-        return failed(QStringLiteral("Brak połączenia z serwerem."));
+    const auto found = infra::LibraryCache(db).find(game);
+    if (!found || !*found) {
+        return std::unexpected(
+            app::ClientError{app::ClientErrc::protocol, "Tej gry nie ma już w Steamie na tym komputerze."});
     }
-    auto v = actions_->view(gameId.toStdString());
-    if (!v) {
-        return failed(describe(v.error()));
-    }
-    return std::move(*v);
+    app::GameView v;
+    v.details.id = (*found)->id;
+    v.details.source = api::GameSource::steam;
+    v.details.title = (*found)->title;
+    v.package = (*found)->id;
+    v.state = app::PackageState::installed;
+    return v;
 }
 
 void ClientCore::openGame(const QString& gameId) {
     shown_game_ = gameId;
-    const auto v = view(gameId, true);
-    if (!v) {
+    const int turn = ++page_;
+    if (!link_) {
+        emit gameFailed(gameId, QStringLiteral("Brak połączenia z serwerem."));
         return;
     }
+    struct Page {
+        app::ClientResult<app::GameView> view;
+        bool saves_unknown = false;
+    };
+    ask(
+        player_net_,
+        [this, turn, game = utf8(gameId), languages = languages_](Link& l) -> std::optional<Page> {
+            if (turn != page_) {
+                return std::nullopt;  // gracz otworzył już inną grę
+            }
+            l.player.actions->set_languages(languages);
+            Page p{viewOf(l.player_db, l.player, game)};
+            p.saves_unknown = p.view && p.view->package && p.view->state == app::PackageState::installed &&
+                              l.player.launcher->gog_saves_unknown(*p.view->package);
+            return p;
+        },
+        [this, turn, gameId](const std::optional<Page>& p) {
+            if (!p || turn != page_) {
+                return;
+            }
+            if (!p->view) {
+                emit gameFailed(gameId, describe(p->view.error()));
+                return;
+            }
+            publishGame(gameId, *p->view, p->saves_unknown);
+        });
+}
+
+void ClientCore::publishGame(const QString& gameId, const app::GameView& v, bool savesUnknown) {
     QVariantMap m;
     m.insert(QStringLiteral("asked"), gameId);
-    m.insert(QStringLiteral("gameId"), qs(v->details.id));
-    m.insert(QStringLiteral("title"), qs(v->details.title));
+    m.insert(QStringLiteral("gameId"), qs(v.details.id));
+    m.insert(QStringLiteral("title"), qs(v.details.title));
     const auto covers = pictures(api::MediaKind::cover);
     const auto cover = covers.find(gameId.toStdString());
     m.insert(QStringLiteral("cover"),
              cover != covers.end() ? QStringLiteral("image://es/") + qs(cover->second) : QString());
-    QString description = qs(v->description);
-    if (v->details.description && v->details.description->source == api::DescriptionSource::launchbox) {
+    QString description = qs(v.description);
+    if (v.details.description && v.details.description->source == api::DescriptionSource::launchbox) {
         description += QStringLiteral("\n\nOpis: LaunchBox Games Database");
     }
     m.insert(QStringLiteral("description"), description);
     // Szczegóły pod okładką (5c-17): studio, wydawca, data wydania, gatunki z metadanych serwera; brak =
     // pominięte.
-    if (const auto& meta = v->details.meta) {
+    if (const auto& meta = v.details.meta) {
         m.insert(QStringLiteral("developer"), meta->developer ? qs(*meta->developer) : QString());
         m.insert(QStringLiteral("publisher"), meta->publisher ? qs(*meta->publisher) : QString());
         m.insert(QStringLiteral("releaseDate"), meta->release_date ? qs(*meta->release_date) : QString());
@@ -2084,40 +2305,38 @@ void ClientCore::openGame(const QString& gameId) {
         }
         m.insert(QStringLiteral("genres"), genres);
     }
-    m.insert(QStringLiteral("package"), v->package ? qs(*v->package) : QString());
-    m.insert(QStringLiteral("problem"), qs(v->problem));
-    m.insert(QStringLiteral("unfinished"), v->unfinished);
+    m.insert(QStringLiteral("package"), v.package ? qs(*v.package) : QString());
+    m.insert(QStringLiteral("problem"), qs(v.problem));
+    m.insert(QStringLiteral("unfinished"), v.unfinished);
     static constexpr std::array<const char*, 3> kStates{"none", "installing", "installed"};
-    m.insert(QStringLiteral("state"), QString::fromLatin1(kStates[static_cast<std::size_t>(v->state)]));
+    m.insert(QStringLiteral("state"), QString::fromLatin1(kStates[static_cast<std::size_t>(v.state)]));
     // Gra leży na dysku bez wpisu: "same" = wersja jak na serwerze, "other" = inna, "unknown" = nie wiadomo.
-    if (const auto it = found_.find(v->details.id);
-        it != found_.end() && v->state == app::PackageState::none) {
-        m.insert(QStringLiteral("found"), it->second.build_id.empty() || v->server_build.empty()
+    if (const auto it = found_.find(v.details.id); it != found_.end() && v.state == app::PackageState::none) {
+        m.insert(QStringLiteral("found"), it->second.build_id.empty() || v.server_build.empty()
                                               ? QStringLiteral("unknown")
-                                          : it->second.build_id == v->server_build ? QStringLiteral("same")
-                                                                                   : QStringLiteral("other"));
+                                          : it->second.build_id == v.server_build ? QStringLiteral("same")
+                                                                                  : QStringLiteral("other"));
         m.insert(QStringLiteral("foundDir"), qs(it->second.dir));
     }
     QStringList languages;
-    for (const std::string& l : v->languages) {
+    for (const std::string& l : v.languages) {
         languages.append(qs(l));
     }
     m.insert(QStringLiteral("languages"), languages);
-    m.insert(QStringLiteral("savesUnknown"), v->package && v->state == app::PackageState::installed &&
-                                                 launcher_->gog_saves_unknown(*v->package));
-    m.insert(QStringLiteral("singleLanguage"), v->single_language);
+    m.insert(QStringLiteral("savesUnknown"), savesUnknown);
+    m.insert(QStringLiteral("singleLanguage"), v.single_language);
     // Extras: "" = brak, "available" = na serwerze, "installed" = na dysku (`extrasUrl` otwiera folder).
-    m.insert(QStringLiteral("extras"), !v->extras            ? QString()
-                                       : v->extras_installed ? QStringLiteral("installed")
-                                                             : QStringLiteral("available"));
-    m.insert(QStringLiteral("extrasMb"), static_cast<double>((v->extras_bytes + 999'999) / 1'000'000));
+    m.insert(QStringLiteral("extras"), !v.extras            ? QString()
+                                       : v.extras_installed ? QStringLiteral("installed")
+                                                            : QStringLiteral("available"));
+    m.insert(QStringLiteral("extrasMb"), static_cast<double>((v.extras_bytes + 999'999) / 1'000'000));
     m.insert(QStringLiteral("extrasUrl"),
-             v->extras_installed
-                 ? QUrl::fromLocalFile(QString::fromStdWString(v->extras_dir.wstring())).toString()
+             v.extras_installed
+                 ? QUrl::fromLocalFile(QString::fromStdWString(v.extras_dir.wstring())).toString()
                  : QString());
     // Pliki extras do wyboru: ścieżka (klucz wyboru), nazwa pliku, rozmiar w bajtach, czy wybrany.
     QVariantList files;
-    for (const app::ExtrasFile& e : v->extras_files) {
+    for (const app::ExtrasFile& e : v.extras_files) {
         QVariantMap f;
         f.insert(QStringLiteral("path"), qs(e.path));
         f.insert(QStringLiteral("name"), qs(common::utf8_of(common::path_of(e.path).filename())));
@@ -2128,7 +2347,7 @@ void ClientCore::openGame(const QString& gameId) {
     m.insert(QStringLiteral("extrasFiles"), files);
     // DLC do wyboru: product_id (klucz wyboru), nazwa, rozmiar w bajtach, czy wybrane.
     QVariantList dlcs;
-    for (const app::DlcView& d : v->dlcs) {
+    for (const app::DlcView& d : v.dlcs) {
         QVariantMap e;
         e.insert(QStringLiteral("id"), qs(d.product_id));
         e.insert(QStringLiteral("title"), qs(d.title));
@@ -2138,7 +2357,7 @@ void ClientCore::openGame(const QString& gameId) {
     }
     m.insert(QStringLiteral("dlcs"), dlcs);
     QVariantList tasks;
-    for (const app::LaunchTask& t : v->launch_tasks) {
+    for (const app::LaunchTask& t : v.launch_tasks) {
         QVariantMap e;
         e.insert(QStringLiteral("key"), qs(app::Launcher::task_key(t)));
         const std::string label = t.name.empty() ? t.path : t.name + " (" + t.path + ")";
@@ -2146,30 +2365,30 @@ void ClientCore::openGame(const QString& gameId) {
         tasks.append(e);
     }
     m.insert(QStringLiteral("launchTasks"), tasks);
-    m.insert(QStringLiteral("selectedTask"), qs(v->selected_task));
+    m.insert(QStringLiteral("selectedTask"), qs(v.selected_task));
     // Wersje gry z ROM-u: klucz wyboru, nazwa; `versionChoice` = wybór na koncie ("" = domyślna serwera).
     // Nazwa bez powtarzania tytułu („(Europe) (Rev 1)”), chyba że wersja nazywa się inaczej niż pierwsza.
     const auto tags_at = [](const std::string& name) { return name.find_first_of("(["); };
     const auto label = [&](const std::string& name) {
-        const std::string& first = v->details.variants.front().name;
+        const std::string& first = v.details.variants.front().name;
         const std::size_t at = tags_at(name);
         const bool same = at != std::string::npos && at > 0 && tags_at(first) == at &&
                           name.compare(0, at, first, 0, at) == 0;
         return qs(same ? name.substr(at) : name);
     };
     QVariantList versions;
-    for (const api::RomVariant& r : v->details.variants) {
+    for (const api::RomVariant& r : v.details.variants) {
         QVariantMap e;
         e.insert(QStringLiteral("key"), QString::number(r.id));
         e.insert(QStringLiteral("label"), label(r.name));
         versions.append(e);
-        if (v->runtime && v->runtime->variant_id == r.id) {
+        if (v.runtime && v.runtime->variant_id == r.id) {
             m.insert(QStringLiteral("version"), label(r.name));
         }
     }
     m.insert(QStringLiteral("versions"), versions);
-    if (online_ && prefs_ && v->runtime) {
-        if (const auto o = app::translation_offer(v->details, prefs_->rom_languages)) {
+    if (online_ && prefs_ && v.runtime) {
+        if (const auto o = app::translation_offer(v.details, prefs_->rom_languages)) {
             const auto entry = [](std::int64_t id, const std::string& lang) {
                 return QVariantMap{{QStringLiteral("key"), QString::number(id)},
                                    {QStringLiteral("lang"), qs(lang)}};
@@ -2180,28 +2399,28 @@ void ClientCore::openGame(const QString& gameId) {
         }
     }
     // Emulatory gry z ROM-u: `emulator` = bieżący, wybór gry i systemu ("" = wybór serwera).
-    if (v->details.source == api::GameSource::emu) {
+    if (v.details.source == api::GameSource::emu) {
         QVariantList emulators;
-        if (v->runtime) {
-            for (const api::EmulatorOption& o : v->runtime->options) {
+        if (v.runtime) {
+            for (const api::EmulatorOption& o : v.runtime->options) {
                 const std::string channel(api::to_string(o.choice.channel));
                 const QString key = qs(app::GameActions::emulator_key(o.choice));
                 emulators.append(
                     QVariantMap{{QStringLiteral("key"), key}, {QStringLiteral("label"), qs(o.display)}});
-                if (o.choice.core ? v->runtime->core == "core:" + *o.choice.core + ":" + channel
-                                  : v->runtime->emulator == "emu:" + o.choice.emulator + ":" + channel) {
+                if (o.choice.core ? v.runtime->core == "core:" + *o.choice.core + ":" + channel
+                                  : v.runtime->emulator == "emu:" + o.choice.emulator + ":" + channel) {
                     m.insert(QStringLiteral("emulator"), qs(o.display));
                     m.insert(QStringLiteral("emulatorKey"), key);
                 }
             }
             m.insert(QStringLiteral("emulatorSource"),
-                     qs(std::string(api::to_string(v->runtime->choice_source))));
+                     qs(std::string(api::to_string(v.runtime->choice_source))));
         }
         m.insert(QStringLiteral("emulators"), emulators);
         m.insert(QStringLiteral("emulated"), true);
     }
     m.insert(QStringLiteral("versionChoice"),
-             v->details.variant_choice ? QString::number(*v->details.variant_choice) : QString());
+             v.details.variant_choice ? QString::number(*v.details.variant_choice) : QString());
     emit gameLoaded(m);
 }
 
@@ -2225,7 +2444,7 @@ void ClientCore::startJob(Job job) {
     playing_ = job.playing;
     if (job_.actions) {
         job_.actions->set_languages(languages_);
-        job_.launcher->follow_shown(*launcher_);
+        job_.launcher->follow_shown(shown_saves_);
     }
     job_account_ = keys_ ? app::ra_account(*keys_) : std::nullopt;
     if (job_account_) {
@@ -2284,9 +2503,9 @@ void ClientCore::runJob(
         emit jobProgress(title, 0, 0, QStringLiteral("bytes"));
     }
     exclusive([this, title, gameId, op = std::move(op), after = std::move(after), playing] {
-        auto v = view(gameId);
-        if (!v) {
+        if (!job_.actions || !link_) {
             job_games_.remove(gameId);
+            emit jobFinished(false, QStringLiteral("Brak połączenia z serwerem."));
             if (after) {
                 after();
             }
@@ -2298,8 +2517,14 @@ void ClientCore::runJob(
         };
         const auto result = std::make_shared<Result>();
         job_title_ = title;
-        const QString game_title = qs(v->details.title);
-        const auto work = [this, title, op, result, v = std::move(*v)] {
+        const auto known = cache_->find(utf8(gameId));
+        const QString game_title = known && *known ? qs((*known)->title) : QString();
+        const auto work = [this, title, op, result, gameId] {
+            const auto v = viewOf(*job_db_, job_, utf8(gameId));
+            if (!v) {
+                result->value = std::unexpected(v.error());
+                return;
+            }
             auto last = std::chrono::steady_clock::time_point{};
             QString current = title;  // nazwa etapu zostaje przy liczbach tego etapu
             app::InstallOptions o;
@@ -2322,7 +2547,7 @@ void ClientCore::runJob(
                 emit jobProgress(current, 0, 0, QStringLiteral("bytes"));
             };
             emit jobProgress(title, 0, 0, QStringLiteral("bytes"));
-            result->value = op(v, o);
+            result->value = op(*v, o);
         };
         const auto done = [this, gameId, result, after] {
             const auto& r = *result->value;
@@ -2372,49 +2597,58 @@ void ClientCore::chooseDlcs(const QString& gameId, const QStringList& dlcs) {
            });
 }
 
-void ClientCore::chooseTask(const QString& gameId, const QString& key) {
-    const auto v = view(gameId);
-    if (!v) {
-        return;
-    }
-    if (auto r = actions_->choose_task(*v, key.toStdString()); !r) {
-        emit jobFinished(false, describe(r.error()));
-        return;
-    }
-    openGame(gameId);
-}
-
-void ClientCore::chooseVersion(const QString& gameId, const QString& key) {
-    if (!actions_) {
+void ClientCore::change(const QString& gameId, std::function<app::ClientResult<void>(Link&)> op) {
+    if (!link_) {
         emit jobFinished(false, QStringLiteral("Brak połączenia z serwerem."));
         return;
     }
+    ask(
+        player_net_,
+        [op = std::move(op), languages = languages_](Link& l) {
+            l.player.actions->set_languages(languages);
+            return op(l);
+        },
+        [this, gameId](const app::ClientResult<void>& r) {
+            if (!r) {
+                emit jobFinished(false, describe(r.error()));
+            } else if (shown_game_ == gameId) {
+                openGame(gameId);
+            }
+        });
+}
+
+void ClientCore::chooseTask(const QString& gameId, const QString& key) {
+    change(gameId, [game = utf8(gameId), key = utf8(key)](Link& l) -> app::ClientResult<void> {
+        const auto v = viewOf(l.player_db, l.player, game);
+        return v ? l.player.actions->choose_task(*v, key) : std::unexpected(v.error());
+    });
+}
+
+void ClientCore::chooseVersion(const QString& gameId, const QString& key) {
     const auto id = key.isEmpty() ? std::nullopt : std::optional<std::int64_t>(key.toLongLong());
-    if (auto r = actions_->choose_variant(gameId.toStdString(), id); !r) {
-        emit jobFinished(false, describe(r.error()));
-        return;
-    }
-    openGame(gameId);
+    change(gameId, [game = utf8(gameId), id](Link& l) { return l.player.actions->choose_variant(game, id); });
 }
 
 void ClientCore::chooseEmulator(const QString& gameId, const QString& key) {
-    const auto v = view(gameId);
-    if (!v) {
-        return;
-    }
-    if (auto r = actions_->choose_emulator(*v, key.toStdString()); !r) {
-        emit jobFinished(false, describe(r.error()));
-        return;
-    }
-    openGame(gameId);
+    change(gameId, [game = utf8(gameId), key = utf8(key)](Link& l) -> app::ClientResult<void> {
+        const auto v = viewOf(l.player_db, l.player, game);
+        return v ? l.player.actions->choose_emulator(*v, key) : std::unexpected(v.error());
+    });
 }
 
 void ClientCore::openSystemEmulators() {
     system_emulators_ = {};
-    const auto list = provisioner_ && online_
-                          ? provisioner_->system_emulators()
-                          : app::ClientResult<es::api::SystemEmulatorList>(std::unexpected(
-                                app::ClientError{app::ClientErrc::network, "brak połączenia z serwerem"}));
+    if (!link_ || !online_) {
+        publishSystemEmulators(
+            std::unexpected(app::ClientError{app::ClientErrc::network, "brak połączenia z serwerem"}));
+        return;
+    }
+    ask(
+        player_net_, [](Link& l) { return l.player.provisioner->system_emulators(); },
+        [this](const app::ClientResult<api::SystemEmulatorList>& list) { publishSystemEmulators(list); });
+}
+
+void ClientCore::publishSystemEmulators(const app::ClientResult<api::SystemEmulatorList>& list) {
     QVariantMap m;
     QVariantList items;
     if (!list) {
@@ -2451,12 +2685,20 @@ void ClientCore::chooseSystemEmulator(const QString& system, const QString& key)
             }
         }
     }
-    if (!provisioner_ || (!wanted.empty() && !choice)) {
+    if (!link_ || (!wanted.empty() && !choice)) {
         emit jobFinished(false, QStringLiteral("Tego emulatora nie ma już na liście serwera."));
-    } else if (const auto r = provisioner_->choose_system_emulator(id, choice); !r) {
-        emit jobFinished(false, describe(r.error()));
+        openSystemEmulators();
+        return;
     }
-    openSystemEmulators();
+    ask(
+        player_net_,
+        [id, choice](Link& l) { return l.player.provisioner->choose_system_emulator(id, choice); },
+        [this](const app::ClientResult<void>& r) {
+            if (!r) {
+                emit jobFinished(false, describe(r.error()));
+            }
+            openSystemEmulators();
+        });
 }
 
 void ClientCore::installExtras(const QString& gameId, const QStringList& skipped) {
@@ -2593,21 +2835,37 @@ QString ClientCore::savePicture(const fs::path& picture) {
 }
 
 void ClientCore::publishSaves(const QString& gameId, const QString& message) {
+    if (!link_) {
+        emit savesLoaded({{QStringLiteral("gameId"), gameId},
+                          {QStringLiteral("message"), QStringLiteral("Brak połączenia z serwerem.")}});
+        return;
+    }
+    ask(
+        player_net_,
+        [this, gameId, message](Link& l) {
+            loadSaves(l, gameId, message);
+            return true;
+        },
+        [](bool) {});
+}
+
+// W wątku sieci: pytanie serwera i dekodowanie miniatur.
+void ClientCore::loadSaves(Link& l, const QString& gameId, const QString& message) {
     QVariantMap m{{QStringLiteral("gameId"), gameId}, {QStringLiteral("message"), message}};
-    const auto v = actions_ ? actions_->view(utf8(gameId))
-                            : app::ClientResult<app::GameView>(std::unexpected(
-                                  app::ClientError{app::ClientErrc::network, "brak połączenia z serwerem"}));
+    const auto v = viewOf(l.player_db, l.player, utf8(gameId));
     if (!v || !v->runtime) {
         m[QStringLiteral("message")] = v ? qs(v->problem) : describe(v.error());
         emit savesLoaded(m);
         return;
     }
-    const auto saves = launcher_->saves_of(*v->runtime);
+    const auto saves = l.player.launcher->saves_of(*v->runtime);
     if (!saves) {
         m[QStringLiteral("message")] = describe(saves.error());
         emit savesLoaded(m);
         return;
     }
+    QMetaObject::invokeMethod(
+        this, [this, game = saves->game] { shown_saves_ = game; }, Qt::QueuedConnection);
     if (!app::SaveSync::supported(saves->game.family)) {
         m[QStringLiteral("message")] =
             app::SaveSync::synced(saves->game.family)
@@ -2690,7 +2948,7 @@ void ClientCore::changeSaves(const QString& gameId, const QString& what, const Q
                                                {QStringLiteral("savesVersion"), What::version},
                                                {QStringLiteral("statesVersion"), What::version}};
     const auto known = kWhat.find(what);
-    if (known == kWhat.end() || !actions_) {
+    if (known == kWhat.end() || !link_) {
         return publishSaves(gameId, {});
     }
     app::SavesChange change;
@@ -2706,16 +2964,33 @@ void ClientCore::changeSaves(const QString& gameId, const QString& what, const Q
         publishSaves(gameId, QStringLiteral("Zmiana zapisów zaczeka na koniec bieżącego zadania."));
     }
     exclusive([this, gameId, change] {
-        const auto v = actions_->view(utf8(gameId));
-        const auto done = !v            ? app::ClientResult<void>(std::unexpected(v.error()))
-                          : !v->runtime ? app::ClientResult<void>(std::unexpected(
-                                              app::ClientError{app::ClientErrc::protocol, v->problem}))
-                                        : launcher_->change_saves(*v->runtime, change);
-        publishSaves(gameId, done ? QString() : describe(done.error()));
+        const auto r = std::make_shared<app::ClientResult<void>>();
+        const auto work = [this, gameId, change, r] {
+            const auto v = viewOf(*job_db_, job_, utf8(gameId));
+            *r = !v            ? std::unexpected(v.error())
+                 : !v->runtime ? std::unexpected(app::ClientError{app::ClientErrc::protocol, v->problem})
+                               : job_.launcher->change_saves(*v->runtime, change);
+        };
+        startJob({.work = work,
+                  .done = [this, gameId, r] { publishSaves(gameId, *r ? QString() : describe(r->error())); },
+                  .background = true});
     });
 }
 
 void ClientCore::openEmuSettings() {
+    if (!link_) {
+        publishEmuSettings(
+            std::unexpected(app::ClientError{app::ClientErrc::network, "brak połączenia z serwerem"}));
+        return;
+    }
+    ask(
+        player_net_, [](Link& l) { return l.player.launcher->emu_settings(); },
+        [this](const app::ClientResult<std::vector<app::Launcher::EmuSettings>>& all) {
+            publishEmuSettings(all);
+        });
+}
+
+void ClientCore::publishEmuSettings(const app::ClientResult<std::vector<app::Launcher::EmuSettings>>& all) {
     static const std::map<std::string, const char*> kNames{
         {"retroarch", "RetroArch"}, {"duckstation", "DuckStation"},
         {"pcsx2", "PCSX2"},         {"dolphin", "Dolphin"},
@@ -2725,10 +3000,6 @@ void ClientCore::openEmuSettings() {
         {"mgba", "mGBA"},           {"snes9x", "Snes9x"},
         {"xemu", "xemu"},           {"xenia", "Xenia"}};
     QVariantMap m;
-    const auto all = launcher_
-                         ? launcher_->emu_settings()
-                         : app::ClientResult<std::vector<app::Launcher::EmuSettings>>(std::unexpected(
-                               app::ClientError{app::ClientErrc::network, "brak połączenia z serwerem"}));
     QVariantList items;
     if (!all) {
         m[QStringLiteral("message")] = describe(all.error());
@@ -2751,14 +3022,21 @@ void ClientCore::openEmuSettings() {
 }
 
 void ClientCore::restoreEmuSettings(const QString& family, const QString& version) {
-    if (!launcher_) {
+    if (!link_) {
         return;
     }
     exclusive([this, family, version] {
-        const auto done = launcher_->restore_emu_settings(utf8(family), version.toLongLong());
-        emit jobFinished(done.has_value(),
-                         done ? QStringLiteral("Poprzednie ustawienia wrócą przy następnej grze.")
-                              : describe(done.error()));
+        const auto r = std::make_shared<app::ClientResult<void>>();
+        startJob(
+            {.work = [this, family, version,
+                      r] { *r = job_.launcher->restore_emu_settings(utf8(family), version.toLongLong()); },
+             .done =
+                 [this, r] {
+                     emit jobFinished(r->has_value(),
+                                      *r ? QStringLiteral("Poprzednie ustawienia wrócą przy następnej grze.")
+                                         : describe(r->error()));
+                 },
+             .background = true});
     });
 }
 

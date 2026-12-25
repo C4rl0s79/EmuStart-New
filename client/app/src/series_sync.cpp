@@ -134,8 +134,10 @@ ClientResult<void> SeriesSync::pull() {
         for (const api::GameSeries& e : page->items) {
             auto r = detail::write_row(
                 *db_,
-                db::Sql("INSERT OR REPLACE INTO series(target, manual, series, grps, released) "
-                        "VALUES(?1, ?2, nullif(?3, ''), ?4, ?5)"),
+                db::Sql("INSERT INTO series(target, manual, series, grps, released) "
+                        "VALUES(?1, ?2, nullif(?3, ''), ?4, ?5) ON CONFLICT(target, manual) DO UPDATE SET "
+                        "series = excluded.series, grps = excluded.grps, released = excluded.released WHERE "
+                        "pending = 0"),
                 [&](detail::Bind& b) {
                     b.text(e.target).num(e.manual ? 1 : 0).text(e.series ? to_text(*e.series) : "");
                     b.text(to_text(e.groups)).num(e.order);
@@ -171,6 +173,7 @@ ClientResult<void> SeriesSync::pull() {
 ClientResult<void> SeriesSync::push() {
     for (;;) {
         api::GameSeriesReport report;
+        std::vector<std::string> sent;  // seria jak w bazie: gracz mógł ją w czasie wysyłania zmienić (8-36)
         {
             auto s = db_->prepare(
                 "SELECT target, manual, series, grps, released FROM series WHERE pending = 1 LIMIT 100");
@@ -185,6 +188,7 @@ ClientResult<void> SeriesSync::push() {
                 if (!*row) {
                     break;
                 }
+                sent.push_back(s->column_is_null(2) ? std::string() : s->column_text(2));
                 report.items.push_back(
                     {s->column_text(0),
                      s->column_is_null(2) ? std::nullopt : std::optional(from_text(s->column_text(2))),
@@ -202,10 +206,13 @@ ClientResult<void> SeriesSync::push() {
         if (res->result_int() != 204) {
             return fail(ClientErrc::protocol, "zapis odrzucony (" + std::to_string(res->result_int()) + ")");
         }
-        for (const api::GameSeries& e : report.items) {
+        for (std::size_t i = 0; i < sent.size(); ++i) {
+            const api::GameSeries& e = report.items[i];
             if (auto r = detail::write_row(
-                    *db_, db::Sql("UPDATE series SET pending = 0 WHERE target = ?1 AND manual = ?2"),
-                    [&](detail::Bind& b) { b.text(e.target).num(e.manual ? 1 : 0); });
+                    *db_,
+                    db::Sql("UPDATE series SET pending = 0 WHERE target = ?1 AND manual = ?2 AND series IS "
+                            "nullif(?3, '')"),
+                    [&](detail::Bind& b) { b.text(e.target).num(e.manual ? 1 : 0).text(sent[i]); });
                 !r) {
                 return from_db(r.error());
             }
