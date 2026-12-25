@@ -121,6 +121,7 @@ constexpr auto kReconnectMax = std::chrono::minutes(5);
 // Kopia preferencji konta w ustawieniach: wartości po przecinku, do pokazania bez połączenia.
 constexpr const char* kLanguagesKey = "account.languages";
 constexpr const char* kRegionsKey = "account.regions";
+constexpr const char* kCheckAccount = "account.check";  // "1" = po połączeniu od nowa sprawdź, czyje to konto
 
 std::vector<std::string> strings(const QStringList& list) {
     std::vector<std::string> out;
@@ -670,8 +671,37 @@ void ClientCore::openSession() {
     });
 }
 
+// Po połączeniu od nowa nazwę konta zna dopiero serwer (link z kodem jej nie ma). Niewysłane czasy gry
+// i ustawienia zostają tylko wtedy, gdy to nadal to samo konto.
+bool ClientCore::confirmAccount() {
+    const std::string login = session_->login();
+    if (login.empty()) {
+        return true;
+    }
+    if (const auto check = updates_->setting(kCheckAccount); check && *check && **check == "1") {
+        const auto before = db_->query_text(
+            "SELECT a.name FROM accounts a JOIN settings s ON s.key = 'accounts.active' AND a.id = "
+            "CAST(s.value AS INTEGER) UNION ALL SELECT name FROM accounts LIMIT 1");
+        if (!before || !*before || qs(**before).compare(qs(login), Qt::CaseInsensitive) != 0) {
+            if (const auto r = app::forget_account(*db_); !r) {
+                endSession(describe(r.error()));
+                return false;
+            }
+            publishSettings();
+        }
+        (void)updates_->set_setting(kCheckAccount, "0");
+    }
+    if (accounts_->rename(login)) {
+        publishPlayer();
+    }
+    return true;
+}
+
 void ClientCore::opened(const app::ClientResult<std::int64_t>& synced) {
     link_open_ = true;
+    if (!confirmAccount()) {
+        return;
+    }
     if (!synced) {
         emit phaseChanged(QStringLiteral("offline"),
                           synced.error().code == app::ClientErrc::pin_mismatch
@@ -688,9 +718,6 @@ void ClientCore::opened(const app::ClientResult<std::int64_t>& synced) {
         }
     }
     online_ = synced.has_value();
-    if (const std::string login = session_->login(); !login.empty() && accounts_->rename(login)) {
-        publishPlayer();
-    }
     // Wymuszone: pierwsza publikacja (przed sesją) była bez okładek, a rewizja zwykle się nie zmienia; z tego
     // samego powodu pobieranie grafik trzeba uruchomić jawnie.
     publishInstalled();
@@ -1187,7 +1214,7 @@ void ClientCore::publishFolders(const QString& message, bool failed) {
     QVariantMap m{{QStringLiteral("message"), message}, {QStringLiteral("failed"), failed}};
     for (const auto& [key, fallback] : {std::pair{app::kGamesDirKey, "games"}, {app::kRomsDirKey, "roms"}}) {
         const std::string set = installer_->base_dir(key, fallback);
-        const fs::path dir = (client_root_->root / common::path_of(set)).lexically_normal().make_preferred();
+        const fs::path dir = app::under(client_root_->root, set).lexically_normal().make_preferred();
         const app::DiskPlace place = app::disk_place(dir);
         m.insert(QString::fromLatin1(key),
                  QVariantMap{{QStringLiteral("path"), qs(common::utf8_of(dir))},
@@ -2103,7 +2130,7 @@ void ClientCore::catchUp() {
 }
 
 void ClientCore::setOnline(bool online) {
-    if (online == online_) {
+    if (online == online_ || (online && !confirmAccount())) {
         return;
     }
     online_ = online;
@@ -2226,6 +2253,9 @@ void ClientCore::startEnroll() {
 
 void ClientCore::stopEnroll() {
     enroll_cancel_ = true;
+    if (std::exchange(enroll_queued_, false)) {  // praca w tle mogłaby kazać na to czekać
+        emit enrollFailed({});
+    }
 }
 
 void ClientCore::cancelEnroll() {
@@ -2240,7 +2270,12 @@ void ClientCore::cancelEnroll() {
 void ClientCore::enroll(const QString& link, const QString& login, const QString& password,
                         const QString& deviceName) {
     enroll_cancel_ = false;
-    exclusive([=, this] { enrollNow(link, login, password, deviceName); });
+    enroll_queued_ = true;
+    exclusive([=, this] {
+        if (std::exchange(enroll_queued_, false)) {
+            enrollNow(link, login, password, deviceName);
+        }
+    });
 }
 
 void ClientCore::enrollNow(const QString& link, const QString& login, const QString& password,
@@ -2267,7 +2302,7 @@ void ClientCore::enrollNow(const QString& link, const QString& login, const QStr
         };
         *id = app::enroll(target, who, o);
     };
-    const auto done = [this, id, login, with_code] {
+    const auto done = [this, id, with_code] {
         if (!*id) {  // przyjęty komputer zapisujemy także po „Anuluj”: serwer wydaje klucz tylko raz
             const QString link_expired = QStringLiteral(
                 "Serwer nie przyjął linku. Mógł wygasnąć albo został już użyty. Wróć na stronę serwera i weź "
@@ -2277,24 +2312,25 @@ void ClientCore::enrollNow(const QString& link, const QString& login, const QStr
             return;
         }
         closeLink();
-        settled([this, id, login] { enrolled(**id, login); });
+        settled([this, id] { enrolled(**id); });
     };
     startJob({.work = work, .done = done, .background = true});
 }
 
-void ClientCore::enrolled(const infra::DeviceIdentity& id, const QString& login) {
+void ClientCore::enrolled(const infra::DeviceIdentity& id) {
     // Przed zapisem urządzenia: po awarii między krokami zostaje najwyżej pełna synchronizacja więcej.
     // Nowy gracz (6d-1) nie miał jeszcze serwera, a grafiki ma już skopiowane.
     std::error_code ec;
     if (fs::exists(client_root_->device_file(), ec) || ec) {
-        const auto before = db_->query_text(
-            "SELECT a.name FROM accounts a JOIN settings s ON s.key = 'accounts.active' AND a.id = "
-            "CAST(s.value AS INTEGER) UNION ALL SELECT name FROM accounts LIMIT 1");
-        if (!before || !*before || qs(**before).compare(login.trimmed(), Qt::CaseInsensitive) != 0) {
+        const auto old = infra::load_device(client_root_->device_file());
+        if (old && old->server_id != id.server_id) {
             if (const auto r = app::forget_account(*db_); !r) {
                 emit enrollFailed(describe(r.error()));
                 return;
             }
+        } else if (const auto r = updates_->set_setting(kCheckAccount, "1"); !r) {
+            emit enrollFailed(qs(r.error().message));
+            return;
         }
         if (auto forgot = cache_->forget(); !forgot) {
             emit enrollFailed(QStringLiteral("Nie da się wyczyścić biblioteki poprzedniego serwera: ") +

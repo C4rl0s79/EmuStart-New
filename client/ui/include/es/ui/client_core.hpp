@@ -341,7 +341,8 @@ private:
     };
     [[nodiscard]] static Pumped pump(Link& l);
     void pumped(const Pumped& p);
-    void enrolled(const cli::infra::DeviceIdentity& id, const QString& login);
+    void enrolled(const cli::infra::DeviceIdentity& id);
+    bool confirmAccount();
     // `f` w tym wątku, gdy żadne zadanie nie trwa; inaczej po nim, w kolejności zgłoszeń.
     void exclusive(std::function<void()> f);
     void nextJob();
@@ -451,6 +452,7 @@ private:
     std::atomic<bool> cancel_{false};
     std::atomic<bool> stopping_{false};
     std::atomic<bool> enroll_cancel_{false};
+    bool enroll_queued_ = false;  // czeka na koniec pracy w tle
     bool just_enrolled_ = false;
     std::atomic<int> measure_{0};
     std::atomic<int> page_{0};  // strona gry, o którą gracz pytał ostatnio

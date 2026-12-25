@@ -1,5 +1,6 @@
 #include "es/cli/app/found_games.hpp"
 
+#include "es/cli/app/package_installer.hpp"
 #include "es/cli/infra/package_files.hpp"
 #include "es/common/path.hpp"
 
@@ -100,8 +101,7 @@ std::optional<FoundGame> game_in(const fs::path& dir) {
 std::vector<FoundGame> find_games(const fs::path& root, const std::string& base) {
     std::vector<FoundGame> out;
     std::error_code ec;
-    for (fs::directory_iterator it(root / common::path_of(base), ec), end; !ec && it != end;
-         it.increment(ec)) {
+    for (fs::directory_iterator it(under(root, base), ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code type;
         if (!it->is_directory(type) || it->is_symlink(type)) {
             continue;
