@@ -54,6 +54,8 @@ struct SavePick {
                                                  const std::vector<api::SaveFile>& mine,
                                                  const std::vector<api::SaveFile>& server);
 
+// Treść pliku jest na dysku, a nie tylko w pamięci Windows.
+[[nodiscard]] bool flush_file(const std::filesystem::path& file);
 // Czas zmiany pliku `from` (co do milisekundy) na `to`.
 [[nodiscard]] bool copy_mtime(const std::filesystem::path& from, const std::filesystem::path& to);
 
@@ -65,10 +67,12 @@ public:
 
     // Klucz paczki z ustawieniami emulatora (6d-3) w miejscu gry; dotyczy każdej rodziny.
     static constexpr const char* kSettings = "ustawienia";
-    // Emulatory z osobnym folderem zapisów na grę.
+    // Emulatory ze slotami i listą stanów na ekranie „Zapisy”.
     [[nodiscard]] static bool supported(const std::string& family) {
         return family == "retroarch" || family == "duckstation" || family == "pcsx2";
     }
+    // Emulatory, których zapisy leżą w paczce gracza i gry, więc wędrują na serwer (6c-4).
+    [[nodiscard]] static bool synced(const std::string& family);
     [[nodiscard]] static std::filesystem::path dir_of(const std::filesystem::path& root,
                                                       const SaveGame& game);
 

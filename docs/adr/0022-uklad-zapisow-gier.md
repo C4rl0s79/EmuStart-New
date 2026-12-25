@@ -55,3 +55,12 @@ poprawkami serwera i gracza, osobno dla zapisów i ustawień. Nigdy cały folder
 9. Serwer przyjmuje nową wersję tylko wtedy, gdy klient zaczynał od bieżącej, i trzyma 10 poprzednich.
 10. Pierwsza gra po instalacji: pliki domyślne z instalatora ustępują zapisom z serwera bez pytania, po kopii zapasowej.
 11. Do rozstrzygnięcia przed wdrożeniem: czy przenosimy 4 sloty „przejść” gry i kosz stanów z NXT.
+
+## Pozostałe emulatory (6c-4)
+
+- mGBA, melonDS, ares i Snes9x dostają na czas gry folder paczki gracza. Bez tego zapisują obok pliku gry, a grę z archiwum klient po wyjściu kasuje.
+- PPSSPP, Dolphin, Flycast, RPCS3, Vita3K i Xenia mają jeden folder na wszystkie gry i nie dają się przekierować na jedną grę. Przed grą klient
+  wstawia tam zapisy gracza i gry, po grze zabiera to, co gra dodała, zmieniła albo usunęła. Nie czyta numerów gier i niczego nie zgaduje.
+- Dziennik `data/sessions/zapisy.json` pamięta, czyja gra trwa. Po awarii klient kończy ją przed wymianą z serwerem.
+- Podmieniony albo usunięty zapis ma kopię w `data/zapisy-emulatorow`.
+- xemu (jeden obraz dysku) i emulatory bez reguły: zapisy zostają w emulatorze, a program to mówi.

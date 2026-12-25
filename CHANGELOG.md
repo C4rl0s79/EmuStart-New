@@ -5,6 +5,35 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6c-4 — zapisy pozostałych emulatorów osobno dla gracza i gry
+
+Krok zaakceptowanego planu 6c. Naprawia też utratę zapisów: mGBA, melonDS i ares domyślnie zapisują obok pliku gry, a grę z archiwum klient
+rozpakowuje do folderu roboczego i po wyjściu kasuje razem z zapisem.
+
+Różnica wobec tabeli planu 6c: tam pliki gry miały być wybierane po numerze gry albo płyty. Tutaj do paczki trafia to, co gra dodała albo
+zmieniła, więc nie trzeba czytać numerów z obrazów płyt ani zgadywać nazw.
+
+| Emulator | Sposób |
+|---|---|
+| mGBA, melonDS, ares, Snes9x | Własny folder zapisów i stanów na czas gry |
+| PPSSPP, Dolphin, Flycast, RPCS3, Vita3K, Xenia | Wspólny folder: przed grą wchodzą zapisy tej gry i gracza, po grze wracają do jego paczki |
+| xemu i pozostałe | Zapisy zostają w emulatorze, wspólne dla graczy; program to mówi |
+
+Poprzednie wersje (EmustartNXT `savebundles.py`): przeniesione są foldery zapisów każdego emulatora i kopia przed podmianą. Pominięte jest
+rozpoznawanie po numerze gry, wspólne grupy zapisów różnych rdzeni i nauczone nazwy, bo wymiana na czas gry ich nie potrzebuje.
+
+- Zapis innej gry albo gracza o tej samej nazwie nie ginie: przed podmianą idzie do `data/zapisy-emulatorow`. Tam trafia też zapis usunięty w grze.
+- Po awarii zapisy przerwanej gry są zabierane, zanim klient wymieni cokolwiek z serwerem.
+- Zapis sprzed tej zmiany zostaje w emulatorze, dopóki gra go nie zmieni; wtedy przechodzi do gracza, który gra.
+- Flycast: tylko karty pamięci jednej gry. Karty wspólne dla wszystkich gier zostają w emulatorze.
+- Xenia: zapisy leżą pod numerem profilu emulatora, więc na drugim komputerze z innym profilem gra ich nie zobaczy.
+
+Nie obejmuje: ekranu „Zapisy” (sloty, lista stanów) dla tych emulatorów, przenoszenia dotychczasowych zapisów mGBA, melonDS, ares
+i Snes9x (leżą obok pliku gry albo w folderze emulatora; pliki zostają, ale gra zaczyna od nowego folderu), gier GOG (6c-5).
+Jedyny zapis usunięty w grze wróci z serwera przy następnym uruchomieniu.
+Zakres systemowy: wszystkie rodziny emulatorów z programu; każda ma folder na grę, wymianę na czas gry albo jawny komunikat.
+U innych użytkowników: bez ustawiania czegokolwiek; ścieżki są liczone od folderu programu.
+
 ### Plan: 6d — kilku graczy na jednym komputerze, jeden gracz na wielu (zaakceptowany 2026-12-25)
 
 Wymóg użytkownika 2026-12-25: każdy użytkownik ma swoje ustawienia, grafiki, ustawienia emulatorów i zapisy. Jeden użytkownik może mieć

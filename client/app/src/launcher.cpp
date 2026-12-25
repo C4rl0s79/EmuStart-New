@@ -4,6 +4,7 @@
 #include "es/cli/app/emu_session.hpp"
 #include "es/cli/app/gog_inno.hpp"
 #include "es/cli/app/rom_prepare.hpp"
+#include "es/cli/app/save_swap.hpp"
 #include "es/cli/infra/process.hpp"
 #include "es/common/path.hpp"
 
@@ -645,6 +646,11 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
             notice(text);
         }
     };
+    // Najpierw zapisy z gry przerwanej awarią: wymiana z serwerem mogłaby wstawić na ich miejsce starsze.
+    if (auto r = leave_saves(root); !r) {
+        return fail(ClientErrc::disk, "nie mogę zabrać zapisów poprzedniej gry (" + r.error() +
+                                          "); zamknij programy, które mogą ich używać, i spróbuj ponownie");
+    }
     if (stage) {
         stage("Sprawdzanie zapisów gry");
     }
@@ -677,6 +683,7 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         if (retroarch) {
             [[maybe_unused]] const auto kept = end_chosen_state(req.state_dir);
         }
+        [[maybe_unused]] const auto taken = leave_saves(root);
         [[maybe_unused]] const auto restored = end_emu_session(root);
         discard_retroarch_session(*dir);
     };
@@ -722,6 +729,9 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     if (req.achievements && req.achievements->hardcore) {
         keys.load = {};  // hardcore nie pozwala wczytywać stanów
     }
+    if (auto r = enter_saves(root, family, emulator_dir, saves); !r) {
+        return fail(ClientErrc::disk, r.error());
+    }
     GameShortcuts shortcuts(std::move(keys), menu_);
     auto played = run(runtime.game_id, spec->executable, args, spec->working_dir, &shortcuts, spec->env);
     if (retroarch) {
@@ -746,6 +756,14 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
                 told("Ustawienia emulatora zostały na tym komputerze: " + r.error().message + ".");
             }
         }
+    }
+    if (auto r = leave_saves(root); !r) {
+        told("Zapisy gry zostały w emulatorze, zabiorę je przy następnym uruchomieniu: " + r.error() + ".");
+        return played;
+    }
+    if (!SaveSync::synced(family)) {
+        told("Zapisy tego emulatora zostają tylko na tym komputerze i są wspólne dla graczy.");
+        return played;
     }
     if (stage) {
         stage("Wysyłanie zapisów gry");
@@ -939,6 +957,9 @@ ClientResult<void> Launcher::change_saves(const api::RuntimeResolution& runtime,
     if (infra::running_under(root / "emulators")) {
         return fail(ClientErrc::protocol, "zamknij najpierw grę; emulator ma otwarte te zapisy");
     }
+    if (auto r = leave_saves(root); !r) {  // zapisy przerwanej gry nadpisałyby później przywróconą wersję
+        return fail(ClientErrc::disk, r.error());
+    }
     const auto game = save_game(runtime);
     if (!game) {
         return std::unexpected(game.error());
@@ -1000,6 +1021,9 @@ ClientResult<void> Launcher::change_saves(const api::RuntimeResolution& runtime,
 ClientResult<SaveCatchUp> Launcher::upload_saves(const std::function<void(const std::string&)>& stage) {
     if (infra::running_under(installer_->root_dir() / "emulators")) {
         return SaveCatchUp{};  // emulator, który przeżył klienta, ma te pliki otwarte
+    }
+    if (auto r = leave_saves(installer_->root_dir()); !r) {  // po awarii w trakcie gry
+        return fail(ClientErrc::disk, r.error());
     }
     auto account = save_account();
     if (!account || account->empty()) {

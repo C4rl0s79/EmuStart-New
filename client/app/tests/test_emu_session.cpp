@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <windows.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 
@@ -169,6 +170,36 @@ TEST_CASE("6b-12: pierwszy start bez kreatora, foldery zapisow tylko na czas gry
     CHECK(read(t.path / "emu" / "User" / "Config" / "Dolphin.ini").contains("PermissionAsked = True"));
     REQUIRE(prepare_emu_launch(request(t.path, "azahar.exe")).has_value());
     CHECK(fs::is_directory(t.path / "emu" / "user"));
+}
+
+TEST_CASE("6c-4: zapisy nie trafiaja obok gry", "[fast][client]") {
+    const Temp t;
+    const auto slashed = [](const fs::path& p) {
+        std::string out = es::common::utf8_of(p);
+        std::ranges::replace(out, '\\', '/');
+        return out;
+    };
+    auto req = request(t.path, "mGBA.exe");
+    auto spec = prepare_emu_launch(req);
+    REQUIRE(spec.has_value());
+    CHECK(std::ranges::contains(spec->args, "savegamePath=" + slashed(req.save_dir)));
+    CHECK(std::ranges::contains(spec->args, "savestatePath=" + slashed(req.state_dir)));
+    CHECK(std::ranges::contains(spec->args, "-f"));  // zwykłe argumenty zostają
+    CHECK(spec->save_path == req.save_dir);
+
+    spec = prepare_emu_launch(request(t.path, "ares.exe"));
+    REQUIRE(spec.has_value());
+    CHECK(std::ranges::contains(spec->args, "Paths/Saves=" + slashed(req.save_dir) + "/"));
+
+    // Pozostałe dwa mają foldery w pliku ustawień, tylko na czas gry.
+    spec = prepare_emu_launch(request(t.path, "melonDS.exe"));
+    REQUIRE(spec.has_value());
+    CHECK(spec->session.at(t.path / "emu" / "melonDS.toml").at("Instance0|SaveFilePath") ==
+          "\"" + slashed(req.save_dir) + "\"");
+    spec = prepare_emu_launch(request(t.path, "snes9x-x64.exe"));
+    REQUIRE(spec.has_value());
+    CHECK(spec->session.at(t.path / "emu" / "snes9x.conf").at("Settings\\Win\\Files|Dir:SRAM") ==
+          es::common::utf8_of(req.save_dir));
 }
 
 TEST_CASE("6b-12: nadpisany szybki zapis wraca, nowy dostaje wolny numer", "[fast][client]") {
