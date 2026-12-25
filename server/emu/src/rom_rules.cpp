@@ -603,7 +603,7 @@ std::optional<X360File> x360_file(std::string_view path) {
         {"00000002", X360File::addon},
         {"000b0000", X360File::addon},  // aktualizacja
     }};
-    const auto* const hit = std::ranges::find(kKinds, kind, &std::pair<std::string_view, X360File>::first);
+    const auto hit = std::ranges::find(kKinds, kind, &std::pair<std::string_view, X360File>::first);
     return hit != kKinds.end() ? hit->second : X360File::other;
 }
 

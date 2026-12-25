@@ -733,6 +733,8 @@ EmuKeys emu_keys(std::string_view family, const fs::path& emu_dir) {
         k.screenshot = key("Screenshot", "");
         k.record = key("Audio/Video Recording", "");
         k.fast_forward = key("SpeedToggle", "GRAVE");
+    } else if (family == "xenia") {
+        k.screenshot = "F12";  // zapisów stanu i pauzy Xenia nie ma; Home otwiera menu EmuStart
     }
     return k;
 }
