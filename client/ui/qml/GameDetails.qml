@@ -285,8 +285,15 @@ FocusScope {
         anchors.margins: AppState.tv ? parent.height * 0.05 : 40
         anchors.topMargin: 24 * page.u  // treść zaraz przy górnej krawędzi
 
+        // Przyciemnione tło pod tekstem: szczegóły i opis czytelne na każdym obrazie.
+        component Panel: Rectangle {
+            radius: 12 * page.u
+            color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.88)
+            border.color: Theme.surfaceRaised
+        }
+
         // Ramka ze szczegółami: tylko pola, które są znane.
-        Rectangle {
+        Panel {
             id: factsPanel
             objectName: "facts"
             visible: factsColumn.rows.length > 0
@@ -295,9 +302,6 @@ FocusScope {
             width: Math.min(400 * page.u, parent.width * 0.32)
             height: Math.min(factsColumn.height + 2 * factsColumn.y, infoColumn.height)
             clip: true
-            radius: 12 * page.u
-            color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.88)
-            border.color: Theme.surfaceRaised
             Column {
                 id: factsColumn
                 x: 22 * page.u
@@ -461,43 +465,49 @@ FocusScope {
                 visible: page.jobActive || (AppState.tv && AppState.jobActive) || AppState.jobMessage.length > 0
                 size: page.bodySize
             }
-            // Opis zaczyna się w dolnej połowie: nad nim widać tło, a tekst nie leży na jasnym obrazie.
-            Item { width: 1; height: Math.max(0, infoColumn.height * 0.52 - y - infoColumn.spacing) }
             // Cały opis w wolnym miejscu; dłuższy przewija się strzałkami / padem góra-dół i kółkiem myszy.
-            Flickable {
-                id: descFlick
-                objectName: "descriptionArea"
+            Panel {
+                id: descPanel
+                objectName: "descriptionPanel"
+                readonly property real pad: 18 * page.u
+                visible: descText.text !== ""
                 width: parent.width
-                height: Math.max(0, infoColumn.height - y)
-                contentHeight: descText.height
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                SmoothWheel { id: descWheel; target: descFlick }
-                readonly property bool scrollable: contentHeight > height + 1
-                function scrollBy(dy) {
-                    descWheel.stop()
-                    contentY = Math.max(0, Math.min(contentHeight - height, contentY + dy))
-                }
-                Text {
-                    id: descText
-                    objectName: "description"
-                    width: descFlick.width - (descFlick.scrollable ? page.bodySize : 0)
-                    text: page.loaded ? page.view.description : ""
-                    color: Theme.text
-                    font.family: Theme.bodyFont
-                    font.pixelSize: page.bodySize
-                    lineHeight: 1.25
-                    wrapMode: Text.WordWrap
-                    textFormat: Text.PlainText
-                }
-                Rectangle {  // pasek przewijania: widać, że opis ma ciąg dalszy
-                    visible: descFlick.scrollable
-                    x: descFlick.width - width
-                    y: descFlick.contentY + descFlick.height * descFlick.visibleArea.yPosition
-                    width: page.bodySize * 0.35
-                    height: descFlick.height * descFlick.visibleArea.heightRatio
-                    radius: width / 2
-                    color: Theme.textMuted
+                height: Math.max(0, Math.min(descText.height + 2 * pad, infoColumn.height - y))
+                Flickable {
+                    id: descFlick
+                    objectName: "descriptionArea"
+                    anchors.fill: parent
+                    anchors.margins: descPanel.pad
+                    contentHeight: descText.height
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    SmoothWheel { id: descWheel; target: descFlick }
+                    readonly property bool scrollable: contentHeight > height + 1
+                    function scrollBy(dy) {
+                        descWheel.stop()
+                        contentY = Math.max(0, Math.min(contentHeight - height, contentY + dy))
+                    }
+                    Text {
+                        id: descText
+                        objectName: "description"
+                        width: descFlick.width - (descFlick.scrollable ? page.bodySize : 0)
+                        text: page.loaded ? page.view.description : ""
+                        color: Theme.text
+                        font.family: Theme.bodyFont
+                        font.pixelSize: page.bodySize
+                        lineHeight: 1.25
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                    }
+                    Rectangle {  // pasek przewijania: widać, że opis ma ciąg dalszy
+                        visible: descFlick.scrollable
+                        x: descFlick.width - width
+                        y: descFlick.contentY + descFlick.height * descFlick.visibleArea.yPosition
+                        width: page.bodySize * 0.35
+                        height: descFlick.height * descFlick.visibleArea.heightRatio
+                        radius: width / 2
+                        color: Theme.textMuted
+                    }
                 }
             }
         }
