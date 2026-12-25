@@ -371,19 +371,24 @@ struct FoundGame {
     std::vector<std::string> files;  // względem korzenia
     bool multidisc = false;
     std::string set_name;
-    std::string title;  // z pliku gry; pusty = z nazwy
+    std::string title;    // z pliku gry; pusty = z nazwy
+    bool unread = false;  // pliku gry nie dało się teraz otworzyć
 };
 
 // Tytuł z nagłówka pliku ze sklepu Xbox 360 (UTF-16BE): nazwa gry, a bez niej nazwa pozycji w sklepie.
-std::string x360_title(const fs::path& file) {
+// `nullopt`: pliku nie da się teraz otworzyć.
+std::optional<std::string> x360_title(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        return std::nullopt;
+    }
     std::string head(0x1711, '\0');
     if (!in.read(head.data(), static_cast<std::streamsize>(head.size()))) {
-        return {};
+        return std::string();
     }
     const std::string_view magic = std::string_view(head).substr(0, 4);
     if (magic != "LIVE" && magic != "PIRS" && magic != "CON ") {
-        return {};
+        return std::string();
     }
     for (const auto& [at, units] : {std::pair<std::size_t, std::size_t>{0x1691, 64}, {0x411, 128}}) {
         std::u16string text;
@@ -393,9 +398,12 @@ std::string x360_title(const fs::path& file) {
             if (c == 0) {
                 break;
             }
-            // Dane z pliku: bez znaków sterujących, połówek par zastępczych i znaków ™ ® ©.
-            const bool dropped =
-                c == 0x7F || (c >= 0xD800 && c <= 0xDFFF) || c == 0x2122 || c == 0xAE || c == 0xA9;
+            // Dane z pliku: bez znaków sterujących, zmiany kierunku i zerowej szerokości, połówek par
+            // zastępczych i znaków ™ ® ©.
+            const bool dropped = (c >= 0x7F && c <= 0x9F) || (c >= 0x200B && c <= 0x200F) ||
+                                 (c >= 0x2028 && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) ||
+                                 c == 0xFEFF || (c >= 0xD800 && c <= 0xDFFF) || c == 0x2122 || c == 0xAE ||
+                                 c == 0xA9;
             if (!dropped && (c > 0x20 || (!text.empty() && text.back() != u' '))) {
                 text.push_back(c > 0x20 ? c : u' ');
             }
@@ -407,7 +415,7 @@ std::string x360_title(const fs::path& file) {
             return common::utf8_of(fs::path(text));
         }
     }
-    return {};
+    return std::string();
 }
 
 // Pliki jednego katalogu systemu → gry (scanner.py `_group_files` i `_folder_games`).
@@ -430,6 +438,7 @@ std::vector<FoundGame> games_of(const fs::path& root, const std::string& sys_rel
         }
         for (auto& [name, fl] : folders) {
             std::string title;
+            bool unread = false;
             if (system_id == "xbox360") {
                 const auto kind = [&](const std::string& rel) {
                     return x360_file(std::string_view(rel).substr(cut));
@@ -441,13 +450,15 @@ std::vector<FoundGame> games_of(const fs::path& root, const std::string& sys_rel
                     continue;  // same dodatki albo aktualizacje
                 }
                 if (best) {
-                    title = x360_title(root / common::path_of(game));
+                    const auto read = x360_title(root / common::path_of(game));
+                    unread = !read;
+                    title = read.value_or("");
                     if (!title.empty() && best == X360File::demo) {
                         title += " (Demo)";
                     }
                 }
             }
-            out.push_back({name, std::move(fl), false, {}, std::move(title)});
+            out.push_back({name, std::move(fl), false, {}, std::move(title), unread});
         }
     } else {
         std::unordered_map<std::string, const Listed*> by_key;
@@ -486,7 +497,7 @@ std::vector<FoundGame> games_of(const fs::path& root, const std::string& sys_rel
                     std::ignore = take(cue, "cue");
                 }
                 if (sheet == "m3u") {
-                    out.push_back({l, std::move(parts), false, {}, {}});
+                    out.push_back({l, std::move(parts), false, {}, {}, false});
                 } else {
                     units.push_back({l, std::move(parts)});
                 }
@@ -501,7 +512,7 @@ std::vector<FoundGame> games_of(const fs::path& root, const std::string& sys_rel
         }
     }
     for (MergedRom& m : merge_discs(units, system_id)) {
-        out.push_back({std::move(m.rel), std::move(m.files), m.multidisc, std::move(m.set_name), {}});
+        out.push_back({std::move(m.rel), std::move(m.files), m.multidisc, std::move(m.set_name), {}, false});
     }
     return out;
 }
@@ -897,6 +908,12 @@ std::expected<ScanStats, std::string> scan_rom_root(
             if (earlier_root) {
                 continue;  // ta sama ścieżka we wcześniejszym korzeniu wygrywa (NXT `rom_roots`)
             }
+            if (g.unread && vid) {  // zajęty plik nie zmienia tytułu ani klucza znanej gry
+                if (!exec(db, "UPDATE rom_variants SET seen_at = ?1 WHERE id = ?2", now_ms, *vid)) {
+                    return std::unexpected("skan ROM-ów: zapis wersji");
+                }
+                continue;
+            }
             const auto first = object_of.find(g.files.front());
             if (first == object_of.end()) {
                 continue;
@@ -942,6 +959,9 @@ std::expected<ScanStats, std::string> scan_rom_root(
                 title = name;
             }
             std::string base = arcade ? lower(name) : base_title(name);
+            if (base.empty()) {
+                base = lower(name);  // sama treść w nawiasach
+            }
             if (info != nullptr) {
                 // Klon to wersja gry rodzica; bez rodzica w indeksie zostaje osobną grą.
                 const auto parent = arcade_sets.find(info->parent);

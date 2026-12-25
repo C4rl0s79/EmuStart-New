@@ -106,6 +106,9 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
                         "WHERE variant_id = 101")
                 .has_value());
     CHECK(resolve_game_runtime(*db, 1, 10)->launch_profile.entry == "58410001/000D0000/AAAA");
+    REQUIRE(db->execute("UPDATE rom_files SET pkg_path = '58410001/gra.xex' WHERE pkg_path LIKE '%AAAA'")
+                .has_value());
+    CHECK(resolve_game_runtime(*db, 1, 10)->launch_profile.entry == "58410001/gra.xex");
 
     // Wybór emulatora: gra > system > domyślny; wybrany bez wersji na serwerze → konflikt, bez zamiany.
     using es::api::EmulatorChoice;
