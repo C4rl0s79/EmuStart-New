@@ -54,6 +54,10 @@ Item {
             compare(visibleActions(loading), [])
             compare(findChild(loading, "status").text, "Wczytuję szczegóły…")
 
+            // 8-22: grę ze Steama można tylko uruchomić.
+            var steam = details({gameId: "steam:620", package: "steam:620", state: "installed", description: ""}, false)
+            compare(visibleActions(steam), ["play"])
+
             var none = details({gameId: "gog:5", package: "gog:7", state: "none", description: "Opis"}, false)
             compare(visibleActions(none), ["install"])
             tryVerify(function () { return findChild(none, "install").activeFocus })

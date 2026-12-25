@@ -198,7 +198,7 @@ FocusScope {
             add("extras_open", "Folder extras")
         if (idle && installed && view.package.indexOf("gog:") === 0)
             add("repair", "Sprawdź pliki")
-        if (idle && installed)
+        if (idle && installed && view.package.indexOf("steam:") !== 0)  // to robi sam Steam
             add("uninstall", "Odinstaluj")
         else if (idle && pkgState === "none" && !view.found && extras === "installed")
             add("remove_extras", "Usuń extras")

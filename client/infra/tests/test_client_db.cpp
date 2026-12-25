@@ -192,3 +192,21 @@ TEST_CASE("Baza klienta: strony biblioteki, rev dopiero po ostatniej stronie, us
     CHECK(cache.count().value() == 1);
     CHECK_FALSE(cache.rev().value().has_value());
 }
+
+TEST_CASE("Baza klienta: gry Steam przezywaja migawke serwera i sa zawsze zainstalowane", "[fast][client]") {
+    const Dir dir;
+    auto db = open_client_db(dir.path / "client.sqlite").value();
+    LibraryCache cache(db);
+    auto steam = game(1, "Ze Steama", 1);
+    steam.id = "steam:620";
+    steam.source = es::api::GameSource::steam;
+    CHECK(cache.set_steam({steam}).value());
+    CHECK_FALSE(cache.set_steam({steam}).value());
+    REQUIRE(cache.apply({40, 40, false, {game(1, "Z serwera", 40)}, {}, std::nullopt}, true).has_value());
+    CHECK(cache.count().value() == 2);
+    CHECK(cache.all(true).value().size() == 1);
+    REQUIRE(cache.forget().has_value());
+    CHECK(cache.find("steam:620").value()->title == "Ze Steama");
+    CHECK(cache.set_steam({}).value());
+    CHECK(cache.count().value() == 0);
+}

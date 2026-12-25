@@ -68,7 +68,7 @@ finalize_steps(package_id, idx, kind TEXT, args_json, undo_json,
                state, PK(package_id, idx)) WITHOUT ROWID
 play_sessions(id PK,                                   -- = client_session_id w POST /me/sessions (C-9)
               game_id, started_at, ended_at, uploaded INTEGER DEFAULT 0)   IDX(uploaded)
-steam_installs(appid INTEGER PK, library_dir TEXT, state TEXT, size, last_seen)
+steam_installs(appid INTEGER PK, library_dir TEXT, state TEXT, size, last_seen)  -- nieużywana: gry Steam są w `library` (8-22)
 images(game_id TEXT, kind TEXT, sha256 BLOB,
        variant TEXT,                                                -- MediaVariant: orig (okładka, logo ≤ 2000 px), w1920 albo w3840 (tła)
        rel_path TEXT, source TEXT,                                  -- lokalna kopia WSZYSTKICH grafik biblioteki (ADR 0020); MediaFetchSource

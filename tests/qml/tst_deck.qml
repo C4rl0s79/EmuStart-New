@@ -58,6 +58,7 @@ TestCase {
     function test_tabs_only_installed() {
         make()
         compare(keys(), "sys:snes=20 src:gog=2")
+        compare(deck.tabs[1].logo, "image://es/" + "d".repeat(64))  // 8-22: prawdziwe logo GOG
         compare(AppState.deck.count, 20)
         AppState.setInstalled(["gog:63"])
         compare(keys(), "sys:psx=1")

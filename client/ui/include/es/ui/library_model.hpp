@@ -212,6 +212,7 @@ public:
                  std::uint32_t hidden_flags = 0, int series = 0, int collections = 0);
     // Klucz pozycji → SHA-256 pliku logo (z „/kolor”) albo ścieżka własnego pliku gracza; brak wpisu = nazwa.
     void setLogos(QHash<QString, QString> logos);
+    [[nodiscard]] QString logo(const QString& key) const;  // adres obrazka; pusty = nie ma logo
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
     [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;

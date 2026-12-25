@@ -52,6 +52,9 @@ public:
     // Czyści też grafiki i wybory poprzedniego serwera (`images`, `art_choice`, `runtime_bindings`,
     // `save_locations`); instalacje (`packages_installed`, klucz: pakiet) zostają.
     [[nodiscard]] db::DbResult<void> forget();
+    // Gry zainstalowane przez Steam (8-22): są tylko na tym komputerze, więc zmiany z serwera ich nie
+    // ruszają. Wynik: czy lista się zmieniła.
+    [[nodiscard]] db::DbResult<bool> set_steam(const std::vector<api::LibraryItem>& games);
     // `rev` ostatniej zakończonej synchronizacji; nullopt = jeszcze żadnej.
     [[nodiscard]] db::DbResult<std::optional<std::int64_t>> rev();
     [[nodiscard]] db::DbResult<std::int64_t> count();
@@ -70,6 +73,7 @@ public:
 
 private:
     db::DbResult<void> clear();  // w transakcji wołającego
+    db::DbResult<void> upsert(const api::LibraryItem& item);
     db::Database* db_;
 };
 
