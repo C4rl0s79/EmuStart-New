@@ -159,6 +159,9 @@ ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Cre
     // Zgłoszenie bez kodu: odpytanie co `poll_interval_s`, aż administrator zdecyduje albo zgłoszenie
     // wygaśnie.
     const api::EnrollPollRequest poll{*state->enroll_id, *state->poll_secret};
+    if (options.waiting) {
+        options.waiting();
+    }
     const auto interval = std::chrono::seconds(state->poll_interval_s.value_or(5));
     for (int i = 0; i < kMaxPolls; ++i) {
         if (options.cancelled && options.cancelled()) {

@@ -259,6 +259,16 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
             }
         }
     }
+    if (v.details.source == api::GameSource::emu && v.runtime && v.state == PackageState::none) {
+        for (const api::RomVariant& r : v.details.variants) {
+            if (r.id == v.runtime->variant_id) {
+                const auto size = static_cast<std::uint64_t>(std::max<std::int64_t>(r.size, 0));
+                v.cost = {size, with_reserve(size),
+                          disk_place(installer_->root_dir() /
+                                     common::path_of(installer_->base_dir(kRomsDirKey, "roms")))};
+            }
+        }
+    }
     if (v.details.source == api::GameSource::emu) {
         return v;  // bez pytania o indeks: samo otwarcie gry nie każe serwerowi czytać jej plików
     }
@@ -278,6 +288,9 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
                 }
             }
             v.dlcs = index_dlcs(*index);
+            if (v.state == PackageState::none) {
+                v.cost = cost_of(*index, default_selection(*index, languages_), 0);
+            }
             if (v.state == PackageState::installed) {
                 if (auto saved = installer_->selection(*v.package); saved && *saved) {
                     for (DlcView& d : v.dlcs) {
@@ -330,6 +343,34 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
         }
     }
     return v;
+}
+
+InstallCost GameActions::cost_of(const manifest::EsIndex& index, const manifest::Selection& selection,
+                                 std::uint64_t extras_bytes) {
+    InstallCost c{
+        extras_bytes, extras_bytes,
+        disk_place(installer_->root_dir() / common::path_of(installer_->base_dir(kGamesDirKey, "games")))};
+    for (const manifest::IndexUnit& u : manifest::select_units(index, selection)) {
+        c.download += u.csize;
+        c.disk += u.size;
+    }
+    c.disk = with_reserve(c.disk);
+    return c;
+}
+
+ClientResult<InstallCost> GameActions::cost(const std::string& package,
+                                            const std::vector<std::string>& languages,
+                                            const std::optional<std::vector<std::string>>& dlcs,
+                                            std::uint64_t extras_bytes) {
+    auto index = installer_->index_of(package);
+    if (!index) {
+        return std::unexpected(std::move(index.error()));
+    }
+    return cost_of(
+        *index,
+        chosen_selection(
+            *index, languages.empty() ? default_selection(*index, languages_).languages : languages, dlcs),
+        extras_bytes);
 }
 
 ClientResult<void> GameActions::install_extras(const GameView& game, const InstallOptions& options,

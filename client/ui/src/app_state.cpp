@@ -1,5 +1,6 @@
 #include "es/ui/app_state.hpp"
 
+#include "es/cli/app/enrollment.hpp"
 #include "es/cli/infra/pads.hpp"
 #include "es/common/diag.hpp"
 #include "es/ui/problem_log.hpp"
@@ -391,9 +392,15 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
     connect(core_, &ClientCore::enrollFailed, this, [this](const QString& message) {
         enroll_error_ = message;
         enrolling_ = false;
+        enroll_waiting_ = false;
         emit enrollErrorChanged();
         emit enrollingChanged();
     });
+    connect(core_, &ClientCore::enrollWaiting, this, [this] {
+        enroll_waiting_ = true;
+        emit enrollingChanged();
+    });
+    connect(core_, &ClientCore::installMeasured, this, &AppState::setInstallCost);
     connect(core_, &ClientCore::gameLoaded, this, &AppState::takeGame);
     connect(core_, &ClientCore::gameFailed, this, &AppState::failGame);
     connect(core_, &ClientCore::gameMenuChanged, this, &AppState::setGameMenu);
@@ -530,6 +537,7 @@ void AppState::enroll(const QString& link, const QString& login, const QString& 
                       const QString& deviceName) {
     enroll_error_.clear();
     enrolling_ = true;
+    enroll_waiting_ = false;
     emit enrollErrorChanged();
     emit enrollingChanged();
     post([c = core_, link, login, password, deviceName] { c->enroll(link, login, password, deviceName); });
@@ -541,6 +549,36 @@ void AppState::startEnroll() {
     enroll_optional_ = true;
     setPhase(QStringLiteral("enroll"));
     post([c = core_] { c->startEnroll(); });
+}
+
+void AppState::stopEnroll() {
+    post([c = core_] { c->stopEnroll(); });
+}
+
+QString AppState::linkKind(const QString& link) {
+    const QString text = link.trimmed();
+    if (text.isEmpty()) {
+        return {};
+    }
+    const auto target = cli::app::parse_enroll_uri(text.toStdString());
+    return !target ? QStringLiteral("bad") : target->code ? QStringLiteral("code") : QStringLiteral("login");
+}
+
+QString AppState::clipboardText() {
+    const auto* c = QGuiApplication::clipboard();
+    return c != nullptr ? c->text().trimmed().left(2048) : QString();
+}
+
+void AppState::measureInstall(const QString& package, const QStringList& languages, const QVariant& dlcs,
+                              double extrasBytes) {
+    post([c = core_, package, languages, dlcs, extrasBytes] {
+        c->measureInstall(package, languages, dlcs, extrasBytes);
+    });
+}
+
+void AppState::setInstallCost(const QVariantMap& cost) {
+    install_cost_ = cost;
+    emit installCostChanged();
 }
 
 void AppState::cancelEnroll() {

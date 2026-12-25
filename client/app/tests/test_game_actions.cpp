@@ -440,6 +440,15 @@ TEST_CASE("GameActions 5c-8: DLC - wszystkie przy instalacji, nazwy z indeksu, z
     CHECK(v.dlcs[0].product_id == "20");
     CHECK(v.dlcs[0].size == 6);
     CHECK(std::ranges::all_of(v.dlcs, [](const app::DlcView& d) { return d.selected; }));
+    // 8-38: koszt z planu pakietu; odznaczone dodatki go zmniejszają, extras zwiększają.
+    REQUIRE(v.cost.has_value());
+    CHECK(v.cost->download > 0);
+    CHECK(v.cost->place.free.value_or(0) > 0);
+    const auto bare = c.actions.cost(*v.package, {}, std::vector<std::string>{}, 0);
+    REQUIRE(bare.has_value());
+    CHECK(bare->disk < v.cost->disk);
+    const auto more = c.actions.cost(*v.package, {}, std::vector<std::string>{}, 1000);
+    CHECK(more.value().download == bare->download + 1000);
 
     // Instalacja bez jednego DLC.
     REQUIRE_OK(c.actions.install(v, {}, {}, false, {}, std::vector<std::string>{"20"}));

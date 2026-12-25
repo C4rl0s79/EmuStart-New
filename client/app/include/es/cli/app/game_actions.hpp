@@ -37,6 +37,13 @@ struct DlcView {
     bool selected = true;  // przed instalacją: wszystkie (decyzja użytkownika), potem z zapisu
 };
 
+// Koszt instalacji z planu pakietu (8-38). Przybliżony: bez bibliotek Windows i emulatora, jeśli ich brak.
+struct InstallCost {
+    std::uint64_t download = 0;
+    std::uint64_t disk = 0;  // z zapasem, jak przy sprawdzaniu miejsca przez instalator
+    DiskPlace place;
+};
+
 struct GameView {
     api::GameDetails details;
     std::string description;             // opis jako zwykły tekst (akapity rozdzielone pustą linią)
@@ -63,6 +70,7 @@ struct GameView {
     // Gra z ROM-u: zestaw pakietów z serwera; bez niego `problem` mówi graczowi, dlaczego.
     std::optional<api::RuntimeResolution> runtime;
     std::string problem;
+    std::optional<InstallCost> cost;  // gra do pobrania, wybór domyślny
 };
 
 class GameActions {
@@ -78,6 +86,11 @@ public:
     // Języki gracza od najważniejszego (7-15): domyślny język instalacji.
     void set_languages(std::vector<std::string> languages) { languages_ = std::move(languages); }
     [[nodiscard]] ClientResult<GameView> view(const std::string& game_id);
+    // Koszt gry GOG przy wyborze z okna instalacji; `extras_bytes` = rozmiar zaznaczonych extras.
+    [[nodiscard]] ClientResult<InstallCost> cost(const std::string& package,
+                                                 const std::vector<std::string>& languages,
+                                                 const std::optional<std::vector<std::string>>& dlcs,
+                                                 std::uint64_t extras_bytes);
     // Gra GOG: najpierw zależności (`gogr:*` do `redist/<id>`, tylko pliki), po plikach gry finalizacja
     // (ADR 0010). Odmowa UAC nie jest błędem: gra działa, wpisy HKLM czekają na ponowienie.
     // `languages`: wybór gracza spośród `GameView::languages` (pierwszy = główny); pusty = domyślny.
@@ -139,6 +152,8 @@ public:
     void set_elevation(std::function<std::shared_ptr<void>()> open) { elevation_ = std::move(open); }
 
 private:
+    [[nodiscard]] InstallCost cost_of(const manifest::EsIndex& index, const manifest::Selection& selection,
+                                      std::uint64_t extras_bytes);
     [[nodiscard]] ClientResult<void> place_extras(const GameView& game);
     [[nodiscard]] ClientResult<void> run_redists(const std::vector<std::string>& deps,
                                                  const InstallOptions& options);

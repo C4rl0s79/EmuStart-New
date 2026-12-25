@@ -69,6 +69,7 @@ struct EnrollOptions {
     std::function<void(std::chrono::seconds)>
         sleep;                        // między odpytaniami; puste = std::this_thread::sleep_for
     std::function<bool()> cancelled;  // przerwanie oczekiwania na decyzję administratora
+    std::function<void()> waiting;    // serwer przyjął zgłoszenie i czeka na administratora
 };
 
 // Zwraca tożsamość gotową do `infra::save_device`.

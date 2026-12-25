@@ -15,6 +15,7 @@ FocusScope {
     property var chosen: ({})  // id sekcji → zaznaczone klucze
     property string confirmText
     property bool allowEmpty: false  // potwierdzenie także bez zaznaczonych pól
+    property bool showTotal: true  // suma zaznaczonych pozycji
     property bool careful: false  // zmienia albo usuwa coś na dysku: na start zaznaczone jest ANULUJ
     property real size: 18
     signal confirmed(var chosen)
@@ -268,7 +269,7 @@ FocusScope {
                 objectName: "dialogNote"
                 width: parent.width
                 visible: text.length > 0
-                text: (dialog.totalBytes > 0 ? "Razem: " + dialog.mb(dialog.totalBytes) + ". " : "") + dialog.note
+                text: (dialog.showTotal && dialog.totalBytes > 0 ? "Razem: " + dialog.mb(dialog.totalBytes) + ". " : "") + dialog.note
                 color: Theme.textMuted
                 font.family: Theme.bodyFont
                 font.pixelSize: dialog.size

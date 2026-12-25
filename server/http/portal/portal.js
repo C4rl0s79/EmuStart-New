@@ -202,6 +202,7 @@ function showHome(me) {
   $("acct").textContent = me.account;
   $("email").textContent = me.email;
   $("program").hidden = !me.program;
+  $("noProgram").hidden = !!me.program;
   $("programSize").textContent = fmtBytes(me.program);
   $("pwState").textContent = "Hasło przydaje się, gdy logujesz urządzenie bez linku z tej strony.";
 }
@@ -230,7 +231,7 @@ $("newCode").addEventListener("click", async () => {
   $("qr").innerHTML = r.svg;                    // SVG kodu QR z serwera
   codeUri = r.uri;
   $("codeBox").hidden = false;
-  $("newCode").textContent = "Nowy link i QR";
+  $("newCode").textContent = "Nowy link";
   const end = Date.now() + r.expires_in * 1000;
   clearInterval(codeTimer);
   const tick = () => {

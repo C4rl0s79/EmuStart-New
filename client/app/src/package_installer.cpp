@@ -503,20 +503,18 @@ std::uint64_t space_needed(const std::vector<mf::FilePlan>& files) {
     for (const mf::FilePlan& fp : files) {
         n += fp.target.size;
     }
-    return n + n / 20U;  // + 5% (T-44)
+    return with_reserve(n);
 }
 
-ClientResult<void> check_space(fs::path root, std::uint64_t needed) {
-    std::error_code ec;
-    while (!fs::exists(root, ec) && root.has_relative_path()) {
-        root = root.parent_path();  // katalog gry jeszcze nie istnieje: liczy się jego dysk
-    }
-    const auto space = fs::space(root, ec);
-    if (!ec && space.available < needed) {
-        return fail(ClientErrc::no_space,
-                    std::format("Za mało miejsca na dysku {}. Potrzeba {:.1f} GB, wolne {:.1f} GB.",
-                                common::utf8_of(root.root_name()), static_cast<double>(needed) / 1e9,
-                                static_cast<double>(space.available) / 1e9));
+ClientResult<void> check_space(const fs::path& dir, std::uint64_t needed) {
+    const DiskPlace place = disk_place(dir);
+    if (place.free && *place.free < needed) {
+        return fail(
+            ClientErrc::no_space,
+            std::format("Na dysku {} brakuje {:.1f} GB (potrzeba {:.1f} GB, wolne {:.1f} GB). Zwolnij "
+                        "miejsce albo wybierz inny folder w Ustawieniach, w dziale „Miejsce na gry”.",
+                        place.drive, static_cast<double>(needed - *place.free) / 1e9,
+                        static_cast<double>(needed) / 1e9, static_cast<double>(*place.free) / 1e9));
     }
     return {};
 }
@@ -756,6 +754,15 @@ ClientResult<std::optional<std::string>> PackageInstaller::state_of(const std::s
 
 fs::path PackageInstaller::dir_of(const infra::InstalledPackage& package) const {
     return root_.root / common::path_of(package.rel_dir).make_preferred();
+}
+
+DiskPlace disk_place(fs::path dir) {
+    std::error_code ec;
+    while (!fs::exists(dir, ec) && dir.has_relative_path()) {
+        dir = dir.parent_path();
+    }
+    const auto space = fs::space(dir, ec);
+    return {common::utf8_of(dir.root_name()), ec ? std::nullopt : std::optional(space.available)};
 }
 
 std::string PackageInstaller::base_dir(const std::string& key, const std::string& fallback) {
