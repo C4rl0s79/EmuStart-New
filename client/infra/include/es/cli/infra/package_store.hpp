@@ -68,6 +68,8 @@ public:
     [[nodiscard]] db::DbResult<void> set_rel_dir(const std::string& package_id, const std::string& rel_dir);
     // Pakiety w stanie `installed`, po `package_id`.
     [[nodiscard]] db::DbResult<std::vector<PackageRef>> installed();
+    // Pakiety z niedokończoną instalacją.
+    [[nodiscard]] db::DbResult<std::vector<std::string>> unfinished();
 
     // Dziennik aktualizacji (wszystkie kroki `pending`) i nowy wybór pakietu w jednej transakcji: po awarii
     // `recover()` kończy podmianę zgodną z tym wyborem.

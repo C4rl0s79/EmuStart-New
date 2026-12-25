@@ -136,6 +136,8 @@ public slots:
     // „auto”, „none” albo „own” z nazwą serii.
     void setSeries(const QString& gameId, const QString& mode, const QString& name);
     void checkUpdatesNow();
+    void publishFolders(const QString& message = {}, bool failed = false);
+    void connectNow();  // nie czeka na termin następnej próby
     void installProgram(const QStringList& args);
     void decideDevice(qint64 requestId, bool allow);
 
@@ -195,6 +197,9 @@ signals:
     void achievementsLoaded(const QVariantMap& state);
     // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.
     void updatesChecked(const QString& summary);
+    void unfinishedLoaded(const QStringList& ids);  // wstrzymane instalacje
+    // dir.games i dir.roms: {path, custom, free}; message, failed (8-37).
+    void foldersLoaded(const QVariantMap& folders);
     // Zgłoszenia urządzeń dla konta admin: id, login, deviceName.
     void pendingDevices(const QVariantList& items);
 

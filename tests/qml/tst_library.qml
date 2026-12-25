@@ -306,22 +306,30 @@ TestCase {
         var page = screen().item
         tryVerify(function () { return page.grid.activeFocus })
         AppState.library.filter = ""
-        var button = findChild(page, "showFilter")
-        button.activated()
-        compare(AppState.settings.show, "installed")
+        findChild(page, "showFilter").activated()  // 8-37: lista wyboru zamiast ślepego przełączania
+        tryVerify(function () { return findChild(page, "libraryFilter") !== null })
+        compare(findChild(page, "libraryFilter").facet, "show")
+        page.filterOpen = false
+        function pick(v) { AppState.setSetting("library.show", v) }
+        pick("installed")
         compare(AppState.library.count, 0)  // bez rdzenia nic nie jest zainstalowane
-        verify(findChild(page, "emptyLibrary").visible)
-        button.activated()
-        compare(AppState.settings.show, "missing")
-        compare(AppState.library.count, 70)
-        button.activated()
-        compare(AppState.settings.show, "played")
-        compare(AppState.library.count, 0)
-        button.activated()
-        compare(AppState.settings.show, "unplayed")
-        compare(AppState.library.count, 70)
-        button.activated()
+        var empty = findChild(page, "emptyLibrary")
+        verify(empty.visible)
+        compare(empty.reason, "filters")
+        verify(findChild(page, "chip_show").visible)
+        AppState.library.search = "zzz"
+        empty.act()                          // „Resetuj widok”
         compare(AppState.settings.show, "all")
+        compare(AppState.library.search, "")
+        compare(AppState.library.count, 70)
+        verify(!empty.visible && !findChild(page, "viewChips").visible)
+        pick("missing")
+        compare(AppState.library.count, 70)
+        pick("played")
+        compare(AppState.library.count, 0)
+        pick("unplayed")
+        compare(AppState.library.count, 70)
+        pick("all")
 
         compare(AppState.systems.length, AppState.sources.count - 3)  // bez „Wszystkie”, PC i Konsol
         verify(!AppState.systems.some(function (s) { return s.key.startsWith("fam:") }))

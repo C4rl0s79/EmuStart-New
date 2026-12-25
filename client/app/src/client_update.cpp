@@ -92,7 +92,7 @@ ClientResult<void> ClientUpdater::download(const ClientRelease& release,
     // ZIP, rozpakowane pliki i kopia poprzednich, z zapasem.
     const auto space = fs::space(dir, ec);
     if (!ec && space.available < release.size * 6) {
-        return fail(ClientErrc::no_space, "za mało wolnego miejsca na nową wersję programu");
+        return fail(ClientErrc::no_space, "Za mało wolnego miejsca na nową wersję programu.");
     }
     {
         std::ofstream out(zip, std::ios::binary | std::ios::app);

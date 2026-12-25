@@ -97,9 +97,11 @@ TEST_CASE("Instalacja: wstrzymanie i wznowienie, anulowanie usuwa pliki planu", 
     pause.pause = [&] { return ++chunks > 3; };  // 3 chunki = game.exe (2) + pierwszy następnego pliku
     CHECK(c.installer.install("gog:7", "games/Gra", {}, pause).error().code == app::ClientErrc::paused);
     CHECK(c.store.find("gog:7").value()->state == "installing");
+    CHECK(c.store.unfinished().value() == std::vector<std::string>{"gog:7"});
     CHECK(read_file(c.game() / "bin" / "game.exe") == kPart1 + kPart2);
 
     REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
+    CHECK(c.store.unfinished().value().empty());
     CHECK(c.installer.verify("gog:7").value().empty());
 
     // Sprawdzanie zainstalowanej gry: postęp do końca, a ANULUJ przerywa bez zmiany plików.

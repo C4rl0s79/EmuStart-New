@@ -1,5 +1,6 @@
 // Kafelek serii (8-6): skąd bierze się logo i ilustracja.
 #include "es/ui/library_model.hpp"
+#include "es/ui/problem_log.hpp"
 
 #include <QCoreApplication>
 #include <catch2/catch_test_macros.hpp>
@@ -245,4 +246,42 @@ TEST_CASE("8-33: serie duzej biblioteki powstaja w tle, wygrywa ostatnia zmiana"
         m.setGroups(groups("Trzecia"));
     }  // koniec modelu w trakcie liczenia
     CHECK(ready == 1);
+}
+
+TEST_CASE("Stan gry na okladce i liczba wszystkich gier", "[fast][client]") {
+    LibraryModel m;
+    std::vector<es::api::LibraryItem> items(3);
+    for (int i = 0; i < 3; ++i) {
+        items[static_cast<std::size_t>(i)].id = "gog:" + std::to_string(i);
+        items[static_cast<std::size_t>(i)].title = std::string(1, static_cast<char>('A' + i));
+    }
+    m.setItems(std::move(items));
+    int changes = 0;
+    QObject::connect(&m, &LibraryModel::dataChanged, &m, [&] { ++changes; });
+    m.setInstalled({QStringLiteral("gog:0")});
+    m.setUnfinished({QStringLiteral("gog:0"), QStringLiteral("gog:1")});
+    CHECK(changes == 2);
+    const auto status = [&](int row) { return m.get(row).value(QStringLiteral("status")).toString(); };
+    CHECK(status(0) == QStringLiteral("ready"));  // zainstalowana wygrywa z przerwaną aktualizacją
+    CHECK(status(1) == QStringLiteral("paused"));
+    CHECK(status(2).isEmpty());
+    m.setSearch(QStringLiteral("zzz"));
+    CHECK(m.count() == 0);
+    CHECK(m.games() == 3);
+}
+
+TEST_CASE("Szczegoly bledu bez sekretow i nazwy konta", "[fast][client]") {
+    using es::ui::redacted;
+    const QString out = redacted(QStringLiteral(
+        "C:\\Users\\Jan Nowak\\AppData\\x token=abc123 \"password\": \"tajne\" Authorization: Bearer qwe.rty "
+        "esn-enroll:AAAA?x=1 https://x/?api_key=k1&b=2 "
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
+    for (const char* secret : {"Jan", "Nowak", "abc123", "tajne", "qwe", "AAAA", "k1", "0123456789"}) {
+        INFO(secret);
+        CHECK(!out.contains(QString::fromLatin1(secret)));
+    }
+    CHECK(out.contains(QStringLiteral("AppData")));
+    es::ui::remember_problem(QStringLiteral("Brak"), QStringLiteral("kod 1"));
+    CHECK(es::ui::problem_details(QStringLiteral("Brak")) == QStringLiteral("kod 1"));
+    CHECK(es::ui::problem_details(QStringLiteral("Inny")).isEmpty());
 }

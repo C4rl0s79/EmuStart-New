@@ -8,6 +8,9 @@ MoreMenu {
 
     property string facet: ""  // otwarty filtr; pusty = lista filtrów
     signal dismissed()
+    signal settingsRequested()
+    readonly property bool narrowed: library.activeFilters > 0 || library.search !== "" || (AppState.settings.show || "all") !== "all"
+    readonly property int hiddenPlaces: AppState.systems.filter(function (s) { return !s.shown }).length
     property bool typing: false  // klawiatura ekranowa nad listą (TV; na pulpicie jest pole szukania)
     readonly property bool searchable: AppState.tv
     readonly property int shift: searchable ? 1 : 0  // wiersz „Szukaj” przed filtrami
@@ -44,15 +47,17 @@ MoreMenu {
     items: open ? valuesOf(open)
                 : (searchable ? [{key: "search", label: "Szukaj tytułu", value: library.search, opens: true}] : [])
                         .concat(facets.map(function (f) { return {key: f.key, label: f.label, value: valueOf(f), opens: true} }))
-                        .concat(library.activeFilters > 0 || (searchable && library.search !== "") ? [{key: "clear", label: "Wyczyść filtry"}] : [])
+                        .concat(narrowed ? [{key: "clear", label: "Resetuj widok"}] : [])
+                        .concat(hiddenPlaces > 0 ? [{key: "hidden", label: "Ukryte platformy", value: "" + hiddenPlaces, opens: true}] : [])
     onChosen: (key) => {
-        if (key === "clear") { library.clearFilters(); if (searchable) library.search = ""; current = 0; return }
+        if (key === "clear") { AppState.resetView(); current = 0; return }
+        if (key === "hidden") { settingsRequested(); return }
         if (key === "search") { typing = true; return }
         if (!open) { enter(key); return }
         var f = facet
         if (f === "sort" || f === "show") AppState.setSetting("library." + f, key)
         else library[f] = key
-        leave()  // po zmianie: „Wyczyść filtry” wydłuża listę, a to zeruje podświetlenie
+        leave()  // po zmianie: „Resetuj widok” wydłuża listę, a to zeruje podświetlenie
     }
     onClosed: open ? leave() : dismissed()
 

@@ -33,6 +33,7 @@ qt_add_qml_module(es_ui
     src/image_provider.cpp
     src/library_model.cpp
     src/motion_view.cpp
+    src/problem_log.cpp
   QML_FILES
     qml/ActionButton.qml
     qml/ArtPicker.qml
@@ -46,6 +47,7 @@ qt_add_qml_module(es_ui
     qml/DeckPanel.qml
     qml/DeckStrip.qml
     qml/DeviceApproval.qml
+    qml/EmptyLibrary.qml
     qml/EnrollScreen.qml
     qml/FlowPath.qml
     qml/FlowSlot.qml
@@ -73,7 +75,8 @@ qt_add_qml_module(es_ui
     qml/SeriesTile.qml
     qml/SettingsScreen.qml
     qml/SmoothWheel.qml
-    qml/Theme.qml)
+    qml/Theme.qml
+    qml/ViewChips.qml)
 # Tło ekranów bez własnej grafiki i czcionki marki (licencje OFL leżą obok i idą do dystrybucji razem z nimi).
 qt_add_resources(es_ui "es_ui_fonts"
   PREFIX "/emustart"

@@ -13,6 +13,7 @@
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/ui/library_model.hpp"
+#include "es/ui/problem_log.hpp"
 #include "es/update/self_update.hpp"
 
 #include <QCoreApplication>
@@ -54,7 +55,7 @@ std::string utf8(const QString& s) {
 
 // Komunikaty dla gracza: co się stało i co dalej (brand-guidelines §5), bez szczegółów technicznych na
 // pierwszym planie.
-QString describe(const app::ClientError& e) {
+QString short_text(const app::ClientError& e) {
     switch (e.code) {
         case app::ClientErrc::network:
             return QStringLiteral("Serwer nie odpowiada. Sprawdź połączenie i spróbuj ponownie.");
@@ -67,7 +68,12 @@ QString describe(const app::ClientError& e) {
         case app::ClientErrc::rate_limited:
             return QStringLiteral("Za dużo prób. Spróbuj za chwilę.");
         case app::ClientErrc::no_space:
-            return QStringLiteral("Za mało miejsca na dysku.");
+            return e.message.empty() ? QStringLiteral("Za mało miejsca na dysku.") : qs(e.message);
+        case app::ClientErrc::storage:
+            return QStringLiteral(
+                "Program nie może zapisać albo odczytać swoich danych. Uruchom EmuStart ponownie. Jeśli to "
+                "nie "
+                "pomoże, skopiuj szczegóły w Ustawieniach, w dziale „Pomoc”.");
         case app::ClientErrc::cancelled:
             return QStringLiteral("Anulowano.");
         case app::ClientErrc::token_lost:
@@ -80,6 +86,22 @@ QString describe(const app::ClientError& e) {
         default:
             return qs(e.message);
     }
+}
+
+QString describe(const app::ClientError& e) {
+    const QString text = short_text(e);
+    if (!e.message.empty() && e.code != app::ClientErrc::cancelled) {
+        remember_problem(text, QStringLiteral("kod %1: %2").arg(static_cast<int>(e.code)).arg(qs(e.message)));
+    }
+    return text;
+}
+
+QStringList strings_of(const std::vector<std::string>& list) {
+    QStringList out;
+    for (const std::string& s : list) {
+        out.append(qs(s));
+    }
+    return out;
 }
 
 constexpr auto kReconnectMax = std::chrono::minutes(5);
@@ -1047,7 +1069,7 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
     if (folder) {
         const auto dir = infra::ClientRoot::check(common::path_of(v));
         if (!dir) {
-            emit updatesChecked(QStringLiteral("Tego folderu nie da się użyć: ") + qs(dir.error().message));
+            publishFolders(QStringLiteral("Tego folderu nie da się użyć: ") + qs(dir.error().message), true);
             return;
         }
         v = common::utf8_of(common::path_of(v).lexically_normal());
@@ -1071,6 +1093,8 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
         publishSettings();
         if (folder) {
             publishInstalled();
+            publishFolders(QStringLiteral(
+                "Zapisane. Nowe gry trafią tutaj. Dotychczasowe gry i zapisy zostają tam, gdzie były."));
         }
         if (k == "deck.enabled" && !online_) {
             publishLibrary(true);  // Deck potrzebuje całej biblioteki
@@ -1130,6 +1154,38 @@ void ClientCore::runScheduler(bool force) {
 void ClientCore::checkUpdatesNow() {
     checkProgram(true);
     runScheduler(true);
+}
+
+// Osobno od ustawień: pytanie o wolne miejsce może obudzić uśpiony dysk.
+void ClientCore::publishFolders(const QString& message, bool failed) {
+    if (!installer_) {
+        return;
+    }
+    QVariantMap m{{QStringLiteral("message"), message}, {QStringLiteral("failed"), failed}};
+    for (const auto& [key, fallback] : {std::pair{app::kGamesDirKey, "games"}, {app::kRomsDirKey, "roms"}}) {
+        const std::string set = installer_->base_dir(key, fallback);
+        const fs::path dir = (client_root_->root / common::path_of(set)).lexically_normal().make_preferred();
+        fs::path there = dir;
+        std::error_code ec;
+        while (!fs::exists(there, ec) && there.has_relative_path()) {
+            there = there.parent_path();
+        }
+        const auto space = fs::space(there, ec);
+        m.insert(QString::fromLatin1(key),
+                 QVariantMap{{QStringLiteral("path"), qs(common::utf8_of(dir))},
+                             {QStringLiteral("custom"), set != fallback},
+                             {QStringLiteral("free"), ec ? -1.0 : static_cast<double>(space.available)}});
+    }
+    emit foldersLoaded(m);
+}
+
+void ClientCore::connectNow() {
+    reconnect_ = reconnect_base_;
+    next_connect_ = {};
+    if (session_) {
+        emit jobFinished(true, QStringLiteral("Łączę się z serwerem…"));
+    }
+    pumpEvents();
 }
 
 void ClientCore::checkProgram(bool force) {
@@ -1516,6 +1572,11 @@ void ClientCore::publishInstalled() {
         }
     }
     emit installedLoaded(ids);
+    if (db_) {
+        if (const auto waiting = infra::PackageStore(*db_).unfinished()) {
+            emit unfinishedLoaded(strings_of(*waiting));
+        }
+    }
     if (db_) {
         if (const auto played = infra::PlayLog(*db_).played()) {
             QVariantMap m;

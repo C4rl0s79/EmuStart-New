@@ -6,6 +6,7 @@ FocusScope {
 
     property var items: []
     property string title: "WIĘCEJ"
+    property string note: ""  // wyjaśnienie pod tytułem
     property real size: 24
     property alias current: list.currentIndex
     property var hints: [{button: "A", label: "Wybierz"}, {button: "B", label: "Zamknij"}]
@@ -77,12 +78,28 @@ FocusScope {
             font.pixelSize: menu.size * 1.35
             textFormat: Text.PlainText
         }
+        Text {
+            id: about
+            objectName: "moreNote"
+            x: heading.x
+            width: parent.width - 2 * x
+            anchors.top: heading.bottom
+            anchors.topMargin: visible ? menu.size * 0.7 : 0
+            height: visible ? implicitHeight : 0
+            visible: menu.note !== ""
+            text: menu.note
+            wrapMode: Text.WordWrap
+            color: Theme.textMuted
+            font.family: Theme.bodyFont
+            font.pixelSize: menu.size * 0.92
+            textFormat: Text.PlainText
+        }
         MenuList {
             id: list
             objectName: "moreList"
             x: menu.size * 1.25
             width: parent.width - 2 * x
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: menu.size
             anchors.bottom: field.visible ? field.top : hints.top
             anchors.bottomMargin: menu.size

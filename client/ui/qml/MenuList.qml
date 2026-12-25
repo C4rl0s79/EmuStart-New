@@ -7,6 +7,7 @@ ListView {
     property var items: []
     property real size: 24
     property bool active: true
+    property int hovered: -1  // wiersz pod myszą
     signal activated(int index)
 
     model: items.length
@@ -44,6 +45,7 @@ ListView {
             cycles: entry.item.cycles === true
             opens: entry.item.opens === true
             focused: list.active && list.currentIndex === entry.index
+            onHoveringChanged: if (hovering) list.hovered = entry.index; else if (list.hovered === entry.index) list.hovered = -1
             onActivated: { list.currentIndex = entry.index; list.activated(entry.index) }
         }
     }

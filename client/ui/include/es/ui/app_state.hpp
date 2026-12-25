@@ -91,6 +91,10 @@ class AppState : public QObject {
     Q_PROPERTY(QVariantMap player READ player NOTIFY playerChanged)
     Q_PROPERTY(QVariantMap achievements READ achievements NOTIFY achievementsChanged)
     Q_PROPERTY(QVariantList systems READ systems NOTIFY systemsChanged)
+    // Foldery gier (8-37): dir.games i dir.roms {path, custom, free}, message, failed.
+    Q_PROPERTY(QVariantMap folders READ folders WRITE setFolders NOTIFY foldersChanged)
+    // Ostatnie błędy, najnowszy pierwszy: {at, text, details}.
+    Q_PROPERTY(QVariantList problems READ problems NOTIFY problemsChanged)
     Q_PROPERTY(QString updatesSummary READ updatesSummary NOTIFY updatesSummaryChanged)
     // Program (8-1): wersja tego i nowsza z serwera (pusta = brak) z rozmiarem pobrania.
     Q_PROPERTY(QString programVersion READ programVersion CONSTANT)
@@ -174,6 +178,17 @@ public:
     void setEmuSettings(const QVariantMap& settings);
     void setSaves(const QVariantMap& saves);
     [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
+    [[nodiscard]] QVariantMap folders() const { return folders_; }
+    void setFolders(const QVariantMap& folders);
+    [[nodiscard]] QVariantList problems() const { return problems_; }
+    // Tekst dla administratora, bez sekretów.
+    Q_INVOKABLE [[nodiscard]] QString problemsText() const;
+    Q_INVOKABLE void copyProblems() const;
+    Q_INVOKABLE void openFolders();
+    Q_INVOKABLE void showFolder(const QString& key) const;  // w Eksploratorze
+    Q_INVOKABLE void connectNow();
+    // Bez filtrów, wyszukiwania i „Pokazuj gry”; ukryte platformy i serie zostają ukryte.
+    Q_INVOKABLE void resetView();
     [[nodiscard]] QString programVersion() const;
     [[nodiscard]] QString newVersion() const { return new_version_; }
     [[nodiscard]] double newVersionBytes() const noexcept { return new_version_bytes_; }
@@ -284,6 +299,8 @@ signals:
     void autostartChanged();
     void playEnded(const QString& gameId, bool ok);
     void updatesSummaryChanged();
+    void foldersChanged();
+    void problemsChanged();
     void newVersionChanged();
     void coreStarted();
     void installProgramRequested();
@@ -297,6 +314,7 @@ signals:
 private:
     explicit AppState(QObject* parent = nullptr);
     void setNotice(const QString& notice);
+    void addProblem(const QString& text);
     template <class F>
     void post(F&& f);
 
@@ -361,6 +379,8 @@ private:
     QVariantList connected_pads_;
     QString pad_kind_ = QStringLiteral("xbox");
     QString updates_summary_;
+    QVariantMap folders_;
+    QVariantList problems_;
     QString new_version_;
     double new_version_bytes_ = 0;
     QVariantList pending_devices_;

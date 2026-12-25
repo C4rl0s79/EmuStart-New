@@ -286,6 +286,24 @@ db::DbResult<std::vector<PackageRef>> PackageStore::installed() {
     }
 }
 
+db::DbResult<std::vector<std::string>> PackageStore::unfinished() {
+    auto s = db_->prepare("SELECT package_id FROM packages_installed WHERE state = 'installing'");
+    if (!s) {
+        return std::unexpected(std::move(s.error()));
+    }
+    std::vector<std::string> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (!*row) {
+            return out;
+        }
+        out.emplace_back(s->column_text(0));
+    }
+}
+
 db::DbResult<void> PackageStore::write_journal(std::int64_t job_id, const std::vector<JournalStep>& steps,
                                                const std::string& package_id,
                                                const std::optional<std::string>& selection_json) {
