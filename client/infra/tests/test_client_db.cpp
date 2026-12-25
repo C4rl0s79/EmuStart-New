@@ -237,7 +237,9 @@ TEST_CASE("8-32: dane filtrow w bazie klienta i czas gry", "[fast][client]") {
     g.developer = "Konami";
     g.regions = {"USA", "Japan"};
     g.size = 5'000'000'000;
-    REQUIRE(cache.upsert(g).has_value());
+    es::api::LibraryPage page;
+    page.upserts = {g};
+    REQUIRE(cache.apply(page).has_value());
     CHECK(cache.find("gog:1").value() == g);
 
     PlayLog log(db);
