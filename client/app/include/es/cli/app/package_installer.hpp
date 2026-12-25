@@ -95,7 +95,14 @@ public:
     // zmian).
     [[nodiscard]] ClientResult<void> recover();
 
+    // Tuż przed podmianą plików gry przy aktualizacji i zmianie składników; błąd przerywa, stare pliki
+    // zostają.
+    void set_before_update(std::function<ClientResult<void>(const std::string& package_id)> f) {
+        before_update_ = std::move(f);
+    }
+
 private:
+    std::function<ClientResult<void>(const std::string& package_id)> before_update_;
     // `chosen`: nowy wybór (zmiana także przy tej samej wersji); nullptr = zapisany wybór, tylko nowa wersja.
     [[nodiscard]] ClientResult<void> install_once(const std::string& package_id, const std::string& rel_dir,
                                                   const manifest::Selection& selection,

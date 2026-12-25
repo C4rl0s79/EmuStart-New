@@ -30,6 +30,14 @@ Bezpieczeństwo:
 - Reguła obejmująca cały folder systemowy jest pomijana. Dowiązania nie są śledzone.
 - Plik z serwera wchodzi tylko pod regułę tej gry i nigdy jako program, skrypt ani biblioteka (`.exe`, `.dll`, `.bat`, `.lnk` i podobne).
 - Najwyżej 1000 plików i 1 GiB na grę; większy zbiór zostaje na komputerze z komunikatem.
+- Treść zapisu wczytuje gra, więc błąd w samej grze przejęty serwer mógłby wykorzystać. Program temu nie zapobiegnie.
+
+Po przeglądzie bezpieczeństwa:
+- Usunięciem przez gracza jest tylko zniknięcie pliku ze zbioru, w którym zostały inne jego pliki. Nie jest nim ponowna instalacja,
+  aktualizacja, inny folder, odłączony dysk ani zmiana wielkości liter w nazwie.
+- Aktualizacja, zmiana DLC i odinstalowanie najpierw zabierają zapisy z folderu gry, a gdy się nie da, robią kopię.
+- Gdy zapisów poprzedniego gracza nie da się zabrać, gra nie startuje dla następnego.
+- Wskazany folder zapisów należy do komputera, nie do gracza. Generator spisu zachowuje stare reguły obok poprawionych.
 
 Poprzednie wersje (EmustartNXT `gogsaves.py`, `saverules.py`): przeniesione dopasowanie po numerze, rozwijanie symboli, ochrona folderów
 systemowych, limit rozmiaru, zasada pustego folderu i zwycięstwo serwera po świeżej instalacji. Inaczej: spis w kliencie zamiast

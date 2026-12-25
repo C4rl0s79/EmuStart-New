@@ -43,7 +43,8 @@ TEST_CASE("6d-1: dane gracza sa osobne, gry i foldery wspolne", "[fast][client]"
     REQUIRE(store.rename("ala").has_value());
     for (const Sql sql :
          {Sql("INSERT INTO settings(key, value) VALUES('look.animations', '0'), ('library.hidden', 'PS1'), "
-              "('dir.games', 'D:/gry'), ('save_account', 'ala'), ('offline_game:gog:1', '{}')"),
+              "('dir.games', 'D:/gry'), ('save_account', 'ala'), ('offline_game:gog:1', '{}'), "
+              "('gogsaves.1', 'D:/z')"),
           Sql("INSERT INTO packages_installed(package_id, state) VALUES('gog:1', 'installed')"),
           Sql("INSERT INTO collections(name, game, member) VALUES('Ulubione', 'gog:1', 1)"),
           Sql("INSERT INTO meta(key, value) VALUES('art_rev', '7')"),
@@ -58,6 +59,7 @@ TEST_CASE("6d-1: dane gracza sa osobne, gry i foldery wspolne", "[fast][client]"
     CHECK(text(db, "SELECT value FROM settings WHERE key = 'look.animations'") == "0");
     CHECK(text(db, "SELECT value FROM settings WHERE key = 'dir.games'") == "D:/gry");
     CHECK(text(db, "SELECT value FROM settings WHERE key = 'offline_game:gog:1'") == "{}");
+    CHECK(text(db, "SELECT value FROM settings WHERE key = 'gogsaves.1'") == "D:/z");
     CHECK(text(db, "SELECT count(*) FROM settings WHERE key IN ('library.hidden', 'save_account')") == "0");
     CHECK(text(db, "SELECT count(*) FROM collections") == "0");
     CHECK(text(db, "SELECT count(*) FROM meta") == "0");

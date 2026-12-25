@@ -708,8 +708,7 @@ ClientResult<PlayResult> GameActions::play(const GameView& game, const InstallOp
             chosen = &*it;
         }
     }
-    auto played = launcher_->play(*pkg, game.details.id, *chosen, game.details.title, options.stage,
-                                  options.notice, saves);
+    auto played = launcher_->play(*pkg, game.details.id, *chosen, options.stage, options.notice, saves);
     if (played && !played->save_conflict) {
         // Niewysłane sesje zostają w bazie do następnej próby.
         [[maybe_unused]] const auto uploaded = launcher_->upload_sessions();
@@ -762,7 +761,9 @@ ClientResult<void> GameActions::uninstall(const GameView& game, bool keep_extras
         return installer_->uninstall(*pkg);  // przerwana instalacja: bez finalizacji do cofnięcia
     }
     // Zapisy z gry uruchomionej poza programem; te z ostatniej gry są już w paczce gracza.
-    [[maybe_unused]] const auto kept = launcher_->keep_gog_saves(*pkg, game.details.title);
+    if (auto r = launcher_->keep_gog_saves(*pkg); !r) {
+        return r;
+    }
     const auto elevated = elevation_ ? elevation_() : nullptr;  // jedno UAC na cofnięcie kroków
     auto deps = finalizer_->undo(*pkg, installer_->dir_of(installed->first));
     if (!deps) {

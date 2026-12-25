@@ -395,6 +395,9 @@ void ClientCore::openSession() {
                               .close = [this] { emit gameMenuChanged(QString()); },
                               .action = [this] { return game_menu_.exchange(app::GameMenuAction::none); }});
     launcher_->set_stopping([this] { return stopping_.load(); });
+    installer_->set_before_update([this](const std::string& package) {
+        return package.starts_with("gog:") ? launcher_->keep_gog_saves(package) : app::ClientResult<void>{};
+    });
     launcher_->set_gog_saves([] {
         QFile file(QStringLiteral(":/emustart/gog_saves.json"));
         return file.open(QIODevice::ReadOnly) ? file.readAll().toStdString() : std::string();
@@ -1936,7 +1939,7 @@ void ClientCore::openGame(const QString& gameId) {
     }
     m.insert(QStringLiteral("languages"), languages);
     m.insert(QStringLiteral("savesUnknown"), v->package && v->state == app::PackageState::installed &&
-                                                 launcher_->gog_saves_unknown(*v->package, v->details.title));
+                                                 launcher_->gog_saves_unknown(*v->package));
     m.insert(QStringLiteral("singleLanguage"), v->single_language);
     // Extras: "" = brak, "available" = na serwerze, "installed" = na dysku (`extrasUrl` otwiera folder).
     m.insert(QStringLiteral("extras"), !v->extras            ? QString()
