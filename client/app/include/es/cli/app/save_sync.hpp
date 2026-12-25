@@ -54,12 +54,17 @@ struct SavePick {
                                                  const std::vector<api::SaveFile>& mine,
                                                  const std::vector<api::SaveFile>& server);
 
+// Czas zmiany pliku `from` (co do milisekundy) na `to`.
+[[nodiscard]] bool copy_mtime(const std::filesystem::path& from, const std::filesystem::path& to);
+
 class SaveSync {
 public:
     using Stage = std::function<void(const std::string&)>;
 
     SaveSync(Session& session, db::Database& database) noexcept : session_(&session), db_(&database) {}
 
+    // Klucz paczki z ustawieniami emulatora (6d-3) w miejscu gry; dotyczy każdej rodziny.
+    static constexpr const char* kSettings = "ustawienia";
     // Emulatory z osobnym folderem zapisów na grę.
     [[nodiscard]] static bool supported(const std::string& family) {
         return family == "retroarch" || family == "duckstation" || family == "pcsx2";

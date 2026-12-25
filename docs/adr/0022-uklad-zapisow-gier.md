@@ -21,6 +21,12 @@ umożliwi bez przenoszenia zapisów. Źródło: EmustartNXT (`savebundles.py`, `
 - **Szybkie zapisy RetroArcha** pilnuje klient: zapis na zajęty numer dostaje po grze wolny, a poprzedni wraca (`guard_states`,
   jak straż numerów w NXT).
 
+## Ustawienia emulatorów (6d-3)
+
+`<root>/saves/konto_<login>/<rodzina>/_/ustawienia/` to kopia ustawień gracza, wymieniana jak zapisy, bez pytania przy konflikcie. Listę plików
+i wartości należących do komputera ma `emu_profile.cpp`. Stan po ostatniej grze i podmienione pliki leżą w
+`<root>/data/ustawienia-emulatorow/<rodzina>-<kanał>/`.
+
 ## Gry GOG
 
 Zapisują tam, gdzie chce gra: w swoim folderze albo w folderach użytkownika Windows. Klient ich nie przenosi; odinstalowanie

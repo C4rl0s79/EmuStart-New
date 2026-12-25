@@ -6,6 +6,7 @@
 
 #include "es/cli/app/achievements.hpp"
 #include "es/cli/app/emu_input.hpp"
+#include "es/cli/app/emu_profile.hpp"
 #include "es/cli/app/package_installer.hpp"
 #include "es/cli/app/save_sync.hpp"
 #include "es/cli/infra/client_db.hpp"
@@ -116,6 +117,13 @@ public:
     // Zapisy zmienione bez połączenia albo przed tą wersją programu; wynik: liczba gier.
     [[nodiscard]] ClientResult<SaveCatchUp> upload_saves(
         const std::function<void(const std::string&)>& stage = {});
+    // Poprzednie wersje ustawień emulatorów gracza (6d-3), dla emulatorów, w których już grał.
+    struct EmuSettings {
+        std::string family;
+        std::vector<SaveSync::Version> versions;
+    };
+    [[nodiscard]] ClientResult<std::vector<EmuSettings>> emu_settings();
+    [[nodiscard]] ClientResult<void> restore_emu_settings(const std::string& family, std::int64_t version);
     // Ostatnie dane gry z serwera (odpowiedź `GET /games/{id}` i zestaw uruchomienia gry z ROM-u), na grę bez
     // połączenia.
     struct RememberedGame {
@@ -139,6 +147,9 @@ public:
     [[nodiscard]] ClientResult<std::size_t> upload_sessions();
 
 private:
+    // Ustawienia gracza do emulatora (przed grą) i z powrotem (po grze).
+    [[nodiscard]] ClientResult<void> load_settings(const EmuProfile& emu, const std::string& account);
+    [[nodiscard]] ClientResult<void> keep_settings(const EmuProfile& emu, const std::string& account);
     // Konto, emulator, rdzeń i wybrany slot gry; rdzeń musi być zainstalowany.
     [[nodiscard]] ClientResult<SaveGame> save_game(const api::RuntimeResolution& runtime);
     // Start, czekanie na całe drzewo procesów i zapis sesji.

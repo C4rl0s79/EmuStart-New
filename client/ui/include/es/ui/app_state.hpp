@@ -57,6 +57,7 @@ class AppState : public QObject {
     // Ekran „Zapisy” (6c-3): gameId, message (błąd), slot, slots [{states, at}], states i trash [{name,
     // number, at, picture, free}], versions [{kind, id, at, device}]; pusta = wczytywanie.
     Q_PROPERTY(QVariantMap saves READ saves WRITE setSaves NOTIFY savesChanged)
+    Q_PROPERTY(QVariantMap emuSettings READ emuSettings WRITE setEmuSettings NOTIFY emuSettingsChanged)
     Q_PROPERTY(bool jobActive READ jobActive NOTIFY jobChanged)
     Q_PROPERTY(bool jobBackground READ jobBackground NOTIFY jobChanged)
     Q_PROPERTY(QString jobTitle READ jobTitle NOTIFY jobChanged)
@@ -153,6 +154,8 @@ public:
     [[nodiscard]] QVariantMap saveConflict() const { return save_conflict_; }
     void setSaveConflict(const QVariantMap& conflict);
     [[nodiscard]] QVariantMap saves() const { return saves_; }
+    [[nodiscard]] QVariantMap emuSettings() const { return emu_settings_; }
+    void setEmuSettings(const QVariantMap& settings);
     void setSaves(const QVariantMap& saves);
     [[nodiscard]] QString updatesSummary() const { return updates_summary_; }
     [[nodiscard]] QString programVersion() const;
@@ -216,6 +219,8 @@ public:
     Q_INVOKABLE void repair(const QString& gameId);
     Q_INVOKABLE void play(const QString& gameId, const QString& saves = {}, const QString& state = {});
     Q_INVOKABLE void openSaves(const QString& gameId);
+    Q_INVOKABLE void openEmuSettings();
+    Q_INVOKABLE void restoreEmuSettings(const QString& family, const QString& version);
     // Enter jak z prawdziwej klawiatury (z kodem sprzętowym), po wpisaniu tekstu klawiaturą ekranową.
     Q_INVOKABLE void sendEnter();
     // `what`: slot / number / copy / move / remove / restore / savesVersion / statesVersion.
@@ -249,6 +254,7 @@ signals:
     void gameMenuChanged();
     void saveConflictChanged();
     void savesChanged();
+    void emuSettingsChanged();
     void jobChanged();
     void settingsChanged();
     void padsChanged();
@@ -305,6 +311,7 @@ private:
     QVariantMap game_;
     QVariantMap save_conflict_;
     QVariantMap saves_;
+    QVariantMap emu_settings_;
     QString game_menu_;
     bool job_active_ = false;
     QString job_title_;

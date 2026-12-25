@@ -23,6 +23,7 @@ es_add_library(es_cli_app
     src/emu_input.cpp
     src/emu_launcher.cpp
     src/emu_session.cpp
+    src/emu_profile.cpp
     src/enrollment.cpp
     src/found_games.cpp
     src/game_actions.cpp
@@ -75,6 +76,7 @@ es_add_library(es_cli_app
     tests/test_emu_input.cpp
     tests/test_emu_launcher.cpp
     tests/test_emu_session.cpp
+    tests/test_emu_profile.cpp
     tests/test_enrollment.cpp
     tests/test_found_games.cpp
     tests/test_game_actions.cpp

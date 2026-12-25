@@ -508,6 +508,12 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         return (dir / common::path_of(rel)).lexically_normal();
     };
 
+    // Emulator, który przeżył klienta, używa ustawień, zapisów i rozpakowanej gry; niżej są podmieniane.
+    if (infra::running_under(installer_->root_dir() / "emulators")) {
+        return fail(ClientErrc::protocol,
+                    "emulator z poprzedniej gry jeszcze działa; zamknij go i spróbuj ponownie");
+    }
+
     EmuLaunchRequest req;
     req.game_id = runtime.game_id;
     req.variant_id = runtime.variant_id;
@@ -658,6 +664,13 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     if (auto r = end_emu_session(root); !r) {
         return fail(ClientErrc::disk, r.error());
     }
+    const fs::path emulator_dir = installer_->dir_of(emulator->first);
+    const EmuProfile profile{family, emulator_dir,
+                             root / "data" / "ustawienia-emulatorow" /
+                                 common::path_of(family + "-" + common::utf8_of(emulator_dir.filename()))};
+    if (auto r = load_settings(profile, played_saves.account); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
     // Każde wyjście, także nieudany start: ustawienia gracza wracają, token konta znika z dysku. Nieudane
     // przywrócenie zostaje w dzienniku i jest ponawiane przy następnym starcie.
     const auto clean = [&root, &req, retroarch](const fs::path* dir) {
@@ -725,6 +738,15 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         }
     }
     fs::remove_all(work, ec);  // rozpakowana gra; nieudane usunięcie powtórzy następny start
+    if (played) {
+        // Najpierw znikają klucze ustawione na czas gry. Nieudane wróci przy następnym starcie, a zmiany
+        // gracza rozpozna wtedy `changed_outside`.
+        if (end_emu_session(root)) {
+            if (auto r = keep_settings(profile, played_saves.account); !r) {
+                told("Ustawienia emulatora zostały na tym komputerze: " + r.error().message + ".");
+            }
+        }
+    }
     if (stage) {
         stage("Wysyłanie zapisów gry");
     }
@@ -736,6 +758,119 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         told("Zapisy tej gry zmieniło też inne urządzenie; przy następnym uruchomieniu wybierzesz wersję.");
     }
     return played;
+}
+
+namespace {
+
+SaveGame settings_of(std::string account, std::string family) {
+    return {std::move(account), std::move(family), "_", SaveSync::kSettings};
+}
+
+}  // namespace
+
+ClientResult<void> Launcher::load_settings(const EmuProfile& emu, const std::string& account) {
+    if (!has_emu_profile(emu.family)) {
+        return {};
+    }
+    const fs::path& root = installer_->root_dir();
+    const auto disk = [](const std::string& why) {
+        return fail(ClientErrc::disk, "ustawienia gracza: " + why);
+    };
+    const auto dir = [&](const std::string& who) {
+        return SaveSync::dir_of(root, settings_of(who, emu.family));
+    };
+    if (const auto owner = changed_outside(emu)) {
+        if (auto r = save_emu_profile(emu, dir(*owner), *owner); !r) {
+            return disk(r.error());
+        }
+    }
+    // Bez serwera zostaje kopia z tego komputera; zaległości wyśle `upload_saves`.
+    if (auto r = saves_.sync(root, settings_of(account, emu.family), SaveChoice::ask, {});
+        !r && r.error().code == ClientErrc::disk) {
+        return std::unexpected(std::move(r.error()));
+    }
+    fs::path mine = dir(account);
+    std::error_code ec;
+    if (!fs::exists(mine, ec) && !ec) {
+        const auto first = db_->query_text("SELECT name FROM accounts ORDER BY id LIMIT 1");
+        if (first && *first && !(*first)->empty()) {
+            mine = dir(account_folder(**first));
+        }
+    }
+    if (auto r = load_emu_profile(emu, mine, account); !r) {
+        return disk(r.error());
+    }
+    return {};
+}
+
+ClientResult<void> Launcher::keep_settings(const EmuProfile& emu, const std::string& account) {
+    if (!has_emu_profile(emu.family)) {
+        return {};
+    }
+    const fs::path& root = installer_->root_dir();
+    const SaveGame mine = settings_of(account, emu.family);
+    if (auto r = save_emu_profile(emu, SaveSync::dir_of(root, mine), account); !r) {
+        return fail(ClientErrc::disk, r.error());
+    }
+    if (auto r = saves_.sync(root, mine, SaveChoice::ask, {}); !r && r.error().code != ClientErrc::network) {
+        return std::unexpected(std::move(r.error()));
+    }
+    return {};
+}
+
+ClientResult<std::vector<Launcher::EmuSettings>> Launcher::emu_settings() {
+    auto login = save_account();
+    if (!login) {
+        return std::unexpected(std::move(login.error()));
+    }
+    std::vector<EmuSettings> out;
+    if (login->empty()) {
+        return out;
+    }
+    const std::string account = account_folder(std::move(*login));
+    const fs::path all = SaveSync::dir_of(installer_->root_dir(), settings_of(account, "_"))
+                             .parent_path()
+                             .parent_path()
+                             .parent_path();
+    std::error_code ec;
+    for (fs::directory_iterator it(all, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string family = common::utf8_of(it->path().filename());
+        const SaveGame game = settings_of(account, family);
+        if (!has_emu_profile(family) || !fs::exists(SaveSync::dir_of(installer_->root_dir(), game))) {
+            continue;
+        }
+        auto versions = saves_.versions(game);
+        if (!versions) {
+            return std::unexpected(std::move(versions.error()));
+        }
+        out.push_back({family, std::move(*versions)});
+    }
+    return out;
+}
+
+ClientResult<void> Launcher::restore_emu_settings(const std::string& family, std::int64_t version) {
+    const fs::path& root = installer_->root_dir();
+    if (infra::running_under(root / "emulators")) {
+        return fail(ClientErrc::protocol, "zamknij najpierw grę; emulator ma otwarte te ustawienia");
+    }
+    auto login = save_account();
+    if (!login || login->empty() || !has_emu_profile(family)) {
+        return login ? fail(ClientErrc::protocol, "nie ma takich ustawień") : std::unexpected(login.error());
+    }
+    const std::string account = account_folder(std::move(*login));
+    if (auto r =
+            saves_.restore_version(root, settings_of(account, family), api::SaveKind::saves, version, {});
+        !r) {
+        return r;
+    }
+    std::error_code ec;
+    for (fs::directory_iterator it(root / "data" / "ustawienia-emulatorow", ec), end; !ec && it != end;
+         it.increment(ec)) {
+        if (common::utf8_of(it->path().filename()).starts_with(family + "-")) {
+            forget_changes(it->path(), account);
+        }
+    }
+    return {};
 }
 
 ClientResult<SaveGame> Launcher::save_game(const api::RuntimeResolution& runtime) {

@@ -392,6 +392,7 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
     connect(core_, &ClientCore::gameMenuChanged, this, &AppState::setGameMenu);
     connect(core_, &ClientCore::saveConflict, this, &AppState::setSaveConflict);
     connect(core_, &ClientCore::savesLoaded, this, &AppState::setSaves);
+    connect(core_, &ClientCore::emuSettingsLoaded, this, &AppState::setEmuSettings);
     connect(core_, &ClientCore::playEnded, this, &AppState::playEnded);
     connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
     connect(core_, &ClientCore::jobFinished, this, &AppState::setJobFinished);
@@ -628,6 +629,20 @@ void AppState::sendEnter() {
             QGuiApplication::sendEvent(w, &e);
         }
     }
+}
+
+void AppState::openEmuSettings() {
+    setEmuSettings({});
+    post([c = core_] { c->openEmuSettings(); });
+}
+
+void AppState::restoreEmuSettings(const QString& family, const QString& version) {
+    post([c = core_, family, version] { c->restoreEmuSettings(family, version); });
+}
+
+void AppState::setEmuSettings(const QVariantMap& settings) {
+    emu_settings_ = settings;
+    emit emuSettingsChanged();
 }
 
 void AppState::openSaves(const QString& gameId) {
