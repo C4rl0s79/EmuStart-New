@@ -5,6 +5,48 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-28 — kafelki na całą szerokość i animacje bez czarnego mignięcia (zgłoszone 2026-12-25)
+
+- Siatka na pulpicie dzieli całą szerokość między kolumny. Kafelki gier i serii rosną, zamiast zostawiać pusty pas po prawej.
+- Okładka i tło zostają pod animacją, aż ta całkiem je zasłoni. Dotąd obraz znikał od razu, a animacja wchodziła przez ćwierć sekundy.
+- Odświeżenie listy w tle nie uruchamia już animacji od nowa (8-25).
+
+Nie wchodzi: ręczna zmiana wielkości kafelków. Animacja, która sama kończy się ciemnością, dalej tak się kończy.
+
+Zakres systemowy: wspólny kafelek okładki (pulpit, TV), tło gry (TV i szczegóły) i pasek Decka, czyli każde miejsce z animacją nad
+obrazem; siatka pulpitu dla gier, serii i kolekcji. Karuzela TV i wybór grafik już wypełniają swoje pole.
+
+Poprzednie wersje: `igdbseries.py` nie dotyczy widoku (brak odpowiednika); widok starego klienta nie był sprawdzany.
+
+U innych użytkowników: szerokość liczona z okna, działa na każdym ekranie.
+
+### Plan: 8-27 — jedna seria mimo różnej pisowni nazwy (zgłoszone 2026-12-25)
+
+Serwisy podają tę samą serię jako „X”, „The X”, „x” albo „X video games”, więc powstawały dwa kafelki albo grupa w grupie o tej samej
+nazwie. Zostaje jedna pisownia, najczęstsza w bibliotece gracza.
+
+Zakres systemowy: wspólne budowanie drzewa serii, z którego korzystają pulpit, TV i Deck. Zapisane dane serii się nie zmieniają.
+
+Poprzednie wersje: `igdbseries.py` brał nazwę serii wprost z IGDB, bez świata i marki; łączenie pisowni to brak odpowiednika.
+
+U innych użytkowników: działa bez ustawień.
+
+### Plan: 8-26 — więcej gier rozpoznanych w seriach (zaakceptowane 2026-12-25)
+
+- Gdy nie ma dokładnie tego samego tytułu, wystarcza podobny (80%), ale tylko na tej samej platformie i z tymi samymi liczbami w tytule.
+- Szukane są też tytuły pozostałych wydań tej samej gry i sam początek tytułu, przed podtytułem.
+- Platformy, których program dotąd nie znał z numeru IGDB, dostają swój numer.
+- Gry nieznalezione wcześniej są po aktualizacji szukane jeszcze raz. Gry znane, ale bez serii, nie.
+
+Zakres systemowy: jedno miejsce rozpoznawania serii dla wszystkich platform. Na losowym 1000 nierozpoznanych gier z całej biblioteki reguła
+znajduje 152 (około 15%).
+
+Poprzednie wersje: z `igdbseries.py` przeniesione: próg 0,80, nazwy alternatywne, zgodna platforma, szukanie po początku tytułu; z
+`art_sources.py` przeniesiona miara podobieństwa. Pominięte: zgodność bez platformy i przy innych liczbach w tytule, bo na próbce
+dawała błędne gry.
+
+U innych użytkowników: potrzebny klucz IGDB, jak dotąd.
+
 ### Plan: 8-25 — przewinięta lista nie wraca sama na górę (zgłoszone i zaakceptowane 2026-12-25)
 
 Pobieranie grafik i serii w tle co chwilę wczytywało całą bibliotekę od nowa. Widok gubił wtedy przewinięcie i wracał do zaznaczonej gry.

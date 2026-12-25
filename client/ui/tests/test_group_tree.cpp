@@ -281,6 +281,20 @@ TEST_CASE("Serie: 8-10 jedyna podgrupa obok gier o zgadnietej serii znika", "[fa
     CHECK(t.level(top.tiles[0].path, kAll).tiles.size() == 1);
 }
 
+TEST_CASE("Serie: 8-27 jedna seria mimo roznej pisowni nazwy", "[fast][client]") {
+    GroupTree t;
+    t.build_series(games(6), {game(0, {"Swiat"}),
+                              game(1, {"Swiat"}),
+                              game(2, {"The Swiat"}),
+                              game(3, {"SWIAT"}, {"Swiat video games"}),
+                              game(4, {"Inna"}),
+                              game(5, {"Inna"}),
+                              {"series:The Swiat", Names{"Swiat"}, {}, 0, false}});
+    const auto top = t.level({}, kAll);
+    CHECK(tiles(top) == std::vector<Path>{{"Inna"}, {"Swiat"}});
+    CHECK(t.level({"Swiat"}, kAll).games == std::vector{0, 1, 2, 3});
+}
+
 TEST_CASE("Kolekcje: wielkosc liter, usuniete wpisy i jedna gra", "[fast][client]") {
     GroupTree t;
     t.build_collections(games(3), {{"RPG", "gog:0", true},

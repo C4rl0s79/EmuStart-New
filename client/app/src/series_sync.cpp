@@ -241,6 +241,21 @@ ClientResult<bool> SeriesSync::begin() {
             add_parent(parents_, known->column_text(0).substr(api::kSeriesTarget.size()), p);
         }
     }
+    std::map<std::string, std::vector<std::string>> others;
+    auto releases = db_->prepare("SELECT DISTINCT main_id, title FROM releases ORDER BY main_id, title");
+    if (!releases) {
+        return from_db(releases.error());
+    }
+    for (;;) {
+        auto row = releases->step();
+        if (!row) {
+            return from_db(row.error());
+        }
+        if (!*row) {
+            break;
+        }
+        others[releases->column_text(0)].push_back(releases->column_text(1));
+    }
     // Bez dem WHDLoad: tytuł dema bywa taki sam jak tytuł gry na Amigę.
     auto s = db_->prepare(
         "SELECT l.game_id, l.title, coalesce(l.system_id, ''), s.game IS NULL OR s.retry_at <= ?1 FROM "
@@ -269,7 +284,9 @@ ClientResult<bool> SeriesSync::begin() {
             ++ready_;
             continue;
         }
-        queue_.push_back({s->column_text(0), s->column_text(1), s->column_text(2)});
+        const auto known_titles = others.find(s->column_text(0));
+        queue_.push_back({s->column_text(0), s->column_text(1), s->column_text(2),
+                          known_titles == others.end() ? std::vector<std::string>{} : known_titles->second});
     }
 }
 

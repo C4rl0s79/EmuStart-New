@@ -34,7 +34,8 @@ using IgdbQuery = std::function<std::expected<boost::json::array, ArtFail>(std::
 struct SeriesGame {
     std::string id;  // klucz gry w bibliotece („gog:…”, „steam:…”, „emu:…”)
     std::string title;
-    std::string system;  // „” = PC
+    std::string system;               // „” = PC
+    std::vector<std::string> others;  // tytuły pozostałych wydań tej samej gry (8-20)
 };
 struct SeriesInfo {
     std::string id;

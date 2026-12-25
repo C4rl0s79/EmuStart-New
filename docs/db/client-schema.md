@@ -90,6 +90,8 @@ client_update(id INTEGER PK CHECK(id=1), installed_version TEXT, pending_version
               state TEXT, backup_rel TEXT NULL, updated_at)            -- ADR 0015
 ```
 
+Zmiany w rewizji 2026-12-25 (8-26, migracja 16 `ponowne szukanie serii`): usunięte wpisy `series_search` gier nieznalezionych w IGDB.
+
 Zmiany w rewizji 2026-12-24 (7-44, migracja 12 `logo alfabetem lacinskim`): usunięte automatyczne logo ze SteamGridDB, do ponownego wyboru.
 
 Zmiany w rewizji 2026-12-24 (7-38, migracja 11 `gra w serwisie grafik`): `art_match`.

@@ -12,7 +12,7 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 15> kMigrations{{
+constexpr std::array<db::Migration, 16> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
@@ -28,6 +28,7 @@ constexpr std::array<db::Migration, 15> kMigrations{{
     {13, "wydania jednej gry", &client_schema_0013_script},
     {14, "gracze na komputerze", &client_schema_0014_script},
     {15, "ustawienia gracza do wyslania", &client_schema_0015_script},
+    {16, "ponowne szukanie serii", &client_schema_0016_script},
 }};
 
 template <class T>
@@ -212,6 +213,15 @@ std::string client_schema_0007_script() {
 DELETE FROM series_search WHERE retry_at IS NOT NULL AND game IN
   (SELECT game_id FROM library WHERE title LIKE '% / %');
 DELETE FROM art_search WHERE provider_game IS NULL AND title LIKE '% / %';
+)sql";
+}
+
+// 8-26: serie znajduje też podobny tytuł, więc zapamiętane „nie znaleziono” nic nie znaczy. Gra znana, ale
+// bez serii, ma datę wydania i zostaje.
+std::string client_schema_0016_script() {
+    return R"sql(
+DELETE FROM series_search WHERE retry_at IS NOT NULL AND game NOT IN
+  (SELECT target FROM series WHERE released <> 0);
 )sql";
 }
 

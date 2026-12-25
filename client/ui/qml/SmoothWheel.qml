@@ -23,7 +23,9 @@ WheelHandler {
     function follow() {
         handler.stop()
         if (handler.target.currentIndex >= 0)
-            handler.target.positionViewAtIndex(handler.target.currentIndex, ListView.Contain)
+            // Rząd wyższy od widoku: `Contain` nic wtedy nie robi.
+            handler.target.positionViewAtIndex(handler.target.currentIndex,
+                                               handler.target.cellHeight > handler.target.height ? GridView.Beginning : GridView.Contain)
     }
     // To samo dla elementu z fokusem w zwykłym Flickable.
     function reveal(item, margin) {
