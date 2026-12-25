@@ -246,6 +246,11 @@ std::vector<SavePick> merge_states(const Files& base, const Files& mine, const F
     return out;
 }
 
+bool copy_mtime(const fs::path& from, const fs::path& to) {
+    const auto stamp = stamp_of(from);
+    return stamp && set_mtime(to, stamp->mtime);
+}
+
 fs::path SaveSync::dir_of(const fs::path& root, const SaveGame& game) {
     return account_dir(root, game.account, game.slot) / game.family / common::path_of(game.core) /
            common::path_of(game.key);
@@ -664,7 +669,7 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b,
 
 ClientResult<std::optional<SaveConflict>> SaveSync::sync(const fs::path& root, const SaveGame& game,
                                                          SaveChoice choice, const Stage& stage) {
-    if (!supported(game.family) || !api::valid_save_game(game.key)) {
+    if ((!supported(game.family) && game.key != kSettings) || !api::valid_save_game(game.key)) {
         return std::nullopt;
     }
     if (session_->offline()) {
@@ -680,6 +685,13 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync(const fs::path& root, c
                        game,
                        {game.family, game.core, game.slot, kind}};
         auto r = sync_bundle(b, choice, told);
+        if (r && *r && game.key == kSettings) {
+            // Ustawienia bez pytania: nowsze, starsze są w historii. Przy pierwszej wymianie z tego komputera
+            // wygrywa serwer: lokalne to kopia innego gracza albo wartości fabryczne.
+            const auto base = base_of(b);
+            const bool mine = base && *base && (*r)->local_at >= (*r)->server_at;
+            r = sync_bundle(b, mine ? SaveChoice::local : SaveChoice::remote, told);
+        }
         if (!r || *r) {
             return r;
         }
@@ -706,12 +718,11 @@ ClientResult<SaveCatchUp> SaveSync::catch_up(const fs::path& root, const std::st
     for (int slot = 1; slot <= api::kSaveSlots; ++slot) {
         const fs::path all = account_dir(root, account, slot);
         for (const std::string& family : folders(all)) {
-            if (!supported(family)) {
-                continue;
-            }
             for (const std::string& core : folders(all / family)) {
                 for (const std::string& key : folders(all / family / common::path_of(core))) {
-                    games.push_back({account, family, core, key, slot});
+                    if (supported(family) || key == kSettings) {
+                        games.push_back({account, family, core, key, slot});
+                    }
                 }
             }
         }

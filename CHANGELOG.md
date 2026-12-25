@@ -45,6 +45,22 @@ Szczegóły 6d-2:
 - Wspólne dla komputera: foldery, kolejność padów, sprawdzanie aktualizacji.
 - Drugi włączony komputer zobaczy zmianę przy następnym połączeniu, nie od razu.
 
+Szczegóły 6d-3:
+- Kopia ustawień gracza leży obok jego zapisów (`saves/<konto>/<emulator>/_/ustawienia`) i wędruje na serwer tak samo jak one: dosyłanie
+  zaległości, kopie przed podmianą i 10 poprzednich wersji. Dwa urządzenia zmienione naraz: wygrywa nowsza zmiana, starsza zostaje w historii.
+- Przed grą ustawienia gracza wchodzą do emulatora, po grze wracają do kopii. Ustawienia zmienione w samym emulatorze dostaje ten, kto grał ostatnio.
+- W kopii nie ma wartości komputera (ścieżki, karta graficzna, dźwięk, okno) ani haseł i tokenów. Przy wczytaniu zostają te z komputera.
+- Gracz bez własnych ustawień zaczyna od kopii pierwszego gracza, a gdy jej nie ma, od tego, co jest w emulatorze.
+- Lista plików i wartości komputera dla RetroArch, DuckStation, PCSX2, Dolphin, PPSSPP, RPCS3 i Vita3K pochodzi ze starej wersji. Nowe są ares,
+  Flycast, melonDS, mGBA, Snes9x, xemu i Xenia: same pliki ustawień i ogólna reguła (ścieżki, hasła, karta i dźwięk zostają na komputerze).
+- Ustawienia → Emulatory: poprzednie wersje ustawień każdego emulatora i przywrócenie wybranej. Przywrócenie też da się cofnąć.
+- Kopiowane są tylko pliki tekstowe, które umiemy przefiltrować, do 1 MB. Reszta (np. presety shaderów RetroArcha, tekstury) zostaje
+  na komputerze, wspólna dla graczy.
+- Plik z serwera nie ustawi ścieżki, adresu, wtyczki ani hasła (T-74). Uszkodzony plik jest pomijany.
+- Ustawienia z gry przerwanej awarią należą do gracza, który grał, a nie do poprzedniego.
+- Różnica wobec starej wersji: plik, którego gracz nie ma, znika z emulatora na czas jego gry (np. ustawienia jednej gry zrobione przez innego
+  gracza). Stara wersja go zostawiała, więc przechodził na drugiego gracza. Podmienione pliki mają kopię w `data/ustawienia-emulatorow`.
+
 Zakres systemowy: każda tabela, plik i klucz ustawień klienta dostaje jednego właściciela, konto albo urządzenie; żadnego „wspólnego przez
 przypadek”.
 U innych użytkowników: jedno konto na komputerze działa bez dodatkowego pytania przy starcie.

@@ -38,7 +38,7 @@ Item {
         function open(section) {
             var page = createTemporaryObject(settingsC, host)
             tryVerify(function () { return page.activeFocus })
-            for (var i = 0; page.sections[page.section].key !== section && i < 10; ++i) keyClick(Qt.Key_Down)
+            for (var i = 0; page.sections[page.section].key !== section && i < page.sections.length; ++i) keyClick(Qt.Key_Down)
             compare(page.sections[page.section].key, section)
             return page
         }
@@ -79,6 +79,24 @@ Item {
             verify(page.playerBusy.indexOf("Instalacja") >= 0)  // trwa zadanie: gracza nie zmienia się w trakcie
             AppState.setJobFinished(true, "")
             AppState.setPlayer({})
+        }
+
+        // 6d-3: poprzednie ustawienia emulatora z listy, sama klawiatura.
+        function test_emulator_settings() {
+            var page = open("emulators")
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Return)
+            var menu = findChild(page, "emuLoader").item
+            verify(menu)
+            compare(menu.items[0].label, "Wczytywanie…")
+            AppState.emuSettings = {items: []}
+            compare(menu.items[0].label, "Nie ma jeszcze poprzednich wersji.")
+            AppState.emuSettings = {items: [{family: "pcsx2", label: "PCSX2", id: "7", at: 1798200000000, device: "Laptop"}]}
+            compare(menu.items[0].group, "PCSX2")
+            compare(menu.items[0].value, "Laptop")
+            keyClick(Qt.Key_Return)
+            verify(!page.choosingEmu)
+            AppState.emuSettings = {}
         }
 
         // 8-7: serie widoczne wszystkie, żadna albo wybrane; sama klawiatura, zapis przy wyjściu z listy.
@@ -171,7 +189,7 @@ Item {
             keyClick(Qt.Key_Left)                 // wiersz bez wartości: lewo wraca do działów
             verify(!page.inRows)
 
-            for (var i = 0; i < 5; ++i) keyClick(Qt.Key_PageDown)
+            for (var i = 0; page.sections[page.section].key !== "updates" && i < page.sections.length; ++i) keyClick(Qt.Key_PageDown)
             keyClick(Qt.Key_Return)
             compare(page.option.key, "programVersion")
             keyClick(Qt.Key_Down)

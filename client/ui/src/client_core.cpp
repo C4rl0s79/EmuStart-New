@@ -2332,6 +2332,51 @@ void ClientCore::changeSaves(const QString& gameId, const QString& what, const Q
     publishSaves(gameId, done ? QString() : describe(done.error()));
 }
 
+void ClientCore::openEmuSettings() {
+    static const std::map<std::string, const char*> kNames{
+        {"retroarch", "RetroArch"}, {"duckstation", "DuckStation"},
+        {"pcsx2", "PCSX2"},         {"dolphin", "Dolphin"},
+        {"ppsspp", "PPSSPP"},       {"rpcs3", "RPCS3"},
+        {"vita3k", "Vita3K"},       {"ares", "ares"},
+        {"flycast", "Flycast"},     {"melonds", "melonDS"},
+        {"mgba", "mGBA"},           {"snes9x", "Snes9x"},
+        {"xemu", "xemu"},           {"xenia", "Xenia"}};
+    QVariantMap m;
+    const auto all = launcher_
+                         ? launcher_->emu_settings()
+                         : app::ClientResult<std::vector<app::Launcher::EmuSettings>>(std::unexpected(
+                               app::ClientError{app::ClientErrc::network, "brak połączenia z serwerem"}));
+    QVariantList items;
+    if (!all) {
+        m[QStringLiteral("message")] = describe(all.error());
+    } else {
+        for (const auto& e : *all) {
+            const auto name = kNames.find(e.family);
+            for (const auto& w : e.versions) {
+                items.append(
+                    QVariantMap{{QStringLiteral("family"), qs(e.family)},
+                                {QStringLiteral("label"),
+                                 name == kNames.end() ? qs(e.family) : QString::fromUtf8(name->second)},
+                                {QStringLiteral("id"), QString::number(w.version.id)},
+                                {QStringLiteral("at"), static_cast<double>(w.version.saved_at)},
+                                {QStringLiteral("device"), qs(w.version.device)}});
+            }
+        }
+    }
+    m[QStringLiteral("items")] = items;
+    emit emuSettingsLoaded(m);
+}
+
+void ClientCore::restoreEmuSettings(const QString& family, const QString& version) {
+    if (!launcher_) {
+        return;
+    }
+    const auto done = launcher_->restore_emu_settings(utf8(family), version.toLongLong());
+    emit jobFinished(
+        done.has_value(),
+        done ? QStringLiteral("Poprzednie ustawienia wrócą przy następnej grze.") : describe(done.error()));
+}
+
 // Zapisy z gier bez połączenia i sprzed 6c-2.
 void ClientCore::syncSaves() {
     if (!launcher_ || !online_) {

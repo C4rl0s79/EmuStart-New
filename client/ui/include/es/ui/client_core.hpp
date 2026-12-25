@@ -103,6 +103,9 @@ public slots:
     // `state`: szybki zapis, od którego gra ma ruszyć (6c-3).
     void play(const QString& gameId, const QString& saves = {}, const QString& state = {});
     void openSaves(const QString& gameId);
+    // Poprzednie ustawienia emulatorów gracza (6d-3).
+    void openEmuSettings();
+    void restoreEmuSettings(const QString& family, const QString& version);
     void changeSaves(const QString& gameId, const QString& what, const QString& name, const QString& value);
     // Okno odinstalowania: gra (gdy `removeGame`) i wybrane pliki extras; reszta extras zostaje.
     void remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove);
@@ -168,6 +171,7 @@ signals:
     // Zapisy gry zmienione tutaj i na innym urządzeniu: gameId, localAt, serverAt (ms), device.
     void saveConflict(const QVariantMap& conflict);
     void savesLoaded(const QVariantMap& saves);
+    void emuSettingsLoaded(const QVariantMap& settings);
     // Koniec `play` (8-14); `ok` = gra się zamknęła albo czeka na wybór zapisu.
     void playEnded(const QString& gameId, bool ok);
     void settingsLoaded(const QVariantMap& settings);

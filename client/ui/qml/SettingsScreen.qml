@@ -41,6 +41,7 @@ FocusScope {
     property bool editingArt: false
     property bool loggingIn: false
     property bool settingPin: false
+    property bool choosingEmu: false
     property bool removingPlayer: false
     readonly property var player: AppState.player
     // Zmiana gracza kończy program, więc czeka na grę i instalację.
@@ -105,6 +106,10 @@ FocusScope {
                choice("achievements.hardcore", "hardcore", "Tryb hardcore", [["0", "Wyłączony"], ["1", "Włączony"]],
                       "Osiągnięcia są więcej warte, ale w grze nie da się wczytywać stanów. Dotyczy następnej uruchomionej gry."),
                {key: "raLogout", label: "Wyloguj", help: raHelp("Usuwa konto z tego komputera. Osiągnięcia zostają w serwisie.")}])},
+        {key: "emulators", label: "Emulatory", items: [
+            {key: "emuSettings", label: "Przywróć poprzednie ustawienia", opens: true,
+             help: "Każdy gracz ma własne ustawienia emulatorów, te same na wszystkich swoich komputerach. Zapisują się po każdej grze. "
+                   + "Ekran, dźwięk i foldery zostają osobne dla komputera. Jeśli jakaś zmiana coś zepsuła, wybierz wersję sprzed niej."}]},
         {key: "updates", label: "Aktualizacje", items: [
             AppState.newVersion !== ""
                 ? {key: "program", label: "Zainstaluj nową wersję programu", opens: true, value: AppState.newVersion,
@@ -166,6 +171,7 @@ FocusScope {
         else if (o.key === "raLogin") loggingIn = true
         else if (o.key === "changePlayer") { if (playerBusy === "") AppState.changePlayer() }
         else if (o.key === "setPin") settingPin = true
+        else if (o.key === "emuSettings") { AppState.openEmuSettings(); choosingEmu = true }
         else if (o.key === "clearPin") AppState.setPin("")
         else if (o.key === "removePlayer") removingPlayer = playerBusy === ""
         else if (o.key === "raUse") { list.currentIndex = 0; AppState.raUse(o.family) }
@@ -224,6 +230,7 @@ FocusScope {
     }
     onLoggingInChanged: if (!loggingIn) forceActiveFocus()
     onSettingPinChanged: if (!settingPin) forceActiveFocus()
+    onChoosingEmuChanged: if (!choosingEmu) forceActiveFocus()
     onRemovingPlayerChanged: if (!removingPlayer) forceActiveFocus()
     onEditingArtChanged: if (!editingArt) forceActiveFocus()
     onChoosingSystemsChanged: if (!choosingSystems) forceActiveFocus()
@@ -432,6 +439,26 @@ FocusScope {
                             value: page.allSeriesHidden || page.hiddenSeries[n] ? "ukryta" : "✓ widoczna"} }))
             onChosen: (key) => page.toggleSeries(key)
             onClosed: page.saveSeries()
+        }
+        onLoaded: item.forceActiveFocus()
+    }
+    Loader {
+        objectName: "emuLoader"
+        anchors.fill: parent
+        active: page.choosingEmu
+        sourceComponent: MoreMenu {
+            readonly property var versions: AppState.emuSettings.items || []
+            size: page.size
+            title: "PRZYWRÓĆ USTAWIENIA"
+            items: versions.length > 0 ? versions.map(function (v, i) {
+                       return {key: String(i), label: new Date(v.at).toLocaleString(Qt.locale("pl_PL"), "d MMM yyyy, HH:mm"), value: v.device, group: v.label} })
+                   : [{key: "", label: AppState.emuSettings.message || (AppState.emuSettings.items ? "Nie ma jeszcze poprzednich wersji." : "Wczytywanie…")}]
+            onChosen: (key) => {
+                if (key === "") return
+                AppState.restoreEmuSettings(versions[key].family, versions[key].id)
+                page.choosingEmu = false
+            }
+            onClosed: page.choosingEmu = false
         }
         onLoaded: item.forceActiveFocus()
     }
