@@ -63,10 +63,14 @@ DbResult<std::optional<api::GameMeta>> GameStore::meta(Id game_id) {
         return std::nullopt;
     }
     api::GameMeta m;
-    m.developer = opt_text(*s, 0);
-    m.publisher = opt_text(*s, 1);
+    const auto shown = [&](int column) {
+        auto text = opt_text(*s, column);
+        return text ? std::optional(api::clean_text(*text)) : std::nullopt;
+    };
+    m.developer = shown(0);
+    m.publisher = shown(1);
     if (const auto g = opt_text(*s, 2)) {
-        m.genres = detail::parse_genres(*g);
+        m.genres = detail::shown_list(*g);
     }
     m.release_date = opt_text(*s, 3);
     m.serial = opt_text(*s, 4);

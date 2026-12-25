@@ -1670,6 +1670,34 @@ bool channel_id(std::string_view rest, std::size_t max_name) noexcept {
 
 }  // namespace
 
+std::string clean_text(std::string_view s, std::size_t max) {
+    std::string out;
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < s.size() && kept < max;) {
+        const auto lead = static_cast<unsigned char>(s[i]);
+        const std::size_t len = lead < 0x80U                     ? 1
+                                : lead >= 0xC2U && lead <= 0xDFU ? 2
+                                : lead >= 0xE0U && lead <= 0xEFU ? 3
+                                : lead >= 0xF0U && lead <= 0xF4U ? 4
+                                                                 : 0;
+        const std::string_view cp = len == 0 ? std::string_view{} : s.substr(i, len);
+        const auto second = cp.size() > 1 ? static_cast<unsigned char>(cp[1]) : 0U;
+        const bool ok =
+            len != 0 && cp.size() == len &&
+            std::ranges::all_of(cp.substr(1),
+                                [](char c) { return (static_cast<unsigned char>(c) & 0xC0U) == 0x80U; }) &&
+            // za długi zapis, połówki par UTF-16 i punkty powyżej U+10FFFF
+            !(lead == 0xE0U && second < 0xA0U) && !(lead == 0xEDU && second > 0x9FU) &&
+            !(lead == 0xF0U && second < 0x90U) && !(lead == 0xF4U && second > 0x8FU);
+        if (ok && no_controls(cp)) {
+            out += cp;
+            ++kept;
+        }
+        i += ok ? len : 1;
+    }
+    return out;
+}
+
 bool valid_game_key(std::string_view s) noexcept {
     if (s.starts_with("emu:")) {  // `emu:<system>:<16 znaków szesnastkowych>` (6b-10a)
         const std::string_view rest = s.substr(4);

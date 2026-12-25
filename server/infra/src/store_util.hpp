@@ -2,10 +2,12 @@
 
 // Wewnętrzne pomocniki repozytoriów `es_srv_infra` (nie są częścią API biblioteki).
 
+#include "es/api/dto.hpp"
 #include "es/srv/infra/sqlite.hpp"
 
 #include <boost/json.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -56,6 +58,18 @@ inline std::optional<std::vector<std::string>> parse_genres(const std::string& t
             return std::nullopt;
         }
         out.emplace_back(e.get_string());
+    }
+    return out;
+}
+
+// Lista do pokazania u klienta (gatunki, regiony): najwyżej 16 różnych, niepustych nazw po 64 znaki.
+inline std::vector<std::string> shown_list(const std::string& text) {
+    std::vector<std::string> out;
+    for (const std::string& raw : parse_genres(text).value_or(std::vector<std::string>{})) {
+        std::string name = api::clean_text(raw, 64);
+        if (!name.empty() && out.size() < 16 && std::ranges::find(out, name) == out.end()) {
+            out.push_back(std::move(name));
+        }
     }
     return out;
 }

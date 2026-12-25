@@ -116,7 +116,6 @@ TEST_CASE("8-32: producent, regiony i rozmiar z wydaniami; zmiana trafia do gry 
     LibraryStore store(db);
     const Game a = store.save_game(game("A")).value();
     const Game b = store.save_game(game("B")).value();
-    const std::string ids = std::to_string(a.id) + "," + std::to_string(b.id);
     REQUIRE(db.execute("INSERT INTO systems(id, name) VALUES('t', 'T')").has_value());
     REQUIRE(
         db.execute("INSERT INTO game_meta(game_id, developer) SELECT id, 'Konami' FROM games").has_value());
@@ -128,7 +127,6 @@ TEST_CASE("8-32: producent, regiony i rozmiar z wydaniami; zmiana trafia do gry 
     REQUIRE(
         db.execute("UPDATE games SET main_id = (SELECT id FROM games WHERE title = 'A') WHERE title = 'B'")
             .has_value());
-    INFO(ids);
     const auto snap = store.snapshot(0, 10).value();
     REQUIRE(snap.size() == 1);
     CHECK(snap[0].developer == "Konami");
@@ -142,6 +140,16 @@ TEST_CASE("8-32: producent, regiony i rozmiar z wydaniami; zmiana trafia do gry 
     CHECK(changes[0].id == a.id);
     CHECK(changes[0].game.has_value());
 
-    REQUIRE(db.execute("UPDATE game_meta SET developer = 'zly' || char(10)").has_value());
-    CHECK_FALSE(store.snapshot(0, 10).value().front().developer.has_value());
+    // Znaki, których klient nie przyjmuje, i uszkodzona lista regionów nie zatrzymują strony biblioteki.
+    REQUIRE(
+        db.execute("UPDATE game_meta SET developer = char(8206) || 'Kon' || char(10) || 'ami' || char(173), "
+                   "genres_json = '[\"Akcja\\u200e\",\"Akcja\",\"\\u200b\"]'")
+            .has_value());
+    REQUIRE(db.execute("UPDATE games SET title = char(65279) WHERE title = 'A'").has_value());
+    REQUIRE(db.execute("UPDATE rom_variants SET regions_json = 'zly'").has_value());
+    const auto cleaned = store.snapshot(0, 10).value().front();
+    CHECK(cleaned.developer == "Konami");
+    CHECK(cleaned.genres == std::vector<std::string>{"Akcja"});
+    CHECK(cleaned.title == "?");
+    CHECK(cleaned.regions.empty());
 }

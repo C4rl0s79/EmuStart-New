@@ -4,6 +4,7 @@
 
 #include "es/crypto/hex.hpp"
 #include "es/srv/infra/content_store.hpp"
+#include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -11,6 +12,7 @@
 
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace es::srv::infra;
@@ -670,4 +672,39 @@ TEST_CASE("GC: lease_stored chroni sfc_parts przed usunieciem", "[fast][content]
     gc_all(store, 4010);
     CHECK_FALSE(chunk_row(store, c_part));
     CHECK_FALSE(std::filesystem::exists(chunk_path));
+}
+
+TEST_CASE("8-32: rozmiar gry GOG na liscie zmienia sie z wersja pakietu", "[fast][content][library]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    LibraryStore library(db);
+    es::srv::domain::Game g;
+    g.title = g.sort_title = "Gra";
+    REQUIRE(library.save_game(g, "1207664663").has_value());
+    const auto now = [&] { return library.snapshot(0, 10).value().front(); };
+    CHECK_FALSE(now().size.has_value());
+    for (const char* c : {"alpha", "beta", "gamma"}) {
+        put_raw(store, c);
+    }
+    const std::string m1 = manifest_bytes({file_of("a.bin", {"alpha", "beta"})});
+    const std::string m2 = manifest_bytes({file_of("a.bin", {"gamma"})});
+    REQUIRE(store.put_manifest(m1).has_value());
+    REQUIRE(store.put_manifest(m2).has_value());
+    const auto v1 = store.stage_version(index_bytes(m1, "1.0"), "gog:1207664663", "Gra", 10).value();
+    auto rev = now().rev;
+    const auto changed = [&] { return std::exchange(rev, now().rev) < rev; };
+    REQUIRE(store.commit_version(v1, 20, 1000).has_value());
+    CHECK(now().size == 9);
+    CHECK(changed());
+    const auto v2 = store.stage_version(index_bytes(m2, "2.0"), "gog:1207664663", "Gra", 30).value();
+    REQUIRE(store.commit_version(v2, 40, 1000).has_value());
+    CHECK(now().size == 5);
+    CHECK(changed());
+    REQUIRE(store.revoke_now(v2, 50).has_value());  // wraca poprzednia wersja
+    CHECK(now().size == 9);
+    CHECK(changed());
+    REQUIRE(store.retire_package("gog:1207664663", 60, 1000).has_value());
+    CHECK_FALSE(now().size.has_value());
+    CHECK(changed());
 }

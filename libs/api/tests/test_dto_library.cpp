@@ -419,3 +419,17 @@ TEST_CASE("DTO 8-11: wydania jednej gry", "[fast][dto]") {
     CHECK_FALSE(
         parse_release_page(R"({"items":[{"id":"gog:1","title":"x"}],"rev":1,"more":false})").has_value());
 }
+
+TEST_CASE("8-32: clean_text przepuszcza tylko to, co przyjmie parser", "[fast][dto][library]") {
+    CHECK(es::api::clean_text("Za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87") == "Za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87");
+    CHECK(es::api::clean_text("a\xE2\x80\x8E"
+                              "b\xC2\xAD\n\x7F"
+                              "c") == "abc");    // U+200E, U+00AD
+    CHECK(es::api::clean_text("a\xC3") == "a");  // ucięte
+    CHECK(es::api::clean_text("a\xFF"
+                              "b\xC0\xAF"
+                              "c\xED\xA0\x80"
+                              "d") == "abcd");  // zły UTF-8
+    CHECK(es::api::clean_text(std::string(300, 'x')).size() == 256);
+    CHECK(es::api::clean_text("\xEF\xBB\xBF").empty());
+}
