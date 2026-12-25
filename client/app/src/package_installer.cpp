@@ -1019,8 +1019,8 @@ ClientResult<void> PackageInstaller::update_once(const std::string& package_id, 
     steps.push_back(
         {last, "commit", crypto::to_hex(r->manifest_sha)});  // sql-lint-allow: krok dziennika, nie SQL
     if (before_update_) {
-        if (auto r = before_update_(package_id); !r) {
-            return r;
+        if (auto ready = before_update_(package_id); !ready) {
+            return ready;
         }
     }
     const auto choice = chosen != nullptr ? std::optional(selection_json(*chosen)) : std::nullopt;
