@@ -759,6 +759,9 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     if (achievements_) {
         req.achievements = achievements_();
     }
+    if (const auto on = db_->query_text("SELECT value FROM settings WHERE key = 'xenia.full_version'")) {
+        req.full_version = *on == "1";
+    }
     // Z serwera tylko klucze, które klient sam ustawia (T-74): nic, co uruchamia kod albo zmienia foldery.
     const auto allowed = default_emu_policy(family);
     for (const api::EmulatorSetting& s : runtime.launch_profile.settings) {

@@ -286,7 +286,9 @@ std::string launch_entry(const std::vector<std::string>& files, std::string_view
             }
         }
     }
-    return files.front();
+    // Dodatki i aktualizacje leżą obok gry ze sklepu Xbox 360, często przed nią.
+    const auto rank = [](const std::string& f) { return x360_file(f).value_or(X360File::addon); };
+    return *std::ranges::min_element(files, {}, rank);
 }
 
 // Zapisany wybór konta: `sql` z ?1 = konto, ?2 = gra albo system.

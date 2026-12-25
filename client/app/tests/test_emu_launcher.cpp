@@ -1,6 +1,7 @@
 #include "es/cli/app/emu_config.hpp"
 #include "es/cli/app/emu_launcher.hpp"
 #include "es/cli/infra/client_db.hpp"
+#include "es/common/path.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -117,6 +118,13 @@ TEST_CASE(
     CHECK(ini.find("CheckAtStartup = false") != std::string::npos);
     CHECK(ini.find("ConfirmPowerOff = false") != std::string::npos);
     CHECK(ds_spec->session.at(root / "ds" / "settings.ini").contains("MemoryCards|Directory"));
+
+    // 8-30: pełna wersja gry ze sklepu tylko na życzenie gracza.
+    ds_req.emulator_exe = root / "xenia" / "xenia_canary.exe";
+    CHECK(prepare_emu_launch(ds_req)->args.front() == "--fullscreen");
+    ds_req.full_version = true;
+    CHECK(prepare_emu_launch(ds_req)->args.front() == "--license_mask=1");
+    CHECK(prepare_emu_launch(ds_req)->args.back() == es::common::utf8_of(ds_req.rom_path));
 
     // 3. Deduplikacja ROM-u przez hardlink NTFS.
     const fs::path src_rom = root / "roms" / "orig.nes";

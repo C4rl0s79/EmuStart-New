@@ -603,6 +603,7 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("languages"), get(kLanguagesKey, ""));
     m.insert(QStringLiteral("pads"), get("pads.order", ""));
     m.insert(QStringLiteral("hardcore"), get("achievements.hardcore", "0"));
+    m.insert(QStringLiteral("xeniaFull"), get("xenia.full_version", "0"));
     m.insert(QStringLiteral("regions"), get(kRegionsKey, "USA,World,Europe,Japan"));
     m.insert(QStringLiteral("gamesDir"), get(app::kGamesDirKey, ""));
     m.insert(QStringLiteral("romsDir"), get(app::kRomsDirKey, ""));
@@ -799,7 +800,7 @@ namespace {
 
 // Poza folderami, które mają własne sprawdzenie. Ta sama reguła dla wyboru gracza i wartości z serwera.
 bool valid_setting(const std::string& k, const std::string& v) {
-    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 11> kAllowed{{
+    static const std::array<std::pair<const char*, std::array<const char*, 3>>, 12> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
         {"updates.apply_policy", {"ask", "auto", "ask"}},
@@ -813,6 +814,7 @@ bool valid_setting(const std::string& k, const std::string& v) {
         {"library.sort", {"title", "new", "old"}},
         {"achievements.hardcore", {"0", "1", "0"}},
         {"deck.enabled", {"0", "1", "0"}},
+        {"xenia.full_version", {"0", "1", "0"}},
     }};
     const auto number = [&v] { return QString::fromStdString(v).toDouble(); };
     return k == "library.hidden" || k == "library.hide" ||

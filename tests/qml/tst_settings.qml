@@ -109,6 +109,12 @@ Item {
             keyClick(Qt.Key_Return)
             verify(!page.choosingEmu)
             AppState.emuSettings = {}
+            keyClick(Qt.Key_Down)
+            compare(page.option.key, "xenia.full_version")
+            compare(page.option.value, "Wyłączona")
+            keyClick(Qt.Key_Right)
+            compare(AppState.settings.xeniaFull, "1")
+            keyClick(Qt.Key_Left)
         }
 
         // 8-7: serie widoczne wszystkie, żadna albo wybrane; sama klawiatura, zapis przy wyjściu z listy.

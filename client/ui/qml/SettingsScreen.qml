@@ -112,7 +112,9 @@ FocusScope {
         {key: "emulators", label: "Emulatory", items: [
             {key: "emuSettings", label: "Przywróć poprzednie ustawienia", opens: true,
              help: "Każdy gracz ma własne ustawienia emulatorów, te same na wszystkich swoich komputerach. Zapisują się po każdej grze. "
-                   + "Ekran, dźwięk i foldery zostają osobne dla komputera. Jeśli jakaś zmiana coś zepsuła, wybierz wersję sprzed niej."}]},
+                   + "Ekran, dźwięk i foldery zostają osobne dla komputera. Jeśli jakaś zmiana coś zepsuła, wybierz wersję sprzed niej."},
+            choice("xenia.full_version", "xeniaFull", "Pełna wersja gier Xbox 360 ze sklepu", [["0", "Wyłączona"], ["1", "Włączona"]],
+                   "Bez tego gry ze sklepu mogą uruchamiać się jako wersje próbne. Włącz, jeśli masz kupione pełne wersje. Dotyczy następnej uruchomionej gry.")]},
         {key: "updates", label: "Aktualizacje", items: [
             AppState.newVersion !== ""
                 ? {key: "program", label: "Zainstaluj nową wersję programu", opens: true, value: AppState.newVersion,

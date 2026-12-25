@@ -371,7 +371,44 @@ struct FoundGame {
     std::vector<std::string> files;  // względem korzenia
     bool multidisc = false;
     std::string set_name;
+    std::string title;  // z pliku gry; pusty = z nazwy
 };
+
+// Tytuł z nagłówka pliku ze sklepu Xbox 360 (UTF-16BE): nazwa gry, a bez niej nazwa pozycji w sklepie.
+std::string x360_title(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::string head(0x1711, '\0');
+    if (!in.read(head.data(), static_cast<std::streamsize>(head.size()))) {
+        return {};
+    }
+    const std::string_view magic = std::string_view(head).substr(0, 4);
+    if (magic != "LIVE" && magic != "PIRS" && magic != "CON ") {
+        return {};
+    }
+    for (const auto& [at, units] : {std::pair<std::size_t, std::size_t>{0x1691, 64}, {0x411, 128}}) {
+        std::u16string text;
+        for (std::size_t i = 0; i < units; ++i) {
+            const auto c = static_cast<char16_t>((static_cast<unsigned char>(head[at + 2 * i]) << 8U) |
+                                                 static_cast<unsigned char>(head[at + 2 * i + 1]));
+            if (c == 0) {
+                break;
+            }
+            // Dane z pliku: bez znaków sterujących, połówek par zastępczych i znaków ™ ® ©.
+            const bool dropped =
+                c == 0x7F || (c >= 0xD800 && c <= 0xDFFF) || c == 0x2122 || c == 0xAE || c == 0xA9;
+            if (!dropped && (c > 0x20 || (!text.empty() && text.back() != u' '))) {
+                text.push_back(c > 0x20 ? c : u' ');
+            }
+        }
+        while (text.ends_with(u' ')) {
+            text.pop_back();
+        }
+        if (!text.empty()) {
+            return common::utf8_of(fs::path(text));
+        }
+    }
+    return {};
+}
 
 // Pliki jednego katalogu systemu → gry (scanner.py `_group_files` i `_folder_games`).
 std::vector<FoundGame> games_of(const fs::path& root, const std::string& sys_rel,
@@ -392,7 +429,25 @@ std::vector<FoundGame> games_of(const fs::path& root, const std::string& sys_rel
             }
         }
         for (auto& [name, fl] : folders) {
-            out.push_back({name, std::move(fl), false, {}});
+            std::string title;
+            if (system_id == "xbox360") {
+                const auto kind = [&](const std::string& rel) {
+                    return x360_file(std::string_view(rel).substr(cut));
+                };
+                const std::string& game = *std::ranges::min_element(
+                    fl, {}, [&](const std::string& rel) { return kind(rel).value_or(X360File::other); });
+                const auto best = kind(game);
+                if (best == X360File::addon) {
+                    continue;  // same dodatki albo aktualizacje
+                }
+                if (best) {
+                    title = x360_title(root / common::path_of(game));
+                    if (!title.empty() && best == X360File::demo) {
+                        title += " (Demo)";
+                    }
+                }
+            }
+            out.push_back({name, std::move(fl), false, {}, std::move(title)});
         }
     } else {
         std::unordered_map<std::string, const Listed*> by_key;
@@ -431,7 +486,7 @@ std::vector<FoundGame> games_of(const fs::path& root, const std::string& sys_rel
                     std::ignore = take(cue, "cue");
                 }
                 if (sheet == "m3u") {
-                    out.push_back({l, std::move(parts), false, {}});
+                    out.push_back({l, std::move(parts), false, {}, {}});
                 } else {
                     units.push_back({l, std::move(parts)});
                 }
@@ -446,7 +501,7 @@ std::vector<FoundGame> games_of(const fs::path& root, const std::string& sys_rel
         }
     }
     for (MergedRom& m : merge_discs(units, system_id)) {
-        out.push_back({std::move(m.rel), std::move(m.files), m.multidisc, std::move(m.set_name)});
+        out.push_back({std::move(m.rel), std::move(m.files), m.multidisc, std::move(m.set_name), {}});
     }
     return out;
 }
@@ -863,8 +918,10 @@ std::expected<ScanStats, std::string> scan_rom_root(
                 continue;
             }
             std::string name = g.multidisc && !g.set_name.empty() ? g.set_name : name_of(g.rel);
-            if (const std::string e = ext_of(name);
-                !e.empty() && e.size() <= 4 && name.size() > e.size() + 1) {
+            if (!g.title.empty()) {
+                name = g.title;
+            } else if (const std::string e = ext_of(name);
+                       !e.empty() && e.size() <= 4 && name.size() > e.size() + 1) {
                 name.resize(name.size() - e.size() - 1);
             }
             if (is_bios_name(name)) {

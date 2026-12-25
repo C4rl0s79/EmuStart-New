@@ -78,13 +78,18 @@ struct NameLocales {
 // (EmustartNXT catalog.regions).
 [[nodiscard]] NameLocales name_locales(std::string_view name);
 
+// Rodzaj pliku ze sklepu Xbox 360 w folderze z numerem gry: `<numer gry>/<rodzaj>/<plik>`, oba po 8 cyfr
+// szesnastkowych. `nullopt`: inny plik. Kolejność = pierwszeństwo przy starcie gry.
+enum class X360File : std::uint8_t { arcade, disc, installed, demo, other, addon };
+[[nodiscard]] std::optional<X360File> x360_file(std::string_view path);
+
 // Klucz gry z ROM-u bez `emu:` (`game_ext_ids`): `<system>:<16 znaków szesnastkowych SHA-256 nazwy bazowej>`.
 [[nodiscard]] std::string rom_game_ext_id(std::string_view system_id, std::string_view base);
 
 // Maska bitowa `es::api::RomVariantTag` wykryta z nawiasów `(...)` i `[...]` w nazwie ROM-u.
 // Podnieś przy każdej zmianie rozpoznawania folderów, nazw albo oznaczeń: serwer skanuje wtedy foldery od
 // nowa.
-inline constexpr int kRomRulesRev = 4;
+inline constexpr int kRomRulesRev = 5;
 
 // Tańsze wznowienie („Budget”, „Greatest Hits”, „PlayStation the Best”): ta sama gra, ale nie pierwotne
 // wydanie.

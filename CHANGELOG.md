@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-30 — gry Xbox 360 ze sklepu (zaakceptowane 2026-12-25)
+
+Gry pobrane ze sklepu leżą w folderach nazwanych numerem (`58410968/000D0000/<plik bez rozszerzenia>`), więc biblioteka pokazuje numer.
+
+- Skan serwera czyta tytuł z nagłówka pliku gry. Znaki ™, ® i © znikają z tytułu; wersja próbna dostaje dopisek „(Demo)” i podlega filtrowi dem.
+- Folder z samymi dodatkami albo aktualizacjami nie jest grą i nie trafia na listę.
+- Do emulatora idzie plik gry, a nie pierwszy z brzegu dodatek z tego samego folderu.
+- Gra ze sklepu i z płyty o tym samym tytule to jedna gra z dwiema wersjami, jak na innych systemach.
+- Ustawienia → Emulatory: „Pełna wersja gier Xbox 360 ze sklepu”, domyślnie wyłączona. Włączona dodaje Xenii `--license_mask=1`. Wybór jest gracza i działa na
+  wszystkich jego komputerach.
+- Nie wchodzi: instalowanie dodatków i aktualizacji w Xenii, ikona z nagłówka jako okładka, język gry i inne opcje Xenii.
+- Skutek uboczny: gra dostaje nowy klucz z tytułu, więc ulubione i czas gry zapisane pod numerem zostają pod starym wpisem.
+
+Zakres systemowy: jedna reguła rozpoznawania plików sklepu dla skanu i dla wyboru pliku startowego. W pozostałych systemach nie ma gier z numerem zamiast tytułu.
+
+Poprzednie wersje: `scanner.py` i `launcher.py` pokazywały nazwę folderu i oddawały emulatorowi cały folder; brak odpowiednika, więc nic do przeniesienia.
+
+U innych użytkowników: działa po skanie, bez ustawień i bez internetu; foldery z własną nazwą zostają bez zmian.
+
+Sprawdzenie: testy skanu, wyboru pliku i startu Xenii.
+
 ### Plan: 8-29 — dokumenty wewnętrzne poza repozytorium (zlecone 2026-12-25)
 
 - Katalog `docs/security` znika z repozytorium i trafia do `.gitignore`; dokumenty są przechowywane lokalnie. README traci odnośnik.
