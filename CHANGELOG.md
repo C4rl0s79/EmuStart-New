@@ -11,7 +11,7 @@ Zgłoszenie użytkownika 2026-12-25 ze zrzutem strony gry z Lumena: ten układ j
 i ramka ze szczegółami mają stać jeszcze wyżej, zaraz przy górnej krawędzi. Ulubione to sama gwiazdka.
 
 - Z lewej od góry: logo gry (bez logo jej tytuł), wiersz ze stanem, GRAJ albo ZAINSTALUJ, wszystkie czynności jako
-  mniejsze przyciski w zawijanym rzędzie, a od połowy ekranu opis (wyżej widać tło gry). Panel „Więcej…” ze strony gry znika.
+  mniejsze przyciski w zawijanym rzędzie, a zaraz pod nimi opis w przyciemnionej ramce. Panel „Więcej…” ze strony gry znika.
 - Z prawej od góry: ramka ze szczegółami. Dochodzą system, wersja (także gdy gra ma tylko jeden plik), wariant i emulator.
 - Gwiazdka dopisuje grę do kolekcji „Ulubione” albo ją z niej usuwa; to samo robi X na padzie. Kolekcja jest zapisana
   na koncie, więc widać ją na każdym urządzeniu i w Kolekcjach.
