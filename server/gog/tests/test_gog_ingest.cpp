@@ -6,6 +6,7 @@
 #include "es/crypto/hex.hpp"
 #include "es/manifest/inflate.hpp"
 #include "es/manifest/manifest.hpp"
+#include "es/srv/app/db_lock.hpp"
 #include "es/srv/app/games.hpp"
 #include "es/srv/gog/gog_ingest.hpp"
 #include "es/srv/gog/gog_library.hpp"
@@ -21,8 +22,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <zlib.h>
 
+#include <atomic>
 #include <cstdlib>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <mutex>
 
@@ -1202,6 +1205,38 @@ TEST_CASE("GogSync v1: sprawdzenie pobranej gry nie wraca do pelnego rozmiaru do
     CHECK(plan() == "calosc");
 }
 
+TEST_CASE("GogSync 8-23: baza jest wolna, gdy plan pobierania czeka na siec", "[fast][gog][ingest]") {
+    Fixture f;
+    f.login();
+    std::mutex mu;
+    std::atomic<int> asked{0};
+    std::atomic<int> blocked{0};
+    bool closing = false;
+    GogSync sync{f.db, f.auth, f.api, f.jobs, [&f] { return f.clock; }};
+    sync.set_stopping([&closing] { return closing; });
+    sync.set_cdn_transport([&](const es::net::PublicRequest& r) -> es::net::NetResult<es::net::Response> {
+        return es::srv::app::DbLock::unlocked([&]() -> es::net::NetResult<es::net::Response> {
+            ++asked;
+            const bool is_free = std::async(std::launch::async, [&mu] {
+                                     const std::unique_lock probe(mu, std::try_to_lock);
+                                     return probe.owns_lock();
+                                 }).get();
+            blocked += is_free ? 0 : 1;
+            const auto it = f.cdn.find(r.url);
+            return it == f.cdn.end() ? reply(404, "{}") : reply(200, it->second);
+        });
+    });
+    const auto check = [&] {
+        const es::srv::app::DbLock lock(mu);
+        return sync.check_game("10", f.clock, std::nullopt).outcome;
+    };
+    CHECK(check() == es::srv::app::JobOutcome::done);
+    CHECK(asked > 1);  // opis buildu i manifesty depotów
+    CHECK(blocked == 0);
+    closing = true;  // zamykanie serwera: gra zostaje do sprawdzenia
+    CHECK(check() == es::srv::app::JobOutcome::retry);
+}
+
 TEST_CASE("GogSync v2: pobrana gra z nieposiadanym DLC nie ma nic do pobrania", "[fast][gog][ingest]") {
     Fixture f;  // DLC 30 w buildzie, nieposiadane
     f.login();
@@ -2353,6 +2388,25 @@ TEST_CASE("GogIngest 5d-15: chunk ponawiany przy odmowie CDN, po rundach powod w
         CHECK(j.error.value_or("").find("HTTP 429") != std::string::npos);
         CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.b.md5c)] == GogIngest::kChunkAttempts);
     }
+}
+
+TEST_CASE("GogIngest 8-23: zamykanie serwera - bez ponowien, zadanie wraca do kolejki",
+          "[fast][gog][ingest]") {
+    Fixture f;
+    f.login();
+    bool closing = false;
+    f.ingest.set_stopping([&closing] { return closing; });
+    f.cdn_flaky[kCdnBase + "/" + galaxy(f.b.md5c)] = 1000;
+    closing = true;
+    const auto id = f.start();
+    f.drain();
+    CHECK(f.job(id).state == ServerJobState::retry_wait);
+    CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.b.md5c)] == 0);
+    closing = false;
+    f.cdn_flaky.clear();
+    f.clock += 7 * 86'400'000LL;
+    f.drain();
+    CHECK(f.job(id).state == ServerJobState::completed);
 }
 
 TEST_CASE("GogIngest 5d-16: depot jezyka bez pliku na CDN pominiety, gra gotowa w innych jezykach",

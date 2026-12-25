@@ -394,7 +394,9 @@ public:
           server_(&server),
           context_(std::move(context)),
           wake_(ws_.get_executor()),
-          watchdog_(ws_.get_executor()) {}
+          watchdog_(ws_.get_executor()) {
+        queue_.start_with_hello();
+    }
 
     WsSession(const WsSession&) = delete;
     WsSession& operator=(const WsSession&) = delete;

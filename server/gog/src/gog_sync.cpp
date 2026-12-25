@@ -43,6 +43,7 @@ std::int64_t next_check_after(std::int64_t now, std::int64_t days) {
 constexpr int kManualCheckPriority = 1;
 constexpr int kDownloadCheckPriority = 2;
 constexpr std::size_t kPlanParallelDepots = 4;
+constexpr const char* kStopping = "serwer się zamyka";
 
 std::optional<std::map<crypto::Md5Digest, std::uint64_t>> fetch_v2_plan_chunks(
     const GogTransport& cdn, const std::string& meta_url, std::string_view pid,
@@ -397,6 +398,9 @@ app::JobStep GogSync::library_plan(app::JobContext& ctx) {
         steps[i] = check_game(*(it + static_cast<std::ptrdiff_t>(i)), now + static_cast<std::int64_t>(i),
                               std::nullopt);
     });
+    if (stopping()) {
+        return retry(kStopping);  // punkt kontrolny zostaje: ta sama paczka po starcie
+    }
     // Cała paczka nieudana (np. GOG odrzuca zapytania): ponowienie od tej samej gry; pojedyncze błędy
     // zapisuje `record_check`, a grę sprawdzi okresowe sprawdzenie.
     if (n > 0 && std::ranges::all_of(
@@ -454,6 +458,9 @@ app::JobStep GogSync::library_media(app::JobContext& ctx) {
     app::DbLock::parallel(n, kWorkers, [&](std::size_t i) {
         std::ignore = library_->prefetch_media(*(it + static_cast<std::ptrdiff_t>(i)));
     });
+    if (stopping()) {
+        return retry(kStopping);
+    }
     it += static_cast<std::ptrdiff_t>(n);
     if (n > 0) {
         if (auto r = ctx.set_checkpoint("media_after", *(it - 1)); !r) {
@@ -518,7 +525,9 @@ app::JobStep GogSync::check_game(const std::string& pid, std::int64_t now,
         return retry("baza: " + dlcs.error().message);
     }
     if (meta_url && cdn_transport_) {
-        const auto plan_chunks = fetch_v2_plan_chunks(cdn_transport_, *meta_url, pid, *dlcs);
+        // Blokada oddana tutaj, nie w transporcie: manifesty czytają wątki robocze, a czeka na nie ten wątek.
+        const auto plan_chunks = app::DbLock::unlocked(
+            [&] { return fetch_v2_plan_chunks(cdn_transport_, *meta_url, pid, *dlcs); });
         if (plan_chunks) {
             std::int64_t dl_bytes = 0;
             std::int64_t reused_bytes = 0;
@@ -560,6 +569,9 @@ app::JobStep GogSync::check_game(const std::string& pid, std::int64_t now,
             std::ignore = store_.set_plan(pid, dl_bytes, reused_bytes, *total_bytes);
         }
     }
+    if (stopping()) {
+        return retry(kStopping);
+    }
     if (ingest_ready_ && ingest_ready_()) {  // 5a-4: nowy build do pobrania, gdy jest magazyn GOG
         auto fresh = store_.new_build(pid);
         if (!fresh) {
@@ -579,6 +591,9 @@ app::JobStep GogSync::check_game(const std::string& pid, std::int64_t now,
                 return retry("baza: " + owned.error().message);
             }
             auto extras = api_->extras_with_dlcs(pid, *owned);
+            if (stopping()) {
+                return retry(kStopping);
+            }
             auto saved = store_.extras(pid);
             if (!saved) {
                 return retry("baza: " + saved.error().message);
@@ -622,9 +637,14 @@ app::JobStep GogSync::check_game(const std::string& pid, std::int64_t now,
             }
             priority = (*current)->priority;
         }
-        const bool download =
-            priority == kDownloadCheckPriority ||
-            (priority == 0 && auto_ingest(*mode, (*p)->current_build_id.has_value(), (*p)->download_choice));
+        const auto latest = store_.product(pid);  // wybór właściciela mógł się zmienić w czasie sieci
+        if (!latest) {
+            return retry("baza: " + latest.error().message);
+        }
+        const auto& choice = *latest ? **latest : **p;
+        const bool download = priority == kDownloadCheckPriority ||
+                              (priority == 0 && auto_ingest(*mode, choice.current_build_id.has_value(),
+                                                            choice.download_choice));
         if (download && (*fresh || extras_changed)) {
             if (auto r = jobs_->enqueue(api::ServerJobKind::gog_ingest, pid, 0, now, now); !r) {
                 return retry("baza: " + r.error().message);

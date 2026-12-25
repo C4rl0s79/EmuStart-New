@@ -275,16 +275,15 @@ public:
                   const std::lock_guard lock(s.mu);
                   --s.active;
               }
-              s.cv.notify_one();
+              s.cv.notify_all();  // na `cv` czekają też żądania z odstępem na host
           }) {
         std::unique_lock lock(s.mu);
-        s.cv.wait(lock, [&] { return s.active < std::max<std::size_t>(o.max_connections, 1); });
+        s.cv.wait(lock, [&] { return s.stopping || s.active < std::max<std::size_t>(o.max_connections, 1); });
         ++s.active;
         Clock::time_point& next = s.next_start[host];
         const Clock::time_point start = std::max(Clock::now(), next);
         next = start + o.min_interval;
-        lock.unlock();
-        std::this_thread::sleep_until(start);
+        s.cv.wait_until(lock, start, [&] { return s.stopping.load(); });
     }
     Slot(const Slot&) = delete;
     Slot& operator=(const Slot&) = delete;
@@ -552,6 +551,7 @@ void PublicHttpsClient::cancel() {
     for (PooledConn* conn : shared_->running) {
         asio::post(conn->ioc, [conn] { beast::get_lowest_layer(conn->stream).close(); });
     }
+    shared_->cv.notify_all();
 }
 
 NetResult<Response> PublicHttpsClient::send(const PublicRequest& request) {

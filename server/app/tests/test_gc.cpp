@@ -1,10 +1,15 @@
 // Zadanie `gc` w wykonawcy: paczki z punktem kontrolnym i wyłączność z zapisem magazynu (ARCHITECTURE §5).
+#include "es/crypto/hex.hpp"
+#include "es/srv/app/db_lock.hpp"
 #include "es/srv/app/gc.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <mutex>
 #include <random>
 #include <string>
 #include <vector>
@@ -138,4 +143,32 @@ TEST_CASE("Zadanie gc: aktywne zadanie piszace wstrzymuje GC i konczy rozpoczety
     REQUIRE(jobs.enqueue(ServerJobKind::gc, "", 5, 200, 200).has_value());
     CHECK(exec.run_one(200).value().value().state == ServerJobState::completed);
     CHECK(left() == 2);
+}
+
+TEST_CASE("Zadanie gc 8-23: stary plik bez wiersza znika, plik z wierszem zostaje", "[fast][jobs][gc]") {
+    const Dir dir;
+    Database db = migrated();
+    ContentStore content(dir.path, db);
+    JobStore jobs(db);
+    JobExecutor exec(jobs);
+    exec.on(ServerJobKind::gc, make_gc_handler(content, jobs, 100));
+    publish(content, {"b1"}, "1", 0);
+    const auto file = [&](const std::string& text) {
+        const std::string hex = crypto::to_hex(crypto::sha256(text));
+        return dir.path / "chunks" / hex.substr(0, 2) / hex.substr(2, 2) / hex;
+    };
+    std::filesystem::create_directories(file("sierota").parent_path());
+    std::ofstream(file("sierota"), std::ios::binary) << "sierota";
+    for (const char* text : {"sierota", "b1"}) {
+        std::filesystem::last_write_time(
+            file(text), std::filesystem::file_time_type::clock::now() - std::chrono::hours(2));
+    }
+    std::mutex mu;
+    REQUIRE(jobs.enqueue(ServerJobKind::gc, "", 0, 100, 100).has_value());
+    {
+        const DbLock lock(mu);
+        REQUIRE(exec.run_one(100).value().value().state == ServerJobState::completed);
+    }
+    CHECK_FALSE(std::filesystem::exists(file("sierota")));
+    CHECK(std::filesystem::exists(file("b1")));
 }

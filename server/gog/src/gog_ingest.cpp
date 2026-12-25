@@ -1164,6 +1164,11 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
             std::string last = "brak adresu CDN";
             bool gone = !bases.empty();  // każda odpowiedź 403/404
             for (int attempt = 0; attempt < kChunkAttempts; ++attempt) {
+                if (stopping_ && stopping_()) {
+                    last = "serwer się zamyka";
+                    gone = false;  // to nie wycofany plik
+                    break;
+                }
                 if (attempt > 0) {
                     std::this_thread::sleep_for(kChunkRetryBase * attempt);  // odstęp ponowienia sieci
                 }

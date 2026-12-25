@@ -36,6 +36,9 @@ public:
     explicit FrameQueue(std::size_t max_frames = 64, std::size_t max_bytes = std::size_t{512} << 10U)
         : max_frames_(max_frames), max_bytes_(max_bytes) {}
 
+    // Do pierwszego `hello` inne ramki są odrzucane: zmiany sprzed `hello` obejmuje jego `server_rev`.
+    void start_with_hello() noexcept { hello_first_ = true; }
+
     // `current_rev` trafia do podpowiedzi `queue_overflow`. Ramka zmian biblioteki przy oczekującej
     // podpowiedzi jest odrzucana (`dropped`), a podpowiedź dostaje bieżący `rev`. `slow_consumer` = zamknąć
     // 4009.
@@ -59,6 +62,7 @@ private:
     std::deque<QueuedFrame> frames_;
     std::size_t bytes_ = 0;
     bool hint_pending_ = false;
+    bool hello_first_ = false;
 };
 
 // Połączenie widziane przez hub. Metody są bezpieczne wątkowo (przekazują pracę na strand połączenia).

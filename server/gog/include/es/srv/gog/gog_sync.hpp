@@ -62,6 +62,8 @@ public:
     void set_library(GogLibrary* library) noexcept { library_ = library; }
     // Transport CDN (`*.gog.com`, `gog-cdn.gcdn.co`) do równoległego pobierania manifestów planu.
     void set_cdn_transport(GogTransport cdn) { cdn_transport_ = std::move(cdn); }
+    // Zamykanie serwera przerywa zapytania: przerwana paczka nie przesuwa punktu kontrolnego.
+    void set_stopping(std::function<bool()> stopping) { stopping_ = std::move(stopping); }
     // Katalog magazynu GOG (do rozpoznania przejętych plików chunków przed ich publikacją w `chunk_md5c`).
     void set_gog_root(std::function<std::optional<std::filesystem::path>()> root) {
         gog_root_ = std::move(root);
@@ -108,6 +110,7 @@ private:
     [[nodiscard]] infra::DbResult<std::int64_t> interval_days();
     [[nodiscard]] infra::DbResult<void> reslot(std::int64_t days, std::int64_t now);
     [[nodiscard]] bool connected();
+    [[nodiscard]] bool stopping() const { return stopping_ && stopping_(); }
     [[nodiscard]] infra::DbResult<int> auto_mode();
 
     infra::Database* db_;
@@ -120,6 +123,7 @@ private:
     std::optional<std::int64_t> slotted_days_;  // okres, dla którego sloty są aktualne
     std::function<bool()> ingest_ready_;
     std::function<bool()> prepare_store_;
+    std::function<bool()> stopping_;
     GogLibrary* library_ = nullptr;
     GogTransport cdn_transport_;
     std::function<std::optional<std::filesystem::path>()> gog_root_;

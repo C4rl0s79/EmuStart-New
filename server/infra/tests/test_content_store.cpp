@@ -427,6 +427,7 @@ void gc_all(ContentStore& store, es::srv::domain::UnixMs now, std::size_t batch 
     while (auto next = store.gc_delete(run, batch).value()) {
         run = *next;
     }
+    REQUIRE(store.remove_stray_chunks(store.old_chunk_files()).has_value());
     REQUIRE(store.gc_finish(run.run_id, now).has_value());
 }
 

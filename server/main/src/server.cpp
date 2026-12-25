@@ -326,6 +326,8 @@ struct Server::Impl {
     std::unique_ptr<http::Dispatcher> dispatcher;
     std::unique_ptr<http::EventHub> hub;
     // GOG (ADR 0001): klient HTTPS z allowlistą hostów GOG i logowanie serwera.
+    std::unique_ptr<net::PublicHttpsClient>
+        gog_login;  // tokeny: `stop` go nie przerywa (nowy token by zginął)
     std::unique_ptr<net::PublicHttpsClient> gog_http;
     std::unique_ptr<gog::GogAuth> gog_auth;
     std::unique_ptr<gog::GogApi> gog_api;
@@ -593,20 +595,24 @@ struct Server::Impl {
                                                [this] { return now(); });
         hub->set_jobs(&jobs);  // postęp zadań dla panelu lokalnego
         net::PublicHttpsOptions gog_opt;
-        gog_opt.allowed_hosts = {"auth.gog.com", "embed.gog.com", "api.gog.com", "content-system.gog.com"};
+        gog_opt.allowed_hosts = {"auth.gog.com"};
+        gog_login = std::make_unique<net::PublicHttpsClient>(gog_opt);
+        gog_opt.allowed_hosts = {"embed.gog.com", "api.gog.com", "content-system.gog.com"};
         // 5d-1: bez sztucznego odstępu (GogGui: 8 równoległych zapytań); 429 od GOG = ponowienie zadania.
         gog_http = std::make_unique<net::PublicHttpsClient>(std::move(gog_opt));
         gog_auth = std::make_unique<gog::GogAuth>(
-            db, secrets, [this](const net::PublicRequest& r) { return gog_http->send(r); },
+            db, secrets, [this](const net::PublicRequest& r) { return gog_login->send(r); },
             [this] { return now(); });
         hub->set_gog([this] { return gog_auth->auth_required(); });
         gog_api = std::make_unique<gog::GogApi>(
             *gog_auth, [this](const net::PublicRequest& r) { return gog_http->send(r); });
         gog_sync = std::make_unique<gog::GogSync>(db, *gog_auth, *gog_api, jobs, [this] { return now(); });
-        executor.on(api::ServerJobKind::gog_library_refresh,
-                    InBackground{[this](app::JobContext& c) { return gog_sync->library_refresh(c); }});
+        executor.on(
+            api::ServerJobKind::gog_library_refresh,
+            Interruptible{{[this](app::JobContext& c) { return gog_sync->library_refresh(c); }}, &stopping});
         executor.on(api::ServerJobKind::gog_check,
-                    InBackground{[this](app::JobContext& c) { return gog_sync->check(c); }});
+                    Interruptible{{[this](app::JobContext& c) { return gog_sync->check(c); }}, &stopping});
+        gog_sync->set_stopping([this] { return stopping.load(); });
         // Magazyn GOG (ADR 0016) `<server_data>/store/gog`; do przejęcia archiwum GogGui (5b) go nie ma, więc
         // nic nie jest pobierane (decyzja użytkownika 2026-12-08).
         content.set_gog_root(cfg.data_dir / "store" / "gog");
@@ -665,8 +671,9 @@ struct Server::Impl {
         });
         gog_sync->set_gog_root([this] { return content.gog_root(); });
         gog_ingest->set_library(gog_library.get());
+        gog_ingest->set_stopping([this] { return stopping.load(); });
         executor.on(api::ServerJobKind::gog_ingest,
-                    InBackground{[this](app::JobContext& c) { return gog_ingest->ingest(c); }});
+                    Interruptible{{[this](app::JobContext& c) { return gog_ingest->ingest(c); }}, &stopping});
         gog_verify = std::make_unique<gog::GogVerify>(db, content, jobs, [this] { return now(); });
         executor.on(api::ServerJobKind::gog_verify,
                     InBackground{[this](app::JobContext& c) { return gog_verify->step(c); }});
@@ -1417,7 +1424,11 @@ void Server::stop() noexcept {
     if (impl_->job_thread.joinable()) {
         impl_->job_thread.request_stop();
         impl_->stopping = true;
-        impl_->emu_http->cancel();
+        for (const auto* http : {&impl_->emu_http, &impl_->gog_http, &impl_->gog_cdn, &impl_->gog_images}) {
+            if (*http) {
+                (*http)->cancel();
+            }
+        }
         impl_->job_thread.join();
     }
     if (impl_->checkpoint_thread.joinable()) {

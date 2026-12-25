@@ -1,8 +1,12 @@
 #include "es/srv/app/gc.hpp"
 
+#include "es/srv/app/db_lock.hpp"
+
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace es::srv::app {
@@ -13,6 +17,7 @@ constexpr std::array kStoreWriters{api::ServerJobKind::gog_ingest, api::ServerJo
                                    api::ServerJobKind::rom_index, api::ServerJobKind::client_release_check};
 
 constexpr std::string_view kCheckpoint = "gc";
+constexpr std::size_t kStrayBatch = 1000;
 
 std::string encode(const infra::GcRun& r) {
     return std::to_string(r.run_id) + " " + std::to_string(r.max_version_id) + " " +
@@ -80,6 +85,14 @@ JobHandler make_gc_handler(infra::ContentStore& store, infra::JobStore& jobs, st
             return {JobOutcome::retry, next.error().message};
         }
         if (!*next) {
+            const auto files = DbLock::unlocked([&] { return store.old_chunk_files(); });
+            for (std::size_t at = 0; at < files.size(); at += kStrayBatch) {
+                const auto part = std::span(files).subspan(at, std::min(kStrayBatch, files.size() - at));
+                if (auto r = store.remove_stray_chunks(part); !r) {
+                    return {JobOutcome::retry, r.error().message};
+                }
+                DbLock::unlocked([] {});  // między paczkami baza jest dla klientów
+            }
             if (auto f = store.gc_finish(run->run_id, ctx.now()); !f) {
                 return {JobOutcome::retry, f.error().message};
             }

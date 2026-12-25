@@ -79,6 +79,8 @@ public:
     }
     // 5a-9: po publikacji `gog:<pid>` gra w bibliotece i jej opisy (błąd opisów nie przerywa zadania).
     void set_library(GogLibrary* library) noexcept { library_ = library; }
+    // Zamykanie serwera: chunki przerwanej paczki nie są ponawiane.
+    void set_stopping(std::function<bool()> stopping) { stopping_ = std::move(stopping); }
 
 private:
     struct Unit {
@@ -182,6 +184,7 @@ private:
     [[nodiscard]] infra::ContentResult<void> join_pending(std::int64_t job);
     std::map<std::string, std::string> v1_urls_;  // gid → podpisany adres `main.bin` (bieżące zadanie)
     GogLibrary* library_ = nullptr;
+    std::function<bool()> stopping_;
     std::set<std::string> media_tried_;  // gry, których grafiki próbowano pobrać w tym uruchomieniu (5c-27)
 };
 
