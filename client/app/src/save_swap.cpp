@@ -1,5 +1,7 @@
 #include "es/cli/app/save_swap.hpp"
 
+#include "save_files.hpp"
+
 #include "es/cli/app/save_sync.hpp"
 #include "es/common/path.hpp"
 
@@ -18,32 +20,27 @@
 
 namespace es::cli::app {
 
-namespace {
-
 namespace fs = std::filesystem;
 namespace json = boost::json;
 
-// Jednostka zapisu: plik albo folder pasujący do `pattern` pod `base`; `*` w nazwie = dowolny ciąg znaków.
-struct Rule {
-    std::string_view family;
-    std::string_view base;     // względem folderu emulatora
-    std::string_view pattern;  // części rozdzielone `/`
-    std::string_view into;     // podfolder paczki gry
-};
+namespace detail {
 
-constexpr std::array<Rule, 11> kRules{{
-    {"ppsspp", "memstick/PSP/SAVEDATA", "*", "SAVEDATA"},
-    {"ppsspp", "memstick/PSP/PPSSPP_STATE", "*.*", "states"},
-    {"dolphin", "User/GC", "*/Card */*.gci", "GC"},
-    {"dolphin", "User/Wii/title/00010000", "*", "Wii"},
-    {"dolphin", "User/StateSaves", "*.s*", "states"},
-    {"flycast", "data", "*_vmu_save_*.bin", "VMU"},  // bez przedrostka: karta wspólna dla gier, zostaje
-    {"flycast", "data", "*.state", "states"},
-    {"rpcs3", "dev_hdd0/home/00000001/savedata", "*", "savedata"},
-    {"vita3k", "portable/fs/ux0/user/00/savedata", "*", "savedata"},
-    {"xenia", "content", "*/*/00000001/*", "content"},
-    {"xenia", "content", "*/*/Headers/00000001/*", "Headers"},
-}};
+namespace {
+
+bool on_disk(const fs::path& unit) {
+    std::error_code ec;
+    if (!fs::is_directory(unit, ec)) {
+        return !ec && flush_file(unit);
+    }
+    for (fs::recursive_directory_iterator it(unit, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_directory(ec) && !flush_file(it->path())) {
+            return false;
+        }
+    }
+    return !ec;
+}
+
+}  // namespace
 
 bool matches(std::string_view name, std::string_view pattern) {
     const auto same = [](char a, char b) {
@@ -58,7 +55,7 @@ bool matches(std::string_view name, std::string_view pattern) {
         if (p < pattern.size() && pattern[p] == '*') {
             star = p++;
             back = n;
-        } else if (p < pattern.size() && same(pattern[p], name[n])) {
+        } else if (p < pattern.size() && (pattern[p] == '?' || same(pattern[p], name[n]))) {
             ++p;
             ++n;
         } else if (star != std::string_view::npos) {
@@ -76,77 +73,6 @@ bool linked(const fs::path& path) {
     return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
 }
 
-fs::path long_path(std::string_view rel) {
-    return common::path_of(std::string(rel));
-}
-
-// Pusty folder po usuniętych plikach nie jest zapisem.
-bool holds_file(const fs::path& unit) {
-    std::error_code ec;
-    if (!fs::is_directory(unit, ec)) {
-        return true;
-    }
-    for (fs::recursive_directory_iterator it(unit, ec), end; !ec && it != end; it.increment(ec)) {
-        if (!it->is_directory(ec)) {
-            return true;
-        }
-    }
-    return static_cast<bool>(ec);  // nieczytelny: niech zgłosi to odczyt, a nie zniknie po cichu
-}
-
-bool on_disk(const fs::path& unit) {
-    std::error_code ec;
-    if (!fs::is_directory(unit, ec)) {
-        return !ec && flush_file(unit);
-    }
-    for (fs::recursive_directory_iterator it(unit, ec), end; !ec && it != end; it.increment(ec)) {
-        if (!it->is_directory(ec) && !flush_file(it->path())) {
-            return false;
-        }
-    }
-    return !ec;
-}
-
-using Units = std::vector<std::string>;  // ścieżki względne, `/`
-
-std::expected<void, std::string> find_units(const fs::path& dir, const std::string& rel,
-                                            std::string_view pattern, Units& out) {
-    std::error_code ec;
-    if (!fs::exists(dir, ec) && !ec) {
-        return {};
-    }
-    const std::size_t slash = pattern.find('/');
-    const std::string_view part = pattern.substr(0, slash);
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        const std::string name = common::utf8_of(it->path().filename());
-        if (!matches(name, part) || linked(it->path()) || name.ends_with(".tmp")) {
-            continue;
-        }
-        if (slash == std::string_view::npos) {
-            if (holds_file(it->path())) {
-                out.push_back(rel + name);
-            }
-        } else if (it->is_directory(ec)) {
-            if (auto r = find_units(it->path(), rel + name + "/", pattern.substr(slash + 1), out); !r) {
-                return r;
-            }
-        }
-    }
-    if (ec) {
-        return std::unexpected("odczyt zapisów emulatora: " + ec.message());
-    }
-    return {};
-}
-
-std::expected<Units, std::string> units(const fs::path& dir, std::string_view pattern) {
-    Units out;
-    if (auto r = find_units(dir, "", pattern, out); !r) {
-        return std::unexpected(r.error());
-    }
-    return out;
-}
-
-// Rozmiar i czas zmiany każdego pliku jednostki.
 std::expected<std::string, std::string> print_of(const fs::path& unit) {
     std::map<std::string, std::string> files;
     const auto add = [&](const fs::path& file) {
@@ -192,7 +118,6 @@ std::expected<void, std::string> remove_unit(const fs::path& unit) {
     return {};
 }
 
-// Kopia obok i podmiana nazwą: pod `to` nigdy nie ma połowy zapisu.
 std::expected<void, std::string> copy_unit(const fs::path& from, const fs::path& to) {
     std::error_code ec;
     fs::path part = to;
@@ -216,6 +141,95 @@ std::expected<void, std::string> copy_unit(const fs::path& from, const fs::path&
         return std::unexpected("kopia zapisu: " + common::utf8_of(to.filename()) + ": " + ec.message());
     }
     return {};
+}
+
+}  // namespace detail
+
+using detail::copy_unit;
+using detail::linked;
+using detail::matches;
+using detail::print_of;
+using detail::remove_unit;
+
+namespace {
+
+// Jednostka zapisu: plik albo folder pasujący do `pattern` pod `base`; `*` w nazwie = dowolny ciąg znaków.
+struct Rule {
+    std::string_view family;
+    std::string_view base;     // względem folderu emulatora
+    std::string_view pattern;  // części rozdzielone `/`
+    std::string_view into;     // podfolder paczki gry
+};
+
+constexpr std::array<Rule, 11> kRules{{
+    {"ppsspp", "memstick/PSP/SAVEDATA", "*", "SAVEDATA"},
+    {"ppsspp", "memstick/PSP/PPSSPP_STATE", "*.*", "states"},
+    {"dolphin", "User/GC", "*/Card */*.gci", "GC"},
+    {"dolphin", "User/Wii/title/00010000", "*", "Wii"},
+    {"dolphin", "User/StateSaves", "*.s*", "states"},
+    {"flycast", "data", "*_vmu_save_*.bin", "VMU"},  // bez przedrostka: karta wspólna dla gier, zostaje
+    {"flycast", "data", "*.state", "states"},
+    {"rpcs3", "dev_hdd0/home/00000001/savedata", "*", "savedata"},
+    {"vita3k", "portable/fs/ux0/user/00/savedata", "*", "savedata"},
+    {"xenia", "content", "*/*/00000001/*", "content"},
+    {"xenia", "content", "*/*/Headers/00000001/*", "Headers"},
+}};
+
+fs::path long_path(std::string_view rel) {
+    return common::path_of(std::string(rel));
+}
+
+// Pusty folder po usuniętych plikach nie jest zapisem.
+bool holds_file(const fs::path& unit) {
+    std::error_code ec;
+    if (!fs::is_directory(unit, ec)) {
+        return true;
+    }
+    for (fs::recursive_directory_iterator it(unit, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_directory(ec)) {
+            return true;
+        }
+    }
+    return static_cast<bool>(ec);  // nieczytelny: niech zgłosi to odczyt, a nie zniknie po cichu
+}
+
+using Units = std::vector<std::string>;  // ścieżki względne, `/`
+
+std::expected<void, std::string> find_units(const fs::path& dir, const std::string& rel,
+                                            std::string_view pattern, Units& out) {
+    std::error_code ec;
+    if (!fs::exists(dir, ec) && !ec) {
+        return {};
+    }
+    const std::size_t slash = pattern.find('/');
+    const std::string_view part = pattern.substr(0, slash);
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = common::utf8_of(it->path().filename());
+        if (!matches(name, part) || linked(it->path()) || name.ends_with(".tmp")) {
+            continue;
+        }
+        if (slash == std::string_view::npos) {
+            if (holds_file(it->path())) {
+                out.push_back(rel + name);
+            }
+        } else if (it->is_directory(ec)) {
+            if (auto r = find_units(it->path(), rel + name + "/", pattern.substr(slash + 1), out); !r) {
+                return r;
+            }
+        }
+    }
+    if (ec) {
+        return std::unexpected("odczyt zapisów emulatora: " + ec.message());
+    }
+    return {};
+}
+
+std::expected<Units, std::string> units(const fs::path& dir, std::string_view pattern) {
+    Units out;
+    if (auto r = find_units(dir, "", pattern, out); !r) {
+        return std::unexpected(r.error());
+    }
+    return out;
 }
 
 struct Journal {

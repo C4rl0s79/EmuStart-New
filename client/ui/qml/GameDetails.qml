@@ -198,6 +198,8 @@ FocusScope {
             add("extras_open", "Folder extras")
         if (idle && installed && view.package.indexOf("gog:") === 0)
             add("repair", "Sprawdź pliki")
+        if (idle && installed && view.savesUnknown === true)
+            add("saves_folder", "Folder zapisów")
         if (idle && installed && view.package.indexOf("steam:") !== 0)  // to robi sam Steam
             add("uninstall", "Odinstaluj")
         else if (idle && pkgState === "none" && !view.found && extras === "installed")
@@ -206,6 +208,7 @@ FocusScope {
     }
     function runOption(key) {
         if (key === "repair") repair()
+        else if (key === "saves_folder") AppState.chooseFolder("gogsaves." + view.package.substring(4))
         else if (key === "extras_open") Qt.openUrlExternally(view.extrasUrl)
         else if (key === "art") artOpen = true
         else if (key === "saves") savesOpen = true

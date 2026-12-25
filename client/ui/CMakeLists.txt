@@ -103,6 +103,11 @@ qt_add_resources(es_ui "es_ui_systems"
   PREFIX "/emustart"
   BASE "${PROJECT_SOURCE_DIR}/server/data"
   FILES "${PROJECT_SOURCE_DIR}/server/data/systems.json")
+# Miejsca zapisów gier GOG (6c-5).
+qt_add_resources(es_ui "es_ui_gog_saves"
+  PREFIX "/emustart"
+  BASE "${CMAKE_CURRENT_SOURCE_DIR}/data"
+  FILES "${CMAKE_CURRENT_SOURCE_DIR}/data/gog_saves.json")
 target_include_directories(es_ui PUBLIC include)
 # Rejestracja typów generowana przez Qt dołącza nagłówki po samej nazwie pliku.
 target_include_directories(es_ui PRIVATE include/es/ui)
