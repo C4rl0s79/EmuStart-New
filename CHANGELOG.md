@@ -15,6 +15,7 @@ Gry pobrane ze sklepu leżą w folderach nazwanych numerem (`58410968/000D0000/<
 - Gra ze sklepu i z płyty o tym samym tytule to jedna gra z dwiema wersjami, jak na innych systemach.
 - Ustawienia → Emulatory: „Pełna wersja gier Xbox 360 ze sklepu”, domyślnie wyłączona. Włączona dodaje Xenii `--license_mask=1`. Wybór jest gracza i działa na
   wszystkich jego komputerach.
+- Select + R3 robi zrzut ekranu w Xenii. Home otwiera menu EmuStart; zapisów stanu ani pauzy Xenia nie udostępnia.
 - Nie wchodzi: instalowanie dodatków i aktualizacji w Xenii, ikona z nagłówka jako okładka, język gry i inne opcje Xenii.
 - Skutek uboczny: gra dostaje nowy klucz z tytułu, więc ulubione i czas gry zapisane pod numerem zostają pod starym wpisem.
 

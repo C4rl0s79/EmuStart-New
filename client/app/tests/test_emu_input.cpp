@@ -344,6 +344,8 @@ TEST_CASE("6b-21b: Home otwiera menu bez Select", "[es_cli_app][fast]") {
     CHECK_FALSE(pad.update(es::cli::infra::kPadHome, t).has_value());  // przytrzymanie = raz
     CHECK_FALSE(pad.update(0, t).has_value());
     CHECK(app::emu_keys("retroarch", {}).retroarch);
+    CHECK(app::emu_keys("xenia", {}).screenshot == "F12");
+    CHECK(app::emu_keys("xenia", {}).menu.empty());
     // RetroArch przyjmuje polecenia tylko z tego komputera.
     CHECK(app::default_emu_policy("retroarch").at("network_cmd_bind_address") == "127.0.0.1");
 }
