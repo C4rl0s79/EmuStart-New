@@ -114,8 +114,12 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
 
 **Klient**
 - Wątek GUI + threaded render loop Qt Quick.
-- Jeden `io_context` (HTTP, WS, pobieranie) + pula `cores − 1` na inflate, SHA-256 i zapis.
-- Core → Qt wsadowo przez `QueuedConnection` co 250 ms; Qt → core przez `asio::post`. QML nigdy nie wywołuje blokujących operacji.
+- Wątek poleceń (`ClientCore`): stan programu i lokalna baza. Nie pyta serwera ani serwisów, więc polecenie gracza nie czeka na sieć.
+- Dwa wątki sieci. Pierwszy odpowiada na to, o co prosi gracz (strona gry, wybory, zapisy, klucze). Drugi robi resztę: biblioteka, zdarzenia, kolekcje, ustawienia, grafiki, serie, środowiska uruchomieniowe do pobrania, nowa wersja programu.
+- Wątek zadań: instalacja, gra, usuwanie, zmiana zapisów, rejestracja; jedno zadanie naraz.
+- Każdy z nich ma własne połączenie z bazą klienta. Wspólna jest tylko `Session` (chroniona wewnątrz). Obiekt `Link` trzyma jedno połączenie z serwerem; wynik ze starego `Link` jest pomijany.
+- Zmiana lokalna zapisuje się od razu z oznaczeniem „do wysłania”. Oznaczenie znika tylko wtedy, gdy serwer przyjął dokładnie tę wartość.
+- Core → Qt przez `QueuedConnection`. QML nigdy nie wywołuje blokujących operacji. Szczegóły: `docs/plan/wspolbieznosc-klienta.md`.
 - DownloadEngine: `workers` (domyślnie 6) × `inflight` (2) chunków; pamięć ograniczona do `workers × inflight × 2 MiB`. Chunki jednego pliku idą po kolei w jednym wątku, więc SHA-256 pliku liczy się strumieniowo. Zadania `RuntimeProvisioner` mają najniższy priorytet i ustępują grze i pobieraniu gry.
 - `QQuickAsyncImageProvider` + LRU 256 MB w RAM; na dysku lokalna kopia **wszystkich** grafik biblioteki (`<root>/data/images`, ADR 0020); kolejka ładowania z priorytetem widocznych, limit 6; tło i logo po 350 ms.
 - Pad: SDL3 → `InputRouter`; naciśnięcie przypięte do kontekstu startu (`inputCtx`).
