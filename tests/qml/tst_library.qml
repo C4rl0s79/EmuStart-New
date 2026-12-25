@@ -1090,7 +1090,7 @@ TestCase {
         AppState.systemEmulators = {items: [{id: "snes", label: "Super Nintendo", choice: "", options: [
             {key: "snes9x||stable", label: "Snes9x", standard: true},
             {key: "retroarch|snes9x|nightly", label: "RetroArch: Snes9x", standard: false}]}]}
-        AppState.tv = true
+        AppState.setSetting("profile", "tv")
         tryVerify(function () { return screen().item.flow !== undefined })
         key(Qt.Key_Escape)
         tryVerify(function () { return screen().item.systems !== undefined })
@@ -1118,7 +1118,7 @@ TestCase {
         tryVerify(function () { return AppState.sources.rowOf("sys:snes") >= 0 })
         win.platformsOpen = false
 
-        AppState.tv = false
+        AppState.setSetting("profile", "desktop")
         tryVerify(function () { return screen().item.openPlatform !== undefined })
         page = screen().item
         page.openPlatform(0)
