@@ -72,6 +72,10 @@ FocusScope {
              help: folderHelp("Tu instalują się nowe gry GOG.")},
             {key: "dir.roms", label: "Folder ROM-ów", opens: !AppState.tv, value: AppState.settings.romsDir || "roms",
              help: folderHelp("Tu trafiają nowe ROM-y, każdy system we własnym podfolderze.")}]},
+        {key: "deck", label: "Deck", items: [
+            choice("deck.enabled", "deck", "Deck na pulpicie", [["0", "Wyłączony"], ["1", "Włączony"]],
+                   "Pasek u góry pulpitu z zainstalowanymi grami. Najedź na niego, a rozwinie się panel; dwuklik uruchamia grę. "
+                   + "Zamknięcie okna programu chowa je wtedy do ikony przy zegarze. W trybie telewizora Deck się nie pokazuje.")]},
         {key: "language", label: "Języki i wersje gier", items: [
             {key: "languages", label: "Moje języki", opens: true,
              value: languages.map(function (l) { return AppState.languageName(l) }).join(", "),

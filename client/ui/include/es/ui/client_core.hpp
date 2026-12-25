@@ -149,6 +149,8 @@ signals:
     // Zapisy gry zmienione tutaj i na innym urządzeniu: gameId, localAt, serverAt (ms), device.
     void saveConflict(const QVariantMap& conflict);
     void savesLoaded(const QVariantMap& saves);
+    // Koniec `play` (8-14); `ok` = gra się zamknęła albo czeka na wybór zapisu.
+    void playEnded(const QString& gameId, bool ok);
     void settingsLoaded(const QVariantMap& settings);
     void artSourcesLoaded(const QVariantList& sources);
     void artMatchesLoaded(const es::cli::app::ArtSync::Matches& matches);

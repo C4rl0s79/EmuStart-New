@@ -45,6 +45,46 @@ Window {
         target: AppState
         function onTvChanged() { root.fullscreen = AppState.tv }
     }
+    // Deck (8-14): zamknięte okno chowa się do ikony przy zegarze, a wraca przy pytaniu, błędzie albo z menu ikony.
+    readonly property bool deckOn: AppState.settings.deck === "1" && !AppState.tv
+    property bool menuOnly: false  // pokazane tylko na czas menu nad grą
+    onClosing: (close) => {
+        if (deckOn) { close.accepted = false; visible = false }
+        else if (manageFullscreen) Qt.exit(0)
+    }
+    onDeckOnChanged: if (!deckOn && !visible) reveal()
+    function reveal() {
+        menuOnly = false
+        visible = true
+        if (visibility === Window.Minimized) visibility = windowedVisibility
+        raise()
+        requestActivate()
+    }
+    Connections {
+        target: AppState
+        function onGameMenuChanged() {
+            if (AppState.gameMenu !== "" && !root.visible) { root.reveal(); root.menuOnly = true }
+            else if (AppState.gameMenu === "" && root.menuOnly) { root.menuOnly = false; root.visible = false }
+        }
+    }
+    Loader {
+        objectName: "deck"
+        active: root.deckOn && root.manageFullscreen
+        sourceComponent: Deck {
+            onMainRequested: (game) => {
+                root.reveal()
+                if (!game) return
+                root.settingsOpen = false
+                root.details = game
+                AppState.openGame(game.gameId)
+            }
+            onSettingsRequested: { root.reveal(); root.details = null; root.settingsOpen = true }
+            onExitRequested: {
+                if (!AppState.jobActive || AppState.jobBackground) Qt.exit(0)
+                else { root.reveal(); root.exitOpen = true }
+            }
+        }
+    }
     Shortcut { sequence: "F11"; onActivated: root.fullscreen = !root.fullscreen }
 
     Loader {
@@ -110,7 +150,7 @@ Window {
             note: AppState.jobActive ? "Trwające zadanie zostanie przerwane. Pobieranie gry można potem wznowić." : ""
             allowEmpty: true
             confirmText: "WYJDŹ"
-            onConfirmed: Qt.quit()
+            onConfirmed: Qt.exit(0)  // nie `quit`: ono pyta okna, a przy Decku to okno tylko się chowa
             onCanceled: root.exitOpen = false
         }
         onLoaded: Qt.callLater(function () { if (item) item.focusStart() })

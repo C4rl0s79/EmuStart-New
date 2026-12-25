@@ -25,6 +25,8 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <functional>
+#include <iterator>
 #include <utility>
 
 namespace es::ui {
@@ -110,7 +112,65 @@ void AppState::setPhase(const QString& phase) {
 void AppState::setLibrary(std::vector<api::LibraryItem> items) {
     library_.setItems(std::move(items));
     rebuildSources();
+    rebuildDeck();
     emit systemsChanged();
+}
+
+void AppState::setInstalled(const QStringList& ids) {
+    installed_ = QSet<QString>(ids.begin(), ids.end());
+    library_.setInstalled(installed_);
+    rebuildDeck();
+}
+
+void AppState::rebuildDeck() {
+    std::vector<api::LibraryItem> here;
+    if (settings_.value(QStringLiteral("deck")).toString() == QStringLiteral("1")) {
+        std::ranges::copy_if(library_.items(), std::back_inserter(here), [this](const api::LibraryItem& g) {
+            return installed_.contains(QString::fromStdString(g.id));
+        });
+    }
+    if (here != deck_.items()) {  // bez zmian: otwarty panel nie przewija się na początek
+        deck_.setItems(std::move(here));
+    }
+    rebuildDeckTabs();
+}
+
+// Kolekcje, potem platformy; w obu najpierw te z największą liczbą gier.
+void AppState::rebuildDeckTabs() {
+    QVariantList tabs;
+    const auto add = [&tabs](std::vector<QVariantMap> group) {
+        std::ranges::stable_sort(group, std::greater<>{}, [](const QVariantMap& t) {
+            return t.value(QStringLiteral("games")).toInt();
+        });
+        std::ranges::copy(group, std::back_inserter(tabs));
+    };
+    const auto tab = [](const QString& key, const QString& label, int games, const QString& logo) {
+        return QVariantMap{{QStringLiteral("key"), key},
+                           {QStringLiteral("label"), label},
+                           {QStringLiteral("games"), games},
+                           {QStringLiteral("logo"), logo}};
+    };
+    std::vector<QVariantMap> group;
+    for (const auto& [name, games] : deck_.collectionSizes()) {
+        group.push_back(tab(QStringLiteral("col:") + name, name, games, {}));
+    }
+    add(std::move(group));
+    group.clear();
+    SourcesModel platforms;
+    platforms.rebuild(deck_.items(), hidden_systems(settings_), hidden_flags(settings_));
+    for (int i = 1; i < platforms.count(); ++i) {  // 0 = „Wszystkie”
+        const QString key = platforms.keyAt(i);
+        const QString logo =
+            sources_.data(sources_.index(sources_.rowOf(key)), SourcesModel::LogoRole).toString();
+        // Ilustracja zastępcza z programu nie jest logo: zakładka pokazuje wtedy nazwę.
+        group.push_back(tab(key, platforms.labelAt(i), platforms.gamesAt(i),
+                            logo.startsWith(QStringLiteral("qrc:")) ? QString() : logo));
+    }
+    add(std::move(group));
+    if (tabs != deck_tabs_) {
+        deck_tabs_ = std::move(tabs);
+        emit deckTabsChanged();
+    }
 }
 
 void AppState::rebuildSources() {
@@ -122,6 +182,8 @@ void AppState::rebuildSources() {
 void AppState::setGroups(std::shared_ptr<const LibraryGroups> groups) {
     const int series = library_.groupCount(QStringLiteral("grp:series"));
     const int collections = library_.groupCount(QStringLiteral("grp:collections"));
+    deck_.setGroups(groups);
+    rebuildDeckTabs();
     library_.setGroups(std::move(groups));
     emit groupsChanged();
     if (series != library_.groupCount(QStringLiteral("grp:series")) ||
@@ -192,14 +254,15 @@ void AppState::startCore(const std::filesystem::path& root) {
             [this](const LibraryGroupsPtr& groups) { setGroups(groups); });
     connect(core_, &ClientCore::seriesArtLoaded, this,
             [this](const QHash<QString, QString>& art) { library_.setSeriesArt(art); });
-    connect(core_, &ClientCore::logosLoaded, this,
-            [this](const QHash<QString, QString>& logos) { sources_.setLogos(logos); });
+    connect(core_, &ClientCore::logosLoaded, this, [this](const QHash<QString, QString>& logos) {
+        sources_.setLogos(logos);
+        rebuildDeckTabs();
+    });
     connect(core_, &ClientCore::releaseTitlesLoaded, this,
             [this](const QHash<QString, QString>& titles) { library_.setReleaseTitles(titles); });
     connect(core_, &ClientCore::libraryLoaded, this,
             [this](const LibraryItems& items) { setLibrary(std::vector<api::LibraryItem>(*items)); });
-    connect(core_, &ClientCore::installedLoaded, this,
-            [this](const QStringList& ids) { library_.setInstalled(QSet<QString>(ids.begin(), ids.end())); });
+    connect(core_, &ClientCore::installedLoaded, this, [this](const QStringList& ids) { setInstalled(ids); });
     connect(core_, &ClientCore::enrollFailed, this, [this](const QString& message) {
         enroll_error_ = message;
         enrolling_ = false;
@@ -213,6 +276,7 @@ void AppState::startCore(const std::filesystem::path& root) {
     connect(core_, &ClientCore::gameMenuChanged, this, &AppState::setGameMenu);
     connect(core_, &ClientCore::saveConflict, this, &AppState::setSaveConflict);
     connect(core_, &ClientCore::savesLoaded, this, &AppState::setSaves);
+    connect(core_, &ClientCore::playEnded, this, &AppState::playEnded);
     connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
     connect(core_, &ClientCore::jobFinished, this, &AppState::setJobFinished);
     connect(core_, &ClientCore::settingsLoaded, this, [this](const QVariantMap& m) { setSettings(m); });
@@ -224,7 +288,9 @@ void AppState::startCore(const std::filesystem::path& root) {
     });
     connect(core_, &ClientCore::started, this, &AppState::coreStarted);
     connect(core_, &ClientCore::programUpdateFound, this, &AppState::setNewVersion);
-    connect(core_, &ClientCore::restartRequested, this, [] { QCoreApplication::quit(); });
+    connect(core_, &ClientCore::restartRequested, this, [] {
+        QCoreApplication::exit();  // nie `quit`: ono pyta okna, a przy Decku główne tylko się chowa
+    });
     connect(core_, &ClientCore::pendingDevices, this,
             [this](const QVariantList& items) { setPendingDevices(items); });
     {
@@ -488,6 +554,10 @@ void AppState::setSettings(const QVariantMap& settings) {
         }
         emit systemsChanged();
     }
+    deck_.setSort(settings_.value(QStringLiteral("sort")).toString());
+    deck_.setHidden(hidden);
+    deck_.setHiddenFlags(flags);
+    rebuildDeck();
     emit settingsChanged();
     mergePads();
     setTv(settings_.value(QStringLiteral("profile")).toString() == QStringLiteral("tv") || force_tv_);
@@ -607,6 +677,8 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("look.series_desktop"), QStringLiteral("seriesDesktop")},
             {QStringLiteral("look.series_tv"), QStringLiteral("seriesTv")},
             {QStringLiteral("look.art_size"), QStringLiteral("artSize")},
+            {QStringLiteral("deck.enabled"), QStringLiteral("deck")},
+            {QStringLiteral("deck.layout"), QStringLiteral("deckLayout")},
             {QStringLiteral("library.show"), QStringLiteral("show")},
             {QStringLiteral("library.hidden"), QStringLiteral("hidden")},
             {QStringLiteral("library.hide"), QStringLiteral("hide")},

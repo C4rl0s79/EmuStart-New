@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace es::ui {
@@ -63,6 +64,10 @@ public:
     void setGroups(std::shared_ptr<const LibraryGroups> groups);
     // Liczba kafli na najwyższym poziomie („grp:…”) bez ukrytych systemów i rodzajów gier.
     [[nodiscard]] int groupCount(const QString& key) const;
+    // Kolekcje z liczbą widocznych gier (zakładki Decka).
+    [[nodiscard]] std::vector<std::pair<QString, int>> collectionSizes() const;
+    // Zakładka Decka (8-14): klucz `filter` albo „col:<nazwa>” = gry jednej kolekcji.
+    void showTab(const QString& key);
     // Wejście w kafel grupy; false = wiersz jest grą.
     Q_INVOKABLE bool enter(int row);
     // Poziom wyżej: wiersz kafla, z którego wyszedł gracz; -1 = to już najwyższy poziom.
