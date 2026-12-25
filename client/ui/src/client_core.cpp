@@ -618,8 +618,8 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
     const bool ok =
         folder || k == "library.hidden" || k == "library.hide" ||
         (k == "look.art_size" && v.size() <= 8 && value.toDouble() >= 0.7 && value.toDouble() <= 2.2) ||
-        ((k == "pads.order" || k == "deck.layout") && v.size() <= 64U * 1024U) ||
-        (k == "library.hidden_series" && v.size() <= 1024U * 1024U) ||
+        (k == "pads.order" && v.size() <= 64U * 1024U) ||
+        ((k == "library.hidden_series" || k == "deck.layout") && v.size() <= 1024U * 1024U) ||
         std::ranges::any_of(kAllowed, [&](const auto& e) {
             return k == e.first && std::ranges::find(e.second, v) != e.second.end();
         });

@@ -257,8 +257,15 @@ std::vector<LibraryModel::SeriesTab> LibraryModel::seriesWith(const QSet<QString
                 games.insert(id);
             }
         }
-        if (!games.isEmpty()) {
-            out.push_back({qs(t.path.back()), std::move(games), seriesLogo(t), seriesPicture(t)});
+        if (games.isEmpty()) {
+            continue;
+        }
+        // Ta sama seria bywa jedyną widoczną częścią kilku światów: jedna zakładka na nazwę.
+        const QString name = qs(t.path.back());
+        if (const auto same = std::ranges::find(out, name, &SeriesTab::name); same != out.end()) {
+            same->games.unite(games);
+        } else {
+            out.push_back({name, std::move(games), seriesLogo(t), seriesPicture(t)});
         }
     }
     return out;

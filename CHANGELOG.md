@@ -20,6 +20,9 @@ Krok 5, ostatni z przyjętej koncepcji Decka (8-14).
    odtwarzacz pokazuje animację zawsze w całości.
 4. „Uruchamiaj z Windows” w menu i w Ustawieniach → Deck. Program startuje schowany; okno pokazuje się, gdy trzeba
    zarejestrować urządzenie albo Deck jest wyłączony. Wyłączenie Decka usuwa wpis.
+5. Po przeglądzie kodu: jedna zakładka na nazwę serii, także gdy seria należy do kilku światów; kliknięcie innego wiersza
+   w trakcie zmiany nazwy zapisuje ją właściwej zakładce; wpis autostartu przejmuje tylko program z włączonym Deckiem i
+   nie wtedy, gdy dysk tamtej kopii jest odłączony; układ Decka może mieć 1 MiB zamiast 64 KiB.
 
 Zakres systemowy: serie używają tych samych zakładek, ustawień i okna „Grupy…” co kolekcje i platformy; animacje mają jeden
 warunek w `ArtMotion` dla wszystkich widoków; tabela serii i logo to ten sam kod co w bibliotece, bez drugiego zgadywania.

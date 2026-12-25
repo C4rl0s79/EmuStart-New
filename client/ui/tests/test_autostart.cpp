@@ -60,6 +60,19 @@ TEST_CASE("8-16: autostart follows a moved program only", "[deck]") {
     REQUIRE(gone.set(true));
     here.follow();
     CHECK(here.on());
+    std::wstring drive;
+    for (wchar_t c = L'D'; c <= L'Z' && drive.empty(); ++c) {
+        if ((GetLogicalDrives() & (1U << (c - L'A'))) == 0) {
+            drive = std::wstring(1, c) + L":\\";
+        }
+    }
+    if (!drive.empty()) {
+        const Autostart unplugged(std::filesystem::path(drive) / "es-client.exe", key.path);
+        REQUIRE(unplugged.set(true));
+        here.follow();
+        CHECK(unplugged.on());  // dysk odłączony: wpis czeka na niego
+        REQUIRE(here.set(true));
+    }
     gone.follow();  // `here` istnieje: jego wpis zostaje
     CHECK(here.on());
     CHECK(gone.set(false));

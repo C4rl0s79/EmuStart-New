@@ -121,3 +121,34 @@ TEST_CASE("Szukanie 8-11: gra wychodzi takze po tytule innego wydania", "[fast][
     m.setSearch("spiel");
     CHECK(m.count() == 1);
 }
+
+TEST_CASE("8-16: seria z dwoch swiatow to jedna zakladka Decka", "[fast][client]") {
+    LibraryModel m;
+    std::vector<es::api::LibraryItem> items;
+    auto groups = std::make_shared<es::ui::LibraryGroups>();
+    const auto add = [&](const char* id, const char* system, const char* series, const char* world) {
+        es::api::LibraryItem g;
+        g.id = id;
+        g.title = g.sort_title = id;
+        g.system_id = system;
+        items.push_back(g);
+        groups->series.push_back({id, std::vector<std::string>{series}, {world}, 0, false});
+    };
+    add("x1", "snes", "Wspolna", "Swiat A");
+    add("x2", "snes", "Wspolna", "Swiat A");
+    add("x3", "snes", "Wspolna", "Swiat B");
+    add("x4", "snes", "Wspolna", "Swiat B");
+    add("a1", "nes", "Seria A", "Swiat A");
+    add("a2", "nes", "Seria A", "Swiat A");
+    add("b1", "nes", "Seria B", "Swiat B");
+    add("b2", "nes", "Seria B", "Swiat B");
+    m.setItems(items);
+    m.setGroups(groups);
+    m.setHidden({"sys:nes"});
+    m.setFilter("grp:series");
+    REQUIRE(m.count() == 2);  // oba światy zwinięte do tej samej serii
+    const auto tabs = m.seriesWith({"x1", "x2", "x3", "x4"});
+    REQUIRE(tabs.size() == 1);
+    CHECK(tabs.front().name == "Wspolna");
+    CHECK(tabs.front().games.size() == 4);
+}
