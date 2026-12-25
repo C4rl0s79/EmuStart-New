@@ -13,6 +13,7 @@ Item {
     FontLoader { source: Samples.shotDir() === "" ? "" : "file:///C:/Windows/Fonts/segoeui.ttf" }
 
     Component { id: settingsC; SettingsScreen { anchors.fill: parent } }
+    Component { id: playersC; PlayersScreen { anchors.fill: parent } }
     Component { id: enrollC; EnrollScreen { anchors.fill: parent } }
     Component { id: approvalC; DeviceApproval { anchors.fill: parent } }
     SignalSpy { id: spy }
@@ -40,6 +41,44 @@ Item {
             for (var i = 0; page.sections[page.section].key !== section && i < 10; ++i) keyClick(Qt.Key_Down)
             compare(page.sections[page.section].key, section)
             return page
+        }
+
+        // 6d-1: wybór gracza i PIN samą klawiaturą; dział „Gracz” zależy od liczby graczy i PIN-u.
+        function test_players() {
+            AppState.setPlayers([{id: 1, name: "ala", pin: false, last: false}, {id: 2, name: "", pin: true, last: true}])
+            var page = createTemporaryObject(playersC, host)
+            tryVerify(function () { return page.activeFocus })
+            compare(page.rows.map(function (r) { return r.label }), ["ala", "Gracz 2", "Nowy gracz"])
+            compare(findChild(page, "playersList").currentIndex, 1)  // ostatnio wybrany
+            if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/gracze.png") }
+            keyClick(Qt.Key_Return)
+            var pin = findChild(page, "pinLoader").item
+            verify(pin)
+            tryVerify(function () { return findChild(pin, "pinField").activeFocus })
+            keyClick(Qt.Key_1)
+            keyClick(Qt.Key_Return)
+            compare(findChild(pin, "pinMessage").text, "PIN to 4–8 cyfr.")
+            keyClick(Qt.Key_2); keyClick(Qt.Key_3); keyClick(Qt.Key_4)
+            keyClick(Qt.Key_Return)
+            AppState.setPlayers(AppState.players, "Zły PIN.")
+            compare(findChild(pin, "pinMessage").text, "Zły PIN.")
+            findChild(pin, "pinForgot").activated()
+            tryVerify(function () { return findChild(page, "forgottenLoader").item !== null })
+            page.forgotten = null
+            tryVerify(function () { return page.activeFocus })
+            AppState.setPlayers([])
+        }
+        function test_player_section() {
+            AppState.setPlayer({name: "ala", pin: false, others: 0})
+            var page = open("player")
+            compare(page.rows.map(function (r) { return r.key }), ["changePlayer", "setPin"])
+            AppState.setPlayer({name: "ala", pin: true, others: 1})
+            compare(page.rows.map(function (r) { return r.key }), ["changePlayer", "clearPin", "removePlayer"])
+            verify(page.playerBusy === "")
+            AppState.setJobProgress("Instalacja", 1, 2, "B", false)
+            verify(page.playerBusy.indexOf("Instalacja") >= 0)  // trwa zadanie: gracza nie zmienia się w trakcie
+            AppState.setJobFinished(true, "")
+            AppState.setPlayer({})
         }
 
         // 8-7: serie widoczne wszystkie, żadna albo wybrane; sama klawiatura, zapis przy wyjściu z listy.

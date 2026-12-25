@@ -2,6 +2,7 @@
 es_add_library(es_cli_infra
   ALIAS es::cli_infra
   SOURCES
+    src/accounts.cpp
     src/client_db.cpp
     src/device_file.cpp
     src/game_window.cpp
@@ -23,6 +24,7 @@ es_add_library(es_cli_infra
     Dxguid
     Xinput
   TEST_SOURCES
+    tests/test_accounts.cpp
     tests/test_client_db.cpp
     tests/test_device_file.cpp
     tests/test_package_files.cpp

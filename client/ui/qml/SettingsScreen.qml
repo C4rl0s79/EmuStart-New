@@ -40,6 +40,11 @@ FocusScope {
         .map(function (l) { return {key: l, label: AppState.languageName(l)} })
     property bool editingArt: false
     property bool loggingIn: false
+    property bool settingPin: false
+    property bool removingPlayer: false
+    readonly property var player: AppState.player
+    // Zmiana gracza kończy program, więc czeka na grę i instalację.
+    readonly property string playerBusy: AppState.jobActive && !AppState.jobBackground ? "Trwa: " + AppState.jobTitle + ". Zmienisz gracza, gdy się skończy. " : ""
     readonly property string raUser: AppState.achievements.user || ""
     property int artStart: 0
     readonly property var seriesLooks: [["picture", "Ilustracja z logo"], ["logo", "Samo logo"]]
@@ -111,6 +116,14 @@ FocusScope {
             choice("updates.apply_policy", "policy", "Nowe wersje gier", [["ask", "Pytaj przed instalacją"], ["auto", "Instaluj automatycznie"]],
                    "Co zrobić, gdy jest nowa wersja zainstalowanej gry."),
             {key: "check", label: "Sprawdź aktualizacje teraz", help: AppState.updatesSummary}]},
+        {key: "player", label: "Gracz", items: [
+            {key: "changePlayer", label: "Zmień albo dodaj gracza", opens: true, value: player.name || "",
+             help: playerBusy + "Program uruchomi się od nowa i zapyta, kto gra. Każdy ma własne konto, zapisy, grafiki, serie i wygląd. Gry i emulatory są wspólne."},
+            player.pin ? {key: "clearPin", label: "Usuń PIN", help: "Program przestanie pytać o PIN tego gracza."}
+                       : {key: "setPin", label: "Ustaw PIN", opens: true,
+                          help: "Program zapyta o PIN przed wczytaniem tego gracza. To ochrona przed pomyłką i ciekawością domowników, nie przed kimś, kto ma dostęp do plików komputera."}]
+            .concat(player.others > 0 ? [{key: "removePlayer", label: "Usuń gracza z tego komputera", opens: true,
+                help: playerBusy + "Usuwa jego ustawienia i klucze z tego komputera. Konto na serwerze, gry i zapisy zostają."}] : [])},
         {key: "server", label: "Serwer", items: [
             {key: "reconnect", label: "Połącz z serwerem od nowa", opens: true,
              help: "Otwiera ekran rejestracji. Potrzebny jest nowy link albo kod z serwera."}]},
@@ -151,6 +164,10 @@ FocusScope {
         else if (o.key === "languages") choosingLanguages = true
         else if (o.key === "art") { artStart = o.start; editingArt = true }
         else if (o.key === "raLogin") loggingIn = true
+        else if (o.key === "changePlayer") { if (playerBusy === "") AppState.changePlayer() }
+        else if (o.key === "setPin") settingPin = true
+        else if (o.key === "clearPin") AppState.setPin("")
+        else if (o.key === "removePlayer") removingPlayer = playerBusy === ""
         else if (o.key === "raUse") { list.currentIndex = 0; AppState.raUse(o.family) }
         else if (o.key === "raLogout") { list.currentIndex = 0; AppState.raLogout() }
         else if (o.key === "check") AppState.checkUpdatesNow()
@@ -206,6 +223,8 @@ FocusScope {
         else if (rows.length > 0) inRows = true
     }
     onLoggingInChanged: if (!loggingIn) forceActiveFocus()
+    onSettingPinChanged: if (!settingPin) forceActiveFocus()
+    onRemovingPlayerChanged: if (!removingPlayer) forceActiveFocus()
     onEditingArtChanged: if (!editingArt) forceActiveFocus()
     onChoosingSystemsChanged: if (!choosingSystems) forceActiveFocus()
     onChoosingKindsChanged: if (!choosingKinds) forceActiveFocus()
@@ -344,6 +363,36 @@ FocusScope {
         focus: active
         sourceComponent: ArtSources { size: page.size; start: page.artStart; onClosed: page.editingArt = false }
         onLoaded: item.forceActiveFocus()
+    }
+    Loader {
+        objectName: "pinLoader"
+        anchors.fill: parent
+        active: page.settingPin
+        focus: active
+        sourceComponent: PinDialog {
+            size: page.size
+            title: "NOWY PIN"
+            note: "4–8 cyfr. Zapomnianego PIN-u nie da się odczytać: na ekranie wyboru trzeba wtedy usunąć gracza i dodać go od nowa."
+            confirmText: "ZAPISZ"
+            onEntered: (pin) => { AppState.setPin(pin); page.settingPin = false }
+            onCanceled: page.settingPin = false
+        }
+        onLoaded: item.forceActiveFocus()
+    }
+    Loader {
+        objectName: "removePlayerLoader"
+        anchors.fill: parent
+        active: page.removingPlayer
+        sourceComponent: OptionsDialog {
+            size: page.size
+            title: "Usunąć gracza " + (page.player.name || "") + " z tego komputera?"
+            note: "Znikną jego ustawienia, klucze serwisów i konto RetroAchievements na tym komputerze. Konto na serwerze, gry i zapisy zostają."
+            allowEmpty: true
+            confirmText: "USUŃ"
+            onConfirmed: { page.removingPlayer = false; AppState.removePlayer() }
+            onCanceled: page.removingPlayer = false
+        }
+        onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
     }
     Loader {
         id: raLoader

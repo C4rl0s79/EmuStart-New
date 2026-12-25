@@ -680,6 +680,23 @@ struct CollectionReport {
 };
 [[nodiscard]] bool valid_collection_name(std::string_view s) noexcept;
 
+// Ustawienia gracza (6d-2): treść wartości zna tylko klient. Odpowiedź niesie całość, żądanie same zmiany.
+inline constexpr std::size_t kMaxAccountSettings = 64;
+inline constexpr std::size_t kMaxAccountSettingValue = 128U * 1024U;
+inline constexpr std::size_t kMaxAccountSettingsBytes = 384U * 1024U;  // suma wartości konta
+struct AccountSetting {
+    std::string key;
+    std::string value;
+
+    friend bool operator==(const AccountSetting&, const AccountSetting&) = default;
+};
+struct AccountSettings {
+    std::vector<AccountSetting> items;
+
+    friend bool operator==(const AccountSettings&, const AccountSettings&) = default;
+};
+[[nodiscard]] bool valid_account_setting(const AccountSetting& s) noexcept;
+
 // ------------------------------------------------------------------------------------------ sesje gry
 inline constexpr std::size_t kMaxPlaySessions = 100;  // PlaySessionsRequest.sessions
 
@@ -1337,6 +1354,8 @@ struct Problem {
 [[nodiscard]] ParseResult<AccountPreferences> parse_account_preferences(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const CollectionPage& v);
 [[nodiscard]] std::string to_json(const CollectionReport& v);
+[[nodiscard]] ParseResult<AccountSettings> parse_account_settings(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const AccountSettings& v);
 [[nodiscard]] std::string to_json(const AccountPreferences& v);
 [[nodiscard]] ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ArtChoiceReport> parse_art_choice_report(std::string_view body) noexcept;

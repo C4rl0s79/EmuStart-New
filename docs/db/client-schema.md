@@ -4,7 +4,15 @@ Stan: Etap 1, rewizja 2026-11-25. Klient jest w pełni przenośny (ADR 0014): ba
 
 `device_token` nie jest w bazie. Leży w `<root>/data/device.bin`, zaszyfrowany DPAPI (`CryptProtectData`, zakres bieżącego użytkownika Windows, entropia = `server_id` + `device_id`). Własne klucze API użytkownika (SteamGridDB, IGDB) leżą w `<root>/data/keys.bin`, też DPAPI, wyłącznie do pobierania grafik bez serwera (ADR 0020). Klient nie używa systemowego magazynu poświadczeń, rejestru (poza wpisami gier GOG, ADR 0010) ani `AppData`.
 
+Kilku graczy (6d-1): `client.sqlite` ma dane wybranego gracza, pozostali mają swoje odłożone w `data/konto.sqlite` (gracz 1)
+albo `data/konta/<id>/konto.sqlite`, w tym samym schemacie. Do gracza należą: `images`, `art_choice`, `art_search`, `art_match`, `series`,
+`series_search`, `releases`, `collections`, `library`, `meta`, `play_sessions`, `setting_pending` i `settings` poza kluczami urządzenia (`accounts.active`, `accounts.remove`,
+`updates.*`, `dir.*`, `pads.order`, `offline_game:*`). Reszta jest wspólna. `device.bin` i `keys.bin` leżą w folderze gracza; PIN jest w `keys.bin`.
+Nowa tabela wymaga decyzji: gracz (wpis w `accounts.cpp`) albo urządzenie.
+
 ```
+setting_pending(key TEXT PK) WITHOUT ROWID              -- zmienione ustawienia gracza czekające na /me/settings (6d-2)
+accounts(id INTEGER PK, name TEXT)                     -- gracze na tym komputerze; name = login, pusty przed pierwszym połączeniem
 server(id INTEGER PK CHECK(id=1), server_id TEXT, device_id INTEGER,
        spki_sha256 BLOB,                               -- pin z kodu lub QR rejestracji (`enroll_uri.fp`), nie z GET /info (C-12)
        urls_json TEXT)                                 -- adresy w kolejności prób: LAN, Tailscale, publiczny (ADR 0007)
@@ -16,7 +24,7 @@ library(game_id TEXT PK, source TEXT, system_id TEXT NULL, title, sort_title, ye
 releases(game_id TEXT PK, main_id TEXT, title TEXT) WITHOUT ROWID   IDX(main_id)
                                                        -- wydanie dołączone do gry main_id (8-11), kopia /library/releases
 art_choice(target TEXT, kind TEXT, animated, manual, provider TEXT, ref TEXT, pending,
-           PK(target, kind, animated, manual)) WITHOUT ROWID          -- kopia /me/art-choices; pending = jeszcze niewysłane
+           PK(target, kind, animated, manual)) WITHOUT ROWID          -- kopia /me/art-choices; pending: 1 = niewysłane, 2 = skopiowane od pierwszego gracza (6d-1)
 art_image(provider TEXT, ref TEXT, sha256 TEXT NULL, retry_at, PK(provider, ref)) WITHOUT ROWID
                                                        -- plik `data/images/<sha256>`; NULL = nieudane, ponów po retry_at (ms)
 art_search(target TEXT, provider TEXT, provider_game TEXT NULL, title TEXT, retry_at, PK(target, provider)) WITHOUT ROWID

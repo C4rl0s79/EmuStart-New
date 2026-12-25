@@ -29,7 +29,9 @@ struct ClientRoot {
     bool exfat = false;  // bez ACL i punktów ponownej analizy: klient ostrzega
 
     [[nodiscard]] std::filesystem::path data() const { return root / "data"; }
-    [[nodiscard]] std::filesystem::path device_file() const { return data() / "device.bin"; }
+    std::filesystem::path account;  // folder wybranego gracza (6d-1); pusty = `data`
+    [[nodiscard]] std::filesystem::path account_dir() const { return account.empty() ? data() : account; }
+    [[nodiscard]] std::filesystem::path device_file() const { return account_dir() / "device.bin"; }
 
     // Sprawdza `root` i tworzy `<root>/data`.
     [[nodiscard]] static std::expected<ClientRoot, RootError> open(const std::filesystem::path& root);

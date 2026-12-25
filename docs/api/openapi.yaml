@@ -809,6 +809,46 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /me/settings:
+    get:
+      operationId: getAccountSettings
+      tags: [media]
+      summary: Ustawienia gracza wspólne dla jego urządzeń (6d-2)
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, rate_limited]
+      responses:
+        '200':
+          description: Wszystkie zapisane ustawienia konta.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountSettings'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+    put:
+      operationId: putAccountSettings
+      tags: [media]
+      summary: Zapis zmienionych ustawień gracza
+      description: Klucze spoza żądania zostają bez zmian. Konto ma najwyżej 64 klucze i 384 KiB wartości.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 300000
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccountSettings'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   /me/saves/{game}:
     get:
       operationId: getSaves
@@ -3001,6 +3041,21 @@ components:
           minItems: 1
           maxItems: 100
           items: {$ref: '#/components/schemas/GameSeries'}
+    AccountSettings:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 64
+          items:
+            type: object
+            required: [key, value]
+            additionalProperties: false
+            properties:
+              key: {type: string, pattern: '^[a-z0-9_.]{1,64}$'}
+              value: {type: string, maxLength: 131072}
     CollectionEntry:
       type: object
       required: [name, game, member]

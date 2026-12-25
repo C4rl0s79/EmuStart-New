@@ -11,6 +11,7 @@ es_add_library(es_cli_app
     src/igdb.cpp
     src/wikidata.cpp
     src/client_update.cpp
+    src/account_settings.cpp
     src/collections.cpp
     src/save_states.cpp
     src/save_sync.cpp
@@ -63,6 +64,7 @@ es_add_library(es_cli_app
     tests/test_art_sync.cpp
     tests/test_igdb.cpp
     tests/test_client_update.cpp
+    tests/test_account_settings.cpp
     tests/test_collections.cpp
     tests/test_save_states.cpp
     tests/test_save_sync.cpp

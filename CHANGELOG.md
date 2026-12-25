@@ -28,6 +28,23 @@ Start nowego gracza na komputerze: kopia wyborów grafik, wyglądu, układu Deck
 osobne. Kto ma już własne na serwerze, dostaje swoje. Zapisy, hasła, konto RetroAchievements, ukryte gry, kolekcje i poprawki serii zaczynają
 się od zera. Bez hardlinków: emulator pisze w istniejącym pliku i zmieniłby ustawienia obu graczom, a pliki grafik są wspólne po sumie SHA-256.
 
+Szczegóły 6d-1:
+- Zmiana gracza uruchamia program od nowa, więc żaden ekran ani zadanie w tle nie trzyma danych poprzedniego. Trwające zadanie w tle dokończy się po powrocie.
+- Pytanie „Kto gra?” pojawia się przy więcej niż jednym graczu albo przy PIN-ie. Start razem z Windows wczytuje ostatniego gracza bez PIN-u.
+- PIN (4–8 cyfr) chroni przed pomyłką, nie przed kimś z dostępem do plików. Zapomniany: usunięcie gracza z komputera i dodanie od nowa.
+- Usunięcie gracza wykonuje się przy ponownym starcie, zanim program otworzy czyjekolwiek dane. PIN-u, którego nie da się odczytać, nie
+  uznaje się za brak PIN-u.
+- Połączenie gracza z innym kontem czyści jego niewysłane sesje i ustawienia, żeby nie trafiły na cudze konto.
+- Klucze serwisów grafik są osobiste: nowy gracz wpisuje własne. Skopiowane grafiki widzi od razu.
+- Ustawienia emulatorów są wspólne do kroku 6d-3.
+
+Szczegóły 6d-2:
+- Na serwer idą (`/me/settings`): animacje, wygląd serii, ukryte platformy, rodzaje gier i serie, sortowanie, filtr „pokaż”, układ Decka
+  i tryb hardcore. Zmiana bez połączenia czeka i idzie przy następnym.
+- Osobne dla gracza na każdym komputerze, bo zależą od ekranu: widok (pulpit albo TV), wielkość logo i okładek, włączony Deck.
+- Wspólne dla komputera: foldery, kolejność padów, sprawdzanie aktualizacji.
+- Drugi włączony komputer zobaczy zmianę przy następnym połączeniu, nie od razu.
+
 Zakres systemowy: każda tabela, plik i klucz ustawień klienta dostaje jednego właściciela, konto albo urządzenie; żadnego „wspólnego przez
 przypadek”.
 U innych użytkowników: jedno konto na komputerze działa bez dodatkowego pytania przy starcie.

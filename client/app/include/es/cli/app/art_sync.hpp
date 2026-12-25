@@ -129,6 +129,7 @@ private:
         std::string ref;
         std::future<File> file;
     };
+    [[nodiscard]] static ClientResult<void> settle_copied(Session& session, db::Database& db);
     [[nodiscard]] ClientResult<void> pull();
     [[nodiscard]] ClientResult<void> push();
     [[nodiscard]] ClientResult<void> start_downloads();

@@ -80,6 +80,9 @@ public:
     // Kolekcje konta (7-7b). Nowe wpisy ponad limit (500 kolekcji, 100 000 wpisów) są pomijane.
     [[nodiscard]] MediaResult<api::CollectionPage> collections(domain::Id user_id, std::int64_t since);
     [[nodiscard]] MediaResult<void> save_collections(domain::Id user_id, const api::CollectionReport& report);
+    [[nodiscard]] MediaResult<api::AccountSettings> settings(domain::Id user_id);
+    // false = konto przekroczyłoby limit; nic nie zapisano.
+    [[nodiscard]] MediaResult<bool> save_settings(domain::Id user_id, const api::AccountSettings& changes);
 
     [[nodiscard]] MediaResult<std::string> read(const MediaFile& file) const;
     // Logo gry GOG do panelu (5c-27): logo gry z biblioteki (domyślne najpierw), inaczej pobrane przy

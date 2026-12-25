@@ -63,7 +63,7 @@ public:
     // Wołane przy każdym otwarciu, więc widzi klucz dodany w Ustawieniach.
     void setBackend(std::function<Backend()> make) { make_ = std::move(make); }
     // Dostawca i dekoder programu dla `<root>`.
-    static Backend program(const std::filesystem::path& root);
+    static Backend program(const std::filesystem::path& root, const std::filesystem::path& keys);
 
     enum Role { FileRole = Qt::UserRole + 1, FailedRole, InfoRole };
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;

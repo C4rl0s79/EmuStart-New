@@ -18,6 +18,7 @@
 #include "es/cli/app/steam_library.hpp"
 #include "es/cli/app/system_logos.hpp"
 #include "es/cli/app/update_scheduler.hpp"
+#include "es/cli/infra/accounts.hpp"
 #include "es/net/public_https.hpp"
 #include "es/storage/secret_store.hpp"
 #include "es/ui/group_tree.hpp"
@@ -72,7 +73,15 @@ public:
     void commandStarted() noexcept { --waiting_; }
 
 public slots:
-    void start(const QString& root);
+    // `mode`: "hidden" = start razem z Windows (bez pytania o gracza, gdy ostatni nie ma PIN-u), "players" =
+    // wybór gracza także przy jednym koncie (6d-1).
+    void start(const QString& root, const QString& mode = {});
+    void choosePlayer(qint64 id, const QString& pin);
+    void newPlayer();
+    // PIN bieżącego gracza; pusty = bez PIN-u.
+    void setPin(const QString& pin);
+    // Usuwa gracza (0 = bieżącego) z tego komputera; program uruchamia się od nowa.
+    void removePlayer(qint64 id);
     void enroll(const QString& link, const QString& login, const QString& password,
                 const QString& deviceName);
     // Połączenie z serwerem od nowa: ekran rejestracji; plik urządzenia zostaje do udanej rejestracji.
@@ -121,6 +130,12 @@ public slots:
 signals:
     // Baza otwarta, polecenia przyjmowane (nowa wersja programu potwierdza tym swój start).
     void started();
+    // Gracze do wyboru: id, name, pin (czy pyta), last; faza "accounts".
+    void playersLoaded(const QVariantList& players, const QString& message);
+    // Wybrany gracz: name, pin, others (ilu jest poza nim); `folder` = miejsce jego kluczy.
+    void playerOpened(const QVariantMap& player, const QString& folder);
+    // Zmiana gracza: program ma się uruchomić od nowa.
+    void relaunchRequested();
     // Serwer ma nowszą wersję programu; `bytes` = rozmiar pobrania.
     void programUpdateFound(const QString& version, double bytes);
     // Nowa wersja gotowa do podmiany: program ma się zamknąć.
@@ -165,6 +180,9 @@ signals:
     void pendingDevices(const QVariantList& items);
 
 private:
+    void openAccount();
+    void publishPlayers(const QString& message = {});
+    void publishPlayer();
     void openSession();
     void checkProgram(bool force);
     void publishLibrary(bool force = false);
@@ -178,6 +196,7 @@ private:
     // Grafiki od dostawców (7-5): po grafikach sklepu i emulatorach, po jednym zapytaniu na przebieg pętli.
     void syncArt();
     void syncPreferences();
+    void syncSettings();
     void setPreference(const std::string& key, const QString& value);
     void applyLanguages();
     void restartArt();
@@ -217,6 +236,9 @@ private:
     std::unique_ptr<cli::infra::ClientRoot> client_root_;
     std::unique_ptr<cli::app::Session> session_;
     std::unique_ptr<db::Database> db_;
+    std::unique_ptr<cli::infra::AccountStore> accounts_;
+    int pin_tries_ = 0;
+    std::chrono::steady_clock::time_point pin_wait_{};
     std::unique_ptr<cli::infra::LibraryCache> cache_;
     std::unique_ptr<cli::app::LibrarySync> sync_;
     std::unique_ptr<cli::app::MediaSync> media_;

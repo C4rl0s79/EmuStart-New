@@ -126,7 +126,7 @@ void AppState::setAutostart(bool on) {
 void AppState::setPhase(const QString& phase) {
     if (phase != phase_) {
         phase_ = phase;
-        enroll_optional_ = enroll_optional_ && phase == QStringLiteral("enroll");
+        enroll_optional_ = (enroll_optional_ || adding_player_) && phase == QStringLiteral("enroll");
         emit phaseChanged();
     }
 }
@@ -289,7 +289,51 @@ void AppState::post(F&& f) {
     }
 }
 
-void AppState::startCore(const std::filesystem::path& root) {
+void AppState::stopCore() {
+    if (core_ != nullptr) {
+        core_->requestCancel();
+        worker_.quit();
+        worker_.wait();
+        core_ = nullptr;
+    }
+}
+
+void AppState::setPlayers(const QVariantList& players, const QString& message) {
+    players_ = players;
+    players_message_ = message;
+    emit playersChanged();
+}
+
+void AppState::setPlayer(const QVariantMap& player) {
+    player_ = player;
+    emit playerChanged();
+}
+
+void AppState::choosePlayer(qint64 id, const QString& pin) {
+    post([c = core_, id, pin] { c->choosePlayer(id, pin); });
+}
+
+void AppState::newPlayer() {
+    adding_player_ = true;
+    enroll_error_.clear();
+    emit enrollErrorChanged();
+    post([c = core_] { c->newPlayer(); });
+}
+
+void AppState::setPin(const QString& pin) {
+    post([c = core_, pin] { c->setPin(pin); });
+}
+
+void AppState::removePlayer(qint64 id) {
+    post([c = core_, id] { c->removePlayer(id); });
+}
+
+void AppState::changePlayer() {
+    relaunch_ = true;
+    QCoreApplication::exit();  // nie `quit`: ono pyta okna, a przy Decku główne tylko się chowa
+}
+
+void AppState::startCore(const std::filesystem::path& root, const QString& mode) {
     setPhase(QStringLiteral("loading"));
     core_ = new ClientCore();  // NOLINT(cppcoreguidelines-owning-memory): usuwany przez deleteLater wątku
     core_->moveToThread(&worker_);
@@ -376,15 +420,24 @@ void AppState::startCore(const std::filesystem::path& root) {
             }
         }
     }
-    art_.setBackend([root] { return ArtBrowser::program(root); });
+    // Klucze serwisów należą do gracza: jego folder znany jest po wyborze.
+    connect(core_, &ClientCore::playerOpened, this,
+            [this, root](const QVariantMap& player, const QString& folder) {
+                setPlayer(player);
+                if (const std::filesystem::path account(folder.toStdWString()); account != account_dir_) {
+                    account_dir_ = account;
+                    art_.setBackend([root, account] { return ArtBrowser::program(root, account); });
+                }
+            });
+    connect(core_, &ClientCore::playersLoaded, this, &AppState::setPlayers);
+    connect(core_, &ClientCore::relaunchRequested, this, &AppState::changePlayer);
     const auto motion = [this, root] {
-        motion_.setBackend([root] {
-            auto b = ArtBrowser::program(root);
+        motion_.setBackend([root, account = account_dir_] {
+            auto b = ArtBrowser::program(root, account);
             b.dir = root / "data" / "images" / "ruch";
             return b;
         });
     };
-    motion();
     connect(core_, &ClientCore::artMatchesLoaded, this, [this](const cli::app::ArtSync::Matches& m) {
         art_.setMatches(m);
         motion_.setMatches(m);
@@ -405,7 +458,7 @@ void AppState::startCore(const std::filesystem::path& root) {
     autostart_.emplace(QCoreApplication::applicationFilePath().toStdWString());
     worker_.start();
     const QString r = QString::fromStdWString(root.wstring());
-    post([c = core_, r] { c->start(r); });
+    post([c = core_, r, mode] { c->start(r, mode); });
 }
 
 // 7-18: zadania z paska, stan programu i zacięcia okna.
@@ -462,6 +515,10 @@ void AppState::startEnroll() {
 }
 
 void AppState::cancelEnroll() {
+    if (adding_player_) {
+        changePlayer();  // niedokończonego gracza usuwa następny start
+        return;
+    }
     setPhase(QStringLiteral("loading"));
     post([c = core_] { c->cancelEnroll(); });
 }

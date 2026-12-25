@@ -993,6 +993,25 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             return Response{bhttp::status::no_content, 11};
         }
+        case api::RouteId::getAccountSettings: {
+            const auto all = media_->settings(principal->user.id);
+            if (!all) {
+                return problem(all.error());
+            }
+            Response res = json_response(bhttp::status::ok, api::to_json(*all));
+            res.set(bhttp::field::cache_control, "no-store");
+            return res;
+        }
+        case api::RouteId::putAccountSettings: {
+            const auto changes = api::parse_account_settings(req.body());
+            if (!changes) {
+                return from_parse(changes);
+            }
+            if (auto r = media_->save_settings(principal->user.id, *changes); !r) {
+                return problem(r.error());
+            }
+            return Response{bhttp::status::no_content, 11};
+        }
         case api::RouteId::getSaves:
         case api::RouteId::getSaveFiles:
         case api::RouteId::commitSave:

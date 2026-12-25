@@ -77,6 +77,10 @@ class AppState : public QObject {
     // Wszystkie systemy i sklepy biblioteki do wyboru widocznych (6b-18): key, label, games, shown.
     Q_PROPERTY(QVariantList artSources READ artSources NOTIFY artSourcesChanged)
     // RetroAchievements: `user`, `found` ({family, label, user}), `checking`, `message`, `failed`.
+    // Gracze na tym komputerze (6d-1): lista do wyboru i bieżący {name, pin, others}.
+    Q_PROPERTY(QVariantList players READ players NOTIFY playersChanged)
+    Q_PROPERTY(QString playersMessage READ playersMessage NOTIFY playersChanged)
+    Q_PROPERTY(QVariantMap player READ player NOTIFY playerChanged)
     Q_PROPERTY(QVariantMap achievements READ achievements NOTIFY achievementsChanged)
     Q_PROPERTY(QVariantList systems READ systems NOTIFY systemsChanged)
     Q_PROPERTY(QString updatesSummary READ updatesSummary NOTIFY updatesSummaryChanged)
@@ -137,6 +141,12 @@ public:
     [[nodiscard]] QVariantList systems() const;
     // Źródła grafik: id, label, about, keyPage, ready, checking, message, failed (7-4).
     [[nodiscard]] QVariantList artSources() const { return art_sources_; }
+    [[nodiscard]] QVariantList players() const { return players_; }
+    [[nodiscard]] QString playersMessage() const { return players_message_; }
+    [[nodiscard]] QVariantMap player() const { return player_; }
+    [[nodiscard]] bool relaunch() const noexcept { return relaunch_; }
+    // Kończy wątek roboczy i zamyka bazę, zanim ruszy następny proces.
+    void stopCore();
     [[nodiscard]] QVariantMap achievements() const { return achievements_; }
     // Menu nad działającą grą (6b-21): "" / "basic" / "states".
     [[nodiscard]] QString gameMenu() const { return game_menu_; }
@@ -159,6 +169,14 @@ public:
     Q_INVOKABLE void setJobFinished(bool ok, const QString& message);
     void setSettings(const QVariantMap& settings);
     Q_INVOKABLE void setArtSources(const QVariantList& sources);
+    Q_INVOKABLE void setPlayers(const QVariantList& players, const QString& message = {});
+    Q_INVOKABLE void setPlayer(const QVariantMap& player);
+    Q_INVOKABLE void choosePlayer(qint64 id, const QString& pin);
+    Q_INVOKABLE void newPlayer();
+    Q_INVOKABLE void setPin(const QString& pin);
+    Q_INVOKABLE void removePlayer(qint64 id = 0);
+    // Program uruchamia się od nowa z wyborem gracza.
+    Q_INVOKABLE void changePlayer();
     Q_INVOKABLE void setAchievements(const QVariantMap& state);
 
     // `whole`: cała biblioteka, gdy `items` to tylko zainstalowane; serie Decka.
@@ -166,7 +184,7 @@ public:
                     const std::vector<api::LibraryItem>* whole = nullptr);
     void setGroups(std::shared_ptr<const LibraryGroups> groups);
     // Rdzeń klienta dla `<root>` na wątku roboczym (aplikacja; testy QML go nie uruchamiają).
-    void startCore(const std::filesystem::path& root);
+    void startCore(const std::filesystem::path& root, const QString& mode = {});
 
     Q_INVOKABLE void enroll(const QString& link, const QString& login, const QString& password,
                             const QString& deviceName);
@@ -245,6 +263,8 @@ signals:
     void installProgramRequested();
     void systemsChanged();
     void artSourcesChanged();
+    void playersChanged();
+    void playerChanged();
     void achievementsChanged();
     void pendingDevicesChanged();
 
@@ -310,6 +330,12 @@ private:
     double new_version_bytes_ = 0;
     QVariantList pending_devices_;
     QVariantList art_sources_;
+    QVariantList players_;
+    QString players_message_;
+    QVariantMap player_;
+    std::filesystem::path account_dir_;
+    bool adding_player_ = false;
+    bool relaunch_ = false;
     QVariantMap achievements_;
     QThread worker_;
     ClientCore* core_ = nullptr;

@@ -12,7 +12,7 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 13> kMigrations{{
+constexpr std::array<db::Migration, 15> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
@@ -26,6 +26,8 @@ constexpr std::array<db::Migration, 13> kMigrations{{
     {11, "gra w serwisie grafik", &client_schema_0011_script},
     {12, "logo alfabetem lacinskim", &client_schema_0012_script},
     {13, "wydania jednej gry", &client_schema_0013_script},
+    {14, "gracze na komputerze", &client_schema_0014_script},
+    {15, "ustawienia gracza do wyslania", &client_schema_0015_script},
 }};
 
 template <class T>
@@ -258,6 +260,19 @@ std::string client_schema_0013_script() {
            "NOT NULL) WITHOUT ROWID;\nCREATE INDEX IF NOT EXISTS releases_main ON releases(main_id);\n";
 }
 
+// 6d-1: dotychczasowy gracz jest pierwszy; jego dane zostają na miejscu.
+std::string client_schema_0014_script() {
+    return R"sql(
+CREATE TABLE accounts(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+INSERT INTO accounts SELECT 1, COALESCE((SELECT value FROM settings WHERE key = 'save_account'), '');
+)sql";
+}
+
+// 6d-2: zmienione ustawienia gracza, których serwer jeszcze nie ma.
+std::string client_schema_0015_script() {
+    return "CREATE TABLE setting_pending(key TEXT PRIMARY KEY) WITHOUT ROWID;\n";
+}
+
 db::DbResult<db::Database> open_client_db(const std::filesystem::path& file) {
     return db::open_and_migrate(file, client_migrations(), kClientApplicationId);
 }
@@ -285,10 +300,14 @@ db::DbResult<void> LibraryCache::forget() {
           db::Sql("DELETE FROM series_search"), db::Sql("DELETE FROM collections"),
           db::Sql(
               "DELETE FROM meta WHERE key IN ('art_rev', 'series_rev', 'collections_rev', 'releases_rev')"),
-          db::Sql("DELETE FROM runtime_bindings"), db::Sql("DELETE FROM save_locations"),
-          db::Sql("DELETE FROM save_sync"),
-          db::Sql("DELETE FROM settings WHERE key IN ('save_account', 'account.languages', "
-                  "'account.regions') OR key LIKE 'offline_game:%'")}) {
+          // Wspólne dane gier i zapisy pozostałych graczy (6d-1) zostają.
+          db::Sql("DELETE FROM runtime_bindings WHERE (SELECT count(*) FROM accounts) = 1"),
+          db::Sql("DELETE FROM save_locations WHERE (SELECT count(*) FROM accounts) = 1"),
+          db::Sql("DELETE FROM save_sync WHERE (SELECT count(*) FROM accounts) = 1 OR account = "
+                  "(SELECT 'konto_' || replace(value, '.', '~') FROM settings WHERE key = 'save_account')"),
+          db::Sql(
+              "DELETE FROM settings WHERE key IN ('save_account', 'account.languages', "
+              "'account.regions') OR (key LIKE 'offline_game:%' AND (SELECT count(*) FROM accounts) = 1)")}) {
         if (auto r = db_->execute(sql); !r) {
             return r;
         }
