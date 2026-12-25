@@ -14,6 +14,7 @@
 #include <webp/encode.h>
 #include <webp/mux.h>
 #include <zlib.h>
+#include <zstd.h>
 
 #include <algorithm>
 #include <bit>
@@ -532,10 +533,50 @@ int decode_webp_animation(const std::vector<std::uint8_t>& in, const FrameSink& 
     return static_cast<int>(std::min<std::uint32_t>(info.loop_count, 65535));
 }
 
+// ------------------------------------------------------------------------------------- stan DuckStation
+// Początek pliku stanu: rodzaj kompresji, szerokość, wysokość, rozmiar i miejsce obrazu RGBA (little endian).
+Image decode_duckstation(const std::vector<std::uint8_t>& in) {
+    constexpr std::size_t kFields = 180;
+    if (in.size() < kFields + 20) {
+        fail("invalid");
+    }
+    const auto field = [&in](std::size_t i) {
+        const std::uint8_t* p = &in[kFields + (i * 4)];
+        return std::uint32_t{p[0]} | (std::uint32_t{p[1]} << 8U) | (std::uint32_t{p[2]} << 16U) |
+               (std::uint32_t{p[3]} << 24U);
+    };
+    const std::uint32_t kind = field(0);
+    const std::uint32_t w = field(1);
+    const std::uint32_t h = field(2);
+    const std::uint32_t size = field(3);
+    const std::uint32_t at = field(4);
+    check_dims(w, h);
+    if (at > in.size() || size > in.size() - at) {
+        fail("invalid");
+    }
+    Image out{static_cast<int>(w), static_cast<int>(h), std::vector<std::uint8_t>(std::size_t{w} * h * 4)};
+    const std::span<const std::uint8_t> data(in.data() + at, size);
+    if (kind == 0 && size == out.rgba.size()) {
+        std::ranges::copy(data, out.rgba.begin());
+    } else if (kind != 2) {
+        fail("unsupported");
+    } else if (ZSTD_decompress(out.rgba.data(), out.rgba.size(), data.data(), data.size()) !=
+               out.rgba.size()) {
+        fail("invalid");
+    }
+    for (std::size_t i = 3; i < out.rgba.size(); i += 4) {
+        out.rgba[i] = 255;
+    }
+    return out;
+}
+
 Image decode(const std::vector<std::uint8_t>& in) {
     const auto starts = [&in](std::string_view sig, std::size_t at = 0) { return has_sig(in, sig, at); };
     if (starts("\x89PNG\r\n\x1a\n")) {
         return decode_png(in);
+    }
+    if (starts("DUCS") || starts("DUCC")) {
+        return decode_duckstation(in);
     }
     if (starts("\xFF\xD8\xFF")) {
         return decode_jpeg(in);

@@ -91,6 +91,7 @@ es_add_library(es_srv_infra
     WebP::webpdecoder
     WebP::webpdemux
     WebP::libwebpmux
+    zstd::libzstd
     PNG::PNG
     GIF::GIF
     ${ES_TURBOJPEG}

@@ -9,13 +9,15 @@ umożliwi bez przenoszenia zapisów. Źródło: EmustartNXT (`savebundles.py`, `
 
 - **Folder należy do jednej gry.** NXT trzymał zapisy wszystkich gier razem i rozpoznawał je po nazwach; stąd osobne reguły
   dla Flycast (karta nazwana od ID płyty), WHDLoad i FBNeo. Tutaj wszystko w folderze jest zapisem tej gry, poza
-  `WHDLoad/Devs/Kickstarts` (kopie BIOS-ów).
+  `WHDLoad/` (pliki systemowe rdzenia i kopie BIOS-ów; zapisy gier Amigi są w `WHDSaves/`)
+  i `states/` (własna paczka).
 - **`save_key` liczy serwer** z systemu i miejsca wersji w kolekcji (`scan_key`). `variant_id` nie nadaje się: zmienia się po
   przebudowie bazy oraz gdy plik zniknie ze skanu i wróci. Nazwa gry też nie: tytuły z automatów zależą od pobranych list.
   Przeniesienie albo zmiana nazwy pliku ROM na serwerze daje nowy, pusty folder; stary zostaje na dysku.
 - **Konto w ścieżce.** Zapisy innego konta na tym samym komputerze nie mieszają się ani nie trafią na cudze konto (błąd
   naprawiony w NXT 0.47). Login, nie id, bo id zmienia się z bazą serwera.
 
+- **Przy wyjściu** RetroArch zapisuje stan `.state.auto` z obrazkiem, jak PCSX2 i DuckStation. Nie wczytuje się sam.
 - **Szybkie zapisy RetroArcha** pilnuje klient: zapis na zajęty numer dostaje po grze wolny, a poprzedni wraca (`guard_states`,
   jak straż numerów w NXT).
 

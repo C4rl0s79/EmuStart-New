@@ -38,6 +38,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 namespace es::ui {
@@ -261,7 +262,10 @@ private:
     std::unique_ptr<cli::app::PackageInstaller> installer_;
     std::unique_ptr<cli::app::Launcher> launcher_;
     void publishSaves(const QString& gameId, const QString& message);
-    [[nodiscard]] QString savePicture(const std::filesystem::path& picture) const;
+    [[nodiscard]] QString savePicture(const std::filesystem::path& picture);
+    // Plik stanu → rozmiar, czas i gotowy obrazek (pusty = nie ma): stany PS2 mają setki MB.
+    std::map<std::filesystem::path, std::tuple<std::uintmax_t, std::filesystem::file_time_type, QString>>
+        save_pictures_;
     cli::app::WindowsRegistry registry_;
     std::unique_ptr<cli::app::GogFinalizer> finalizer_;
     std::weak_ptr<cli::app::ElevatedSession> elevated_;  // sesja podniesienia bieżącej instalacji (5c-23)

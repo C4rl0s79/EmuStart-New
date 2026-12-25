@@ -19,7 +19,7 @@ struct SavedState {
     std::string name;               // nazwa pliku; w koszu `<chwila usunięcia>/<nazwa>`
     std::optional<int> number;      // brak = autozapis albo stan przy wyjściu
     std::int64_t at = 0;            // UTC ms, czas pliku
-    std::filesystem::path picture;  // miniatura; pusta = nie ma
+    std::filesystem::path picture;  // plik dla `picture_bytes`; pusty = nie ma
 };
 
 // Nazwa do porównań, w których wielkość liter się nie liczy (jak na Windows).
@@ -35,6 +35,10 @@ struct SavedState {
 // `folded_name`.
 [[nodiscard]] std::optional<std::string> free_state_name(const std::string& name,
                                                          const std::set<std::string>& used);
+
+// Obrazek stanu dla es-imgdec: `<stan>.png` RetroArcha, zrzut w środku `.p2s` albo początek pliku
+// DuckStation. Pusty = nie ma.
+[[nodiscard]] std::string picture_bytes(const std::filesystem::path& picture);
 
 // Od najnowszego.
 [[nodiscard]] std::vector<SavedState> list_states(const std::filesystem::path& dir);

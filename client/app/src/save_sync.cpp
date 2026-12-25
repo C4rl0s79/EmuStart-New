@@ -51,17 +51,31 @@ bool same_set(const Files& a, const Files& b) {
            });
 }
 
-// Czego paczka nie obejmuje, w obie strony: stany mają własną, `.przed-gra` to straż numerów, a Kickstarts to
-// kopie BIOS-ów. Katalog podaje się z `/` na końcu.
+// Pliki systemowe WHDLoad i kopie BIOS-ów: rdzeń zakłada je od nowa, zapisy gier są w `WHDSaves`.
+bool whdload_system(std::string_view folded) {
+    return folded.starts_with("whdload/");
+}
+
+// Czego paczka nie obejmuje, w obie strony: stany mają własną, a `.przed-gra` to straż numerów. Katalog
+// podaje się z `/` na końcu.
 bool outside(std::string_view name, api::SaveKind kind) {
     const std::string f = folded_name(name);
     return (kind == api::SaveKind::saves && (f == "states" || f.starts_with("states/"))) ||
-           f.starts_with("whdload/devs/kickstarts/") || (f.starts_with('.') && f.contains('/'));
+           whdload_system(f) || (f.starts_with('.') && f.contains('/'));
 }
 
 // Katalog-znak w `states`: pomijany jak każdy ukryty, znika po wymianie z serwerem.
 fs::path emptied_mark(const fs::path& states) {
     return states / ".oprozniony";
+}
+
+// Lista plików z serwera; paczki sprzed 6c-3b mają w sobie pliki systemowe WHDLoad.
+api::ParseResult<api::SaveFiles> server_files(std::string_view body) {
+    auto out = api::parse_save_files(body);
+    if (out) {
+        std::erase_if(out->files, [](const api::SaveFile& f) { return whdload_system(folded_name(f.name)); });
+    }
+    return out;
 }
 
 // Dowiązanie symboliczne albo junction: za nim są cudze pliki.
@@ -571,7 +585,7 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b,
             if (!body) {
                 return std::unexpected(std::move(body.error()));
             }
-            auto files = api::parse_save_files(*body);
+            auto files = server_files(*body);
             if (!files) {
                 return fail(ClientErrc::protocol, "zapisy gry: odpowiedź spoza kontraktu");
             }
@@ -588,7 +602,10 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b,
                 const auto* there = find(server, f.name);
                 return (before != nullptr && same(f, *before)) || (there != nullptr && same(f, *there));
             });
-            if (b.key.kind == api::SaveKind::states && (!local->empty() || emptied)) {
+            if (b.key.kind == api::SaveKind::saves && server.empty()) {
+                // Stara paczka z samymi plikami WHDLoad: nie ma czego wybierać, zapisy gracza idą jako
+                // następne.
+            } else if (b.key.kind == api::SaveKind::states && (!local->empty() || emptied)) {
                 picks = merge_states(known, *local, server);
                 replace = true;
             } else if (nothing_new || choice == SaveChoice::remote) {
@@ -897,9 +914,12 @@ ClientResult<void> SaveSync::restore_version(const fs::path& root, const SaveGam
     if (!body) {
         return std::unexpected(std::move(body.error()));
     }
-    auto wanted = api::parse_save_files(*body);
+    auto wanted = server_files(*body);
     if (!wanted) {
         return fail(ClientErrc::protocol, "zapisy gry: odpowiedź spoza kontraktu");
+    }
+    if (kind == api::SaveKind::saves && wanted->files.empty()) {
+        return fail(ClientErrc::protocol, "ta wersja nie zawiera zapisów gry");
     }
     auto base = base_of(b);
     if (!base) {

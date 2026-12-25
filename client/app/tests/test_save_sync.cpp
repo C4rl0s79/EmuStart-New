@@ -191,9 +191,8 @@ TEST_CASE("6c-2: nazwy, ktorych Windows nie zapisze, nie ruszaja folderu gry", "
     const std::string sha = es::crypto::to_hex(es::crypto::sha256(std::string_view("x")));
     std::int64_t base = 0;
     // Stany w paczce zapisów nadpisałyby stany gracza bez kopii.
-    for (const Names& names :
-         {Names{"NUL.srm"}, Names{"karty/com1"}, Names{"Ż.srm", "ż.srm"}, Names{"States/gra.state"},
-          Names{".przed-gra/gra.state"}, Names{"WHDLoad/Devs/Kickstarts/kick.rom"}}) {
+    for (const Names& names : {Names{"NUL.srm"}, Names{"karty/com1"}, Names{"Ż.srm", "ż.srm"},
+                               Names{"States/gra.state"}, Names{".przed-gra/gra.state"}}) {
         api::SaveCommit c{{kGame.family, kGame.core, 1, api::SaveKind::saves}, base, {}};
         for (const std::string& n : names) {
             c.files.push_back({n, 1, 1, {sha}});
@@ -217,6 +216,61 @@ TEST_CASE("6c-2: nazwy, ktorych Windows nie zapisze, nie ruszaja folderu gry", "
         CHECK(r.error().code == app::ClientErrc::protocol);
         CHECK_FALSE(fs::exists(a.dir()));
     }
+}
+
+TEST_CASE("6c-3b: pliki systemowe WHDLoad nie sa zapisem gry", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    a.put("WHDLoad/C/WHDLoad", "program");
+    a.put("WHDSaves/Gra/wynik", "100");
+    // Paczka sprzed zmiany: serwer ma oba pliki.
+    const std::string sha = es::crypto::to_hex(es::crypto::sha256(std::string_view("x")));
+    const api::SaveCommit old{{kGame.family, kGame.core, 1, api::SaveKind::saves},
+                              0,
+                              {{"WHDLoad/C/WHDLoad", 1, 1, {sha}}, {"WHDSaves/Gra/wynik", 1, 1, {sha}}}};
+    const auto commit = [&] {
+        return session.send({bhttp::verb::post, "/api/v1/me/saves/" + kGame.key, api::to_json(old), {}});
+    };
+    REQUIRE(commit().value().result_int() == 200);
+    net::Request put{bhttp::verb::put, "/api/v1/me/save-chunks/" + sha, "x", {}};
+    put.content_type = "application/octet-stream";
+    REQUIRE(session.send(put).value().result_int() == 204);
+    REQUIRE(commit().value().result_int() == 200);
+
+    Computer b(f, session, "b");
+    CHECK_FALSE(b.run());
+    CHECK(b.files() == std::map<std::string, std::string>{{"WHDSaves/Gra/wynik", "x"}});
+    REQUIRE(a.run());
+    CHECK_FALSE(a.run(SaveChoice::local));
+    CHECK(a.files().contains("WHDLoad/C/WHDLoad"));  // na dysku zostaje, tylko nie jest wysyłany
+    CHECK_FALSE(b.run());
+    CHECK(b.files() == std::map<std::string, std::string>{{"WHDSaves/Gra/wynik", "100"}});
+}
+
+TEST_CASE("6c-3b: paczka z samymi plikami WHDLoad nie zastepuje zapisow gracza", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    a.put("WHDSaves/Gra/wynik", "100");
+    const std::string sha = es::crypto::to_hex(es::crypto::sha256(std::string_view("x")));
+    net::Request put{bhttp::verb::put, "/api/v1/me/save-chunks/" + sha, "x", {}};
+    put.content_type = "application/octet-stream";
+    const api::SaveCommit old{
+        {kGame.family, kGame.core, 1, api::SaveKind::saves}, 0, {{"WHDLoad/C/WHDLoad", 1, 1, {sha}}}};
+    const auto commit = [&] {
+        return session.send({bhttp::verb::post, "/api/v1/me/saves/" + kGame.key, api::to_json(old), {}});
+    };
+    REQUIRE(commit().value().result_int() == 200);
+    REQUIRE(session.send(put).value().result_int() == 204);
+    REQUIRE(commit().value().result_int() == 200);
+
+    CHECK_FALSE(a.run());  // bez pytania
+    CHECK(a.files() == std::map<std::string, std::string>{{"WHDSaves/Gra/wynik", "100"}});
+    CHECK(a.backups() == 0);
+    Computer b(f, session, "b");
+    CHECK_FALSE(b.run());
+    CHECK(b.files() == a.files());
 }
 
 TEST_CASE("6c-2: wolny numer stanu w kazdym emulatorze", "[fast][client]") {

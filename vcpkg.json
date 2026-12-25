@@ -24,7 +24,8 @@
     "nayuki-qr-code-generator",
     "openssl",
     "sqlite3",
-    "zlib"
+    "zlib",
+    "zstd"
   ],
   "features": {
     "client": {
