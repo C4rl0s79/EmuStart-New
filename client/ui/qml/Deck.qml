@@ -141,7 +141,7 @@ Item {
         id: strip
         objectName: "deckStrip"
         host: deck
-        x: deck.area.x + Math.round((deck.area.width - width) / 2)
+        x: deck.area.x + Math.round((deck.area.width - deck.stripWidth) / 2)
         y: deck.area.y
         width: deck.stripWidth
         height: deck.stripHeight
@@ -150,7 +150,7 @@ Item {
         id: panel
         objectName: "deckPanel"
         host: deck
-        x: deck.area.x + Math.round((deck.area.width - width) / 2)
+        x: deck.area.x + Math.round((deck.area.width - deck.panelWidth) / 2)
         y: deck.panelY
         width: deck.panelWidth
         height: Math.min(deck.panelMax, naturalHeight)
