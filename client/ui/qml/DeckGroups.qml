@@ -50,6 +50,7 @@ Window {
         font.family: Theme.bodyFont
         font.pixelSize: 15
         wrapMode: Text.Wrap
+        textFormat: Text.PlainText
     }
 
     ListView {
