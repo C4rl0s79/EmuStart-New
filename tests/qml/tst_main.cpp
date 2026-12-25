@@ -152,6 +152,7 @@ public:
     Q_INVOKABLE void failGame(const QString& id, const QString& message) {
         es::ui::AppState::instance()->failGame(id, message);
     }
+    Q_INVOKABLE void clearMessage() { es::ui::AppState::instance()->setJobFinished(true, {}); }
     Q_INVOKABLE void motion(bool on, bool ownHero = false) {
         using es::api::ArtProvider;
         using es::api::MediaKind;
