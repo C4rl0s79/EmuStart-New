@@ -1,8 +1,8 @@
 #pragma once
 
-// Rdzeń klienta na wątku roboczym (ARCHITECTURE §5): sieć, `client.sqlite` (jedyny piszący) i długie operacje
-// (instalacja, gra) nigdy na wątku UI. Polecenia przychodzą kolejką Qt, wyniki wracają sygnałami; postęp co ≥
-// 250 ms.
+// Rdzeń klienta na wątku roboczym (ARCHITECTURE §5): `client.sqlite` i polecenia gracza nigdy na wątku UI, a
+// długie zadania (8-33) i zapytania do sieci (8-36) w osobnych wątkach, każdy z własnym połączeniem z bazą.
+// Polecenia przychodzą kolejką Qt, wyniki wracają sygnałami; postęp co ≥ 250 ms.
 
 #include "es/api/dto.hpp"
 #include "es/cli/app/art_sources.hpp"
@@ -19,8 +19,10 @@
 #include "es/cli/app/system_logos.hpp"
 #include "es/cli/app/update_scheduler.hpp"
 #include "es/cli/infra/accounts.hpp"
+#include "es/net/events_client.hpp"
 #include "es/net/public_https.hpp"
 #include "es/storage/secret_store.hpp"
+#include "es/ui/art_run.hpp"
 #include "es/ui/group_tree.hpp"
 
 #include <QHash>
@@ -220,13 +222,9 @@ private:
     void applyLanguages();
     void restartArt();
     void artFailed(const std::string& message);
-    [[nodiscard]] bool startArt();
     void artSlice();
     void stopArt();
-    // Serie gier (7-7c) równolegle z grafikami; zapytania paczki idą w osobnym wątku. true = praca trwa.
-    [[nodiscard]] bool startSeries();
     void showArtProgress();
-    [[nodiscard]] bool seriesSlice();
     void stopSeries();
     [[nodiscard]] std::map<std::string, std::string> pictures(api::MediaKind kind);
     void queueLogos(const std::vector<api::LibraryItem>& items);
@@ -246,8 +244,6 @@ private:
     void catchUp();
     void setOnline(bool online);
     void runScheduler(bool force);
-    // `page`: błąd należy do otwartej strony gry, a nie do paska zadań.
-    [[nodiscard]] std::optional<cli::app::GameView> view(const QString& gameId, bool page = false);
     // Długie zadania (8-33) idą po jednym w osobnym wątku, z własną bazą i usługami; ten wątek zostaje wolny
     // dla poleceń gracza.
     struct Services {
@@ -266,6 +262,74 @@ private:
         QString game_title;
     };
     [[nodiscard]] Services makeServices(db::Database& db);
+    // Jedno połączenie z serwerem. Praca w wątkach sieci trzyma swoje, więc nowa sesja nie czeka na starą, a
+    // wynik starej przepada (8-36).
+    struct Link {
+        Link(std::shared_ptr<cli::app::Session> s, db::Database p, db::Database b,
+             const std::filesystem::path& data)
+            : session(std::move(s)),
+              player_db(std::move(p)),
+              back_db(std::move(b)),
+              cache(back_db),
+              sync(*session, cache),
+              media(*session, back_db, data / "images"),
+              series_art(data / "images", data / "series-art.json") {}
+        std::shared_ptr<cli::app::Session> session;
+        std::atomic<bool> closed{false};
+        // Zmiany zapisane w bazie do początku wysyłki idą jedną wysyłką.
+        std::atomic<bool> settings_asked{false};
+        std::atomic<bool> collections_asked{false};
+        db::Database player_db;  // `player_net_`
+        Services player;
+        db::Database back_db;  // `back_net_`
+        Services back;
+        cli::infra::LibraryCache cache;
+        cli::app::LibrarySync sync;
+        cli::app::MediaSync media;
+        cli::app::SeriesArt series_art;
+        std::unique_ptr<net::EventsClient> events;
+    };
+    // Wątek zapytań do sieci: po jednym, w kolejności zgłoszeń. Czeka na nie najwyżej następne zapytanie tego
+    // samego wątku, nigdy polecenia gracza.
+    struct Lane {
+        QThread thread;
+        QObject* side = nullptr;  // żyje w `thread`
+    };
+    void away(Lane& lane, std::function<void()> work, std::function<void()> done);
+    // `work(Link&)` w wątku `lane`, `done(wynik)` w tym, o ile połączenie jest wciąż to samo.
+    template <class Work, class Done>
+    void ask(Lane& lane, Work work, Done done);
+    // `f`, gdy nic już nie pracuje na danych poprzedniej sesji.
+    void settled(std::function<void()> f);
+    void opened(const cli::app::ClientResult<std::int64_t>& synced);
+    void closeLink();
+    [[nodiscard]] static cli::app::ClientResult<cli::app::GameView> viewOf(db::Database& db, Services& s,
+                                                                           const std::string& game);
+    // Zapis wyboru gracza na serwerze; po nim strona gry od nowa.
+    void change(const QString& gameId, std::function<cli::app::ClientResult<void>(Link&)> op);
+    void publishGame(const QString& gameId, const cli::app::GameView& v, bool savesUnknown);
+    void publishSystemEmulators(const cli::app::ClientResult<api::SystemEmulatorList>& list);
+    void planMedia(bool first);
+    void mediaStep(const cli::app::ClientResult<cli::app::MediaSync::Batch>& batch);
+    void mediaOver(bool ok, const QString& message, bool quiet = false);
+    void queueSeriesArt();
+    void seriesArtStep(const cli::app::ClientResult<cli::app::SeriesArt::Got>& got);
+    void seriesStep(const SeriesRun::Step& s);
+    void artStep(const ArtRun::Step& s);
+    void installRuntime(std::vector<api::RuntimePackage> items);
+    void keyChecked(const QString& provider, cli::app::KeyCheck r);
+    void raChecked(cli::app::KeyCheck r);
+    void publishEmuSettings(const cli::app::ClientResult<std::vector<cli::app::Launcher::EmuSettings>>& all);
+    struct Pumped {
+        bool failed = false;  // próba połączenia
+        bool connected = false;
+        bool unreachable = false;
+        bool lost = false;
+        bool revoked = false;
+    };
+    [[nodiscard]] static Pumped pump(Link& l);
+    void pumped(const Pumped& p);
+    void enrolled(const cli::infra::DeviceIdentity& id, const QString& login);
     // `f` w tym wątku, gdy żadne zadanie nie trwa; inaczej po nim, w kolejności zgłoszeń.
     void exclusive(std::function<void()> f);
     void nextJob();
@@ -283,15 +347,16 @@ private:
 
     std::filesystem::path root_;
     std::unique_ptr<cli::infra::ClientRoot> client_root_;
-    std::unique_ptr<cli::app::Session> session_;
+    std::shared_ptr<cli::app::Session> session_;
+    std::shared_ptr<Link> link_;  // brak = ekran rejestracji
+    bool link_open_ = false;      // znany wynik pierwszej synchronizacji
     std::unique_ptr<db::Database> db_;
     std::unique_ptr<cli::infra::AccountStore> accounts_;
     // Jedyne miejsce sprawdzania PIN-u (6d-4): pusty wynik = przyjęty, inaczej komunikat.
     [[nodiscard]] QString checkPin(qint64 id, const QString& pin);
     qint64 pin_ready_ = 0;  // stan sprawdzania PIN-u (6d-4)
     std::unique_ptr<cli::infra::LibraryCache> cache_;
-    std::unique_ptr<cli::app::LibrarySync> sync_;
-    std::unique_ptr<cli::app::MediaSync> media_;
+    std::unique_ptr<cli::app::MediaSync> media_;  // tylko lista grafik z bazy
     // Pobieranie grafik porcjami między poleceniami z UI (5e-6).
     std::vector<api::MediaPlanItem> media_queue_;
     std::size_t media_pos_ = 0;
@@ -301,15 +366,13 @@ private:
     int media_rounds_ = 0;
     bool media_running_ = false;
     bool media_resynced_ = false;
-    std::unique_ptr<net::PublicHttpsClient> art_api_;
-    std::unique_ptr<net::PublicHttpsClient> art_files_;
-    std::unique_ptr<cli::app::ArtSync> art_;
+    std::shared_ptr<ArtRun> art_;
+    std::shared_ptr<SeriesRun> series_;
+    ArtRun::Step art_step_;  // liczniki po ostatnim kroku
+    SeriesRun::Step series_step_;
     QTimer* art_timer_ = nullptr;
-    std::unique_ptr<cli::app::SeriesSync> series_;
-    std::function<cli::app::SeriesResult(std::vector<cli::app::SeriesGame>)> series_ask_;
-    std::shared_ptr<net::PublicHttpsClient> series_http_;
-    std::atomic<bool> series_stop_{false};
-    std::future<cli::app::SeriesResult> series_result_;  // po `series_stop_`: niszczenie czeka na wątek
+    bool art_busy_ = false;  // krok w wątku sieci
+    bool art_due_ = false;   // zlecone w czasie kroku
     bool series_due_ = false;
     std::chrono::steady_clock::time_point art_resume_;  // przerwa po limicie dostawcy, gdy trwają serie
     bool art_over_ = false;                             // grafiki skończone, trwają jeszcze serie
@@ -317,15 +380,15 @@ private:
     // Logo platform z biblioteki, po jednym na przebieg pętli zdarzeń; błąd kończy do następnej biblioteki.
     std::vector<const cli::app::SystemLogo*> logo_queue_;
     QHash<QString, QString> logos_;
-    std::unique_ptr<net::PublicHttpsClient> logo_http_;
+    bool logo_busy_ = false;
+    std::unique_ptr<net::PublicHttpsClient> logo_http_;  // tylko w `back_net_`
     // Ilustracje serii z serwera, po jednej na przebieg pętli zdarzeń.
     std::unique_ptr<cli::app::SeriesArt> series_art_;
     std::vector<api::SeriesArtItem> series_art_queue_;
-    std::size_t series_art_total_ = 0;          // 0 = nic się nie pobiera
-    std::optional<storage::SecretStore> keys_;  // brak = plik uszkodzony albo z innego komputera
-    // Emulatory, rdzenie i BIOS-y w tle, po jednym pakiecie (ADR 0018).
-    std::unique_ptr<cli::app::RuntimeProvisioner> provisioner_;
+    std::size_t series_art_total_ = 0;              // 0 = nic się nie pobiera
+    std::optional<storage::SecretStore> keys_;      // brak = plik uszkodzony albo z innego komputera
     es::api::SystemEmulatorList system_emulators_;  // ostatnio pokazane, z nich wybiera gracz
+    // Emulatory, rdzenie i BIOS-y w tle, po jednym pakiecie (ADR 0018).
     std::vector<api::RuntimePackage> runtime_queue_;
     std::size_t runtime_pos_ = 0;
     double runtime_done_ = 0;
@@ -336,31 +399,34 @@ private:
     std::unique_ptr<cli::app::PackageInstaller> installer_;
     std::unique_ptr<cli::app::Launcher> launcher_;
     void publishSaves(const QString& gameId, const QString& message);
+    void loadSaves(Link& l, const QString& gameId, const QString& message);
     [[nodiscard]] QString savePicture(const std::filesystem::path& picture);
-    // Plik stanu → rozmiar, czas i gotowy obrazek (pusty = nie ma): stany PS2 mają setki MB.
+    std::optional<cli::app::SaveGame> shown_saves_;  // ostatnio pokazany ekran zapisów
+    // Plik stanu → rozmiar, czas i gotowy obrazek (pusty = nie ma): stany PS2 mają setki MB. Tylko w
+    // `player_net_`.
     std::map<std::filesystem::path, std::tuple<std::uintmax_t, std::filesystem::file_time_type, QString>>
         save_pictures_;
     cli::app::WindowsRegistry registry_;
     cli::app::Elevate elevate_;
-    std::unique_ptr<cli::app::GogFinalizer> finalizer_;
     std::weak_ptr<cli::app::ElevatedSession> elevated_;  // sesja podniesienia bieżącej instalacji (5c-23)
-    std::unique_ptr<cli::app::GameActions> actions_;
-    std::unique_ptr<net::EventsClient> events_;
+    bool connected_ = false;                             // kanał zdarzeń otwarty
+    bool pump_busy_ = false;
     std::unique_ptr<cli::infra::UpdateStore> updates_;
     std::map<std::string, cli::app::FoundGame> found_;  // klucz gry → folder bez wpisu w bazie
-    std::unique_ptr<cli::app::ClientUpdater> updater_;
     std::optional<cli::app::ClientRelease> release_;
     std::chrono::steady_clock::time_point program_check_{};  // następne pytanie o wersję programu
     std::unique_ptr<cli::app::UpdateScheduler> scheduler_;
-    std::unique_ptr<cli::app::DeviceApprovals> approvals_;
+    bool poll_busy_ = false;
     bool admin_ = true;  // do pierwszego 403 z /devices/pending
     QTimer* hourly_ = nullptr;
     QTimer* pending_ = nullptr;
     QTimer* steam_ = nullptr;
     std::optional<std::filesystem::path> steam_folder_;
     std::optional<std::int64_t> published_rev_;
-    std::optional<api::AccountPreferences> prefs_;  // puste, dopóki serwer nie odpowie
-    bool online_ = false;                           // bez serwera biblioteka to tylko zainstalowane gry
+    std::optional<api::AccountPreferences> prefs_;       // puste, dopóki serwer nie odpowie
+    std::optional<api::AccountPreferences> prefs_next_;  // wysyłane; następna zmiana liczy od nich
+    QHash<QString, int> key_try_;  // dostawca → ostatnia zmiana klucza: sprawdzanie starszej nie zapisze
+    bool online_ = false;          // bez serwera biblioteka to tylko zainstalowane gry
     std::chrono::steady_clock::time_point next_connect_{};
     std::chrono::milliseconds reconnect_base_;
     std::chrono::milliseconds reconnect_;  // rośnie po nieudanych próbach
@@ -368,6 +434,8 @@ private:
     QTimer* pump_ = nullptr;
     std::atomic<bool> cancel_{false};
     std::atomic<bool> stopping_{false};
+    std::atomic<bool> enroll_cancel_{false};
+    std::atomic<int> page_{0};  // strona gry, o którą gracz pytał ostatnio
     std::atomic<cli::app::GameMenuAction> game_menu_{cli::app::GameMenuAction::none};
     std::unique_ptr<db::Database> job_db_;
     std::unique_ptr<cli::infra::UpdateStore> job_updates_;
@@ -382,6 +450,8 @@ private:
     QString shown_game_;              // ostatnio otwarta strona gry
     QThread job_thread_;
     QObject* job_side_ = nullptr;  // żyje w `job_thread_`
+    Lane player_net_;              // na co patrzy albo co zmienia gracz
+    Lane back_net_;                // synchronizacja, grafiki, serie, zdarzenia
 };
 
 }  // namespace es::ui

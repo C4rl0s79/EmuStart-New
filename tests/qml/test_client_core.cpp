@@ -11,11 +11,26 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <boost/asio/as_tuple.hpp>
+#include <boost/asio/awaitable.hpp>
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/co_spawn.hpp>
+#include <boost/asio/detached.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/steady_timer.hpp>
+#include <boost/asio/use_awaitable.hpp>
+#include <boost/asio/write.hpp>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
 #include <functional>
+#include <memory>
 #include <regex>
 #include <string>
+#include <thread>
 
 using namespace es_cli_test;
 namespace infra = es::cli::infra;
@@ -24,6 +39,87 @@ namespace infra = es::cli::infra;
 es::cli::app::ElevatedRun no_uac(const std::filesystem::path& /*exe*/, const std::wstring& /*args*/) {
     return {};
 }
+
+// Odpowiedzi sieci wracają do pętli zdarzeń (8-36).
+bool pump(const std::function<bool()>& done, std::chrono::milliseconds limit = std::chrono::seconds(60)) {
+    const auto until = std::chrono::steady_clock::now() + limit;
+    while (!done() && std::chrono::steady_clock::now() < until) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    return done();
+}
+
+// Wolna sieć: przekazuje połączenia do serwera, a każdą porcję odpowiedzi zatrzymuje na `delay` ms.
+class SlowNet {
+public:
+    explicit SlowNet(std::uint16_t server) : server_(server) {
+        boost::asio::co_spawn(io_, accept(), boost::asio::detached);
+        thread_ = std::thread([this] { io_.run(); });
+    }
+    SlowNet(const SlowNet&) = delete;
+    SlowNet& operator=(const SlowNet&) = delete;
+    SlowNet(SlowNet&&) = delete;
+    SlowNet& operator=(SlowNet&&) = delete;
+    ~SlowNet() {
+        io_.stop();
+        thread_.join();
+    }
+    [[nodiscard]] std::uint16_t port() const { return port_; }
+    std::atomic<int> delay{0};
+
+private:
+    using Tcp = boost::asio::ip::tcp;
+    using Socket = std::shared_ptr<Tcp::socket>;
+    static constexpr auto kUse = boost::asio::as_tuple(boost::asio::use_awaitable);
+
+    boost::asio::awaitable<void> accept() {
+        for (;;) {
+            auto [ec, client] = co_await acceptor_.async_accept(kUse);
+            if (ec) {
+                co_return;
+            }
+            boost::asio::co_spawn(io_, join(std::make_shared<Tcp::socket>(std::move(client))),
+                                  boost::asio::detached);
+        }
+    }
+    boost::asio::awaitable<void> join(Socket client) {
+        const auto server = std::make_shared<Tcp::socket>(io_);
+        const auto [ec] =
+            co_await server->async_connect({boost::asio::ip::make_address("127.0.0.1"), server_}, kUse);
+        if (!ec) {
+            boost::asio::co_spawn(io_, copy(client, server, false), boost::asio::detached);
+            co_await copy(server, client, true);
+        }
+    }
+    boost::asio::awaitable<void> copy(Socket from, Socket to, bool slow) {
+        std::array<char, 16384> data{};
+        boost::asio::steady_timer timer(io_);
+        for (;;) {
+            const auto [ec, n] = co_await from->async_read_some(boost::asio::buffer(data), kUse);
+            if (ec) {
+                break;
+            }
+            if (slow && delay > 0) {
+                timer.expires_after(std::chrono::milliseconds(delay));
+                co_await timer.async_wait(kUse);
+            }
+            const auto [failed, sent] =
+                co_await boost::asio::async_write(*to, boost::asio::buffer(data.data(), n), kUse);
+            if (failed) {
+                break;
+            }
+        }
+        boost::system::error_code ignored;
+        ignored = from->close(ignored);
+        ignored = to->close(ignored);
+    }
+
+    boost::asio::io_context io_;
+    Tcp::acceptor acceptor_{io_, {boost::asio::ip::make_address("127.0.0.1"), 0}};
+    std::uint16_t port_ = acceptor_.local_endpoint().port();
+    std::uint16_t server_;
+    std::thread thread_;
+};
 
 TEST_CASE("7-26: skok do litery i do roku", "[fast][client]") {
     std::vector<es::api::LibraryItem> items;
@@ -100,7 +196,7 @@ TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala bibliote
     const std::vector<std::string> local{"gog:100"};
 
     core.start(QString::fromStdWString(root.wstring()));
-    CHECK(phase == QStringLiteral("ready"));
+    REQUIRE(wait_for([&] { return phase == QStringLiteral("ready"); }));
     CHECK(games == all);
 
     // Połączenie od nowa: rezygnacja wraca do tego samego serwera, bez zmiany pliku urządzenia.
@@ -203,7 +299,7 @@ TEST_CASE("6d-1: wybor gracza, PIN i nowy gracz", "[fast][client]") {
     };
     {
         Run one(root);
-        CHECK(one.phase == QStringLiteral("ready"));  // jeden gracz: bez pytania
+        REQUIRE(pump([&] { return one.phase == QStringLiteral("ready"); }));  // jeden gracz: bez pytania
         CHECK_FALSE(one.player["name"].toString().isEmpty());
         CHECK(one.player["others"].toInt() == 0);
         one.core.setPin(QStringLiteral("1234"));
@@ -245,7 +341,7 @@ TEST_CASE("6d-1: wybor gracza, PIN i nowy gracz", "[fast][client]") {
         Run asked(root);
         asked.core.choosePlayer(1, QStringLiteral("1234"));
         asked.core.choosePlayer(1, QStringLiteral("1234"));
-        REQUIRE(asked.phase == QStringLiteral("ready"));
+        REQUIRE(pump([&] { return asked.phase == QStringLiteral("ready"); }));
         asked.core.setPin({});  // bez obecnego PIN-u nie znika
         asked.core.setPin(QStringLiteral("5678"), QStringLiteral("9999"));
         asked.core.setPin({}, QStringLiteral("1234"));
@@ -257,7 +353,7 @@ TEST_CASE("6d-1: wybor gracza, PIN i nowy gracz", "[fast][client]") {
         Run asked(root);
         asked.core.choosePlayer(1, QStringLiteral("1234"));
         asked.core.choosePlayer(1, QStringLiteral("1234"));
-        REQUIRE(asked.phase == QStringLiteral("ready"));
+        REQUIRE(pump([&] { return asked.phase == QStringLiteral("ready"); }));
         asked.core.setPin({}, QStringLiteral("1234"));
         CHECK(asked.player["pin"].toBool());
         CHECK(asked.phase == QStringLiteral("ready"));  // odmowa nie wraca do wyboru gracza
@@ -272,7 +368,7 @@ TEST_CASE("6d-1: wybor gracza, PIN i nowy gracz", "[fast][client]") {
     }
     {
         Run back(root);  // rezygnacja: niedokończony gracz znika
-        CHECK(back.phase == QStringLiteral("ready"));
+        CHECK(pump([&] { return back.phase == QStringLiteral("ready"); }));
     }
     {
         Run add(root, QStringLiteral("players"));
@@ -288,7 +384,7 @@ TEST_CASE("6d-1: wybor gracza, PIN i nowy gracz", "[fast][client]") {
                                             "port=" + std::to_string(f.port()));
         add.core.enroll(QString::fromStdString(uri), QStringLiteral("alice"),
                         QString::fromStdString(std::string(kHaslo)), QStringLiteral("Laptop"));
-        REQUIRE(add.phase == QStringLiteral("ready"));
+        REQUIRE(pump([&] { return add.phase == QStringLiteral("ready"); }));
         auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
         CHECK(db.query_text("SELECT title FROM art_match").value() == "Gra");  // kopia przetrwała rejestrację
     }
@@ -297,14 +393,14 @@ TEST_CASE("6d-1: wybor gracza, PIN i nowy gracz", "[fast][client]") {
         REQUIRE(two.phase == QStringLiteral("accounts"));
         REQUIRE(two.players.size() == 2);
         two.core.choosePlayer(2, {});
-        CHECK(two.phase == QStringLiteral("ready"));
+        CHECK(pump([&] { return two.phase == QStringLiteral("ready"); }));
         CHECK(two.player["others"].toInt() == 1);
         two.core.removePlayer(0);
         CHECK(two.relaunch);
         CHECK(two.player["others"].toInt() == 1);  // znika dopiero przy starcie
     }
     Run last(root);
-    CHECK(last.phase == QStringLiteral("ready"));
+    CHECK(pump([&] { return last.phase == QStringLiteral("ready"); }));
 }
 
 TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania ida po kolei",
@@ -339,13 +435,6 @@ TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania id
         const auto client = infra::ClientRoot::open(root).value();
         REQUIRE(infra::save_device(client.device_file(), enrolled(f)).has_value());
     }
-    const auto pump = [](const std::function<bool()>& done) {
-        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(60);
-        while (!done() && std::chrono::steady_clock::now() < until) {
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
-        }
-        return done();
-    };
     const auto state_of = [&](const std::string& id) {
         auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
         auto s = db.prepare("SELECT state FROM packages_installed WHERE package_id = ?1");
@@ -374,7 +463,6 @@ TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania id
         core.setSetting("profile", "tv");
         CHECK(profile == "tv");
         core.openGame("gog:8");
-        CHECK(opened == "gog:8");
         core.setCollection("gog:8", "Teraz", true);
         bool ended = false;
         QObject::connect(&core, &es::ui::ClientCore::playEnded,
@@ -386,7 +474,8 @@ TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania id
 
         REQUIRE(pump([&] { return log.size() == 4; }));
         CHECK(log == std::vector<std::string>{"start gog:7", "koniec", "start gog:8", "koniec"});
-        CHECK(opened == "gog:8");  // koniec pierwszej instalacji nie podmienił otwartej strony
+        CHECK(pump(
+            [&] { return opened == "gog:8"; }));  // koniec pierwszej instalacji nie podmienił otwartej strony
         CHECK(state_of("7") == "installed");
         CHECK(state_of("8") == "installed");
 
@@ -409,4 +498,125 @@ TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania id
     again.install("gog:7", {}, false, {}, {});
     REQUIRE(pump([&] { return ends == 1; }));
     CHECK(state_of("7") == "installed");
+}
+
+TEST_CASE("8-36: wolny serwer nie zatrzymuje polecen, a stara sesja nie zmienia nowej", "[fast][client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+
+    Fixture f;
+    {
+        auto db = open_server_db(f);
+        es::srv::infra::LibraryStore store(db);
+        for (const char* pid : {"100", "101"}) {
+            es::srv::domain::Game g;
+            g.title = std::string("Gra ") + pid;
+            g.sort_title = g.title;
+            REQUIRE(store.save_game(g, pid).has_value());
+        }
+    }
+    SlowNet net(f.port());
+    const auto root = f.dir.path / "klient";
+    {
+        const auto client = infra::ClientRoot::open(root).value();
+        auto id = enrolled(f);
+        id.endpoints.front().port = net.port();
+        REQUIRE(infra::save_device(client.device_file(), id).has_value());
+    }
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
+    QString phase;
+    QStringList phases;
+    QStringList opened;
+    QString sort;
+    es::ui::LibraryGroupsPtr groups;
+    using es::ui::ClientCore;
+    QObject::connect(&core, &ClientCore::phaseChanged, [&](const QString& p, const QString&) {
+        phase = p;
+        phases.append(p);
+    });
+    QObject::connect(&core, &ClientCore::gameLoaded,
+                     [&](const QVariantMap& g) { opened.append(g["gameId"].toString()); });
+    QObject::connect(&core, &ClientCore::groupsLoaded,
+                     [&](const es::ui::LibraryGroupsPtr& g) { groups = g; });
+    QObject::connect(&core, &ClientCore::settingsLoaded,
+                     [&](const QVariantMap& m) { sort = m["sort"].toString(); });
+    core.start(QString::fromStdWString(root.wstring()));
+    REQUIRE(pump([&] { return phase == QStringLiteral("ready"); }));
+    const auto count = [&](const char* sql) {
+        auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
+        return db.query_int(sql).value();
+    };
+
+    constexpr int kDelay = 400;
+    net.delay = kDelay;
+    using Clock = std::chrono::steady_clock;
+    Clock::duration worst{0};
+    const auto timed = [&](const std::function<void()>& f_) {
+        const auto from = Clock::now();
+        f_();
+        worst = std::max(worst, Clock::now() - from);
+    };
+    // Każde polecenie, które rozmawia z serwerem, oddaje wątek od razu.
+    timed([&] { core.openGame("gog:100"); });
+    timed([&] { core.openGame("gog:101"); });
+    timed([&] { core.setCollection("gog:100", "Wieczor", true); });
+    timed([&] { core.setSeries("gog:100", "own", "Pierwsza"); });
+    timed([&] { core.setSetting("library.sort", "new"); });
+    timed([&] { core.chooseVersion("gog:100", ""); });
+    timed([&] { core.chooseTask("gog:100", "x"); });
+    timed([&] { core.chooseEmulator("gog:100", "x"); });
+    timed([&] { core.openSystemEmulators(); });
+    timed([&] { core.chooseSystemEmulator("psx", ""); });
+    timed([&] { core.openSaves("gog:100"); });
+    timed([&] { core.openEmuSettings(); });
+    timed([&] { core.chooseArt("gog:100", "cover", false, "", ""); });
+    timed([&] { core.decideDevice(12345, false); });
+    timed([&] { core.setSetting("account.languages", "pl"); });
+    timed([&] { core.checkUpdatesNow(); });
+    CHECK(groups->collections.size() == 1);  // zmiana lokalna widoczna od razu
+    CHECK(sort == "new");
+
+    // Zmiana w czasie wysyłania poprzedniej nie ginie.
+    for (int i = 0; i < 12; ++i) {
+        const auto until = Clock::now() + std::chrono::milliseconds(150);
+        while (Clock::now() < until) {
+            timed([] { QCoreApplication::processEvents(QEventLoop::AllEvents, 5); });
+        }
+        timed([&] { core.setCollection("gog:100", "Wieczor", i % 2 != 0); });
+        timed([&] { core.setSetting("library.sort", i % 2 != 0 ? "old" : "size"); });
+        timed([&] { core.setSeries("gog:100", "own", i % 2 != 0 ? "Druga" : "Trzecia"); });
+    }
+    CHECK(worst < std::chrono::milliseconds(kDelay));
+    REQUIRE(pump([&] {
+        return count(
+                   "SELECT (SELECT count(*) FROM collections WHERE pending = 1) + (SELECT count(*) FROM "
+                   "series WHERE pending = 1) + (SELECT count(*) FROM setting_pending)") == 0;
+    }));
+    {
+        auto db = open_server_db(f);
+        CHECK(db.query_int("SELECT member FROM user_collections WHERE name = 'Wieczor'").value() == 1);
+        CHECK(db.query_text("SELECT value FROM user_settings WHERE key = 'library.sort'").value() == "old");
+        CHECK(db.query_text("SELECT series FROM game_series WHERE user_id > 0")
+                  .value()
+                  .value_or("")
+                  .find("Druga") != std::string::npos);
+    }
+    CHECK(sort == "old");
+    CHECK(pump([&] { return !opened.isEmpty(); }));
+    CHECK_FALSE(opened.contains("gog:100"));  // odpowiedź na wcześniejsze kliknięcie jest już nieważna
+
+    // Koniec sesji w trakcie zapytania: bez czekania i bez późniejszych wyników.
+    opened.clear();
+    core.openGame("gog:100");
+    const auto from = Clock::now();
+    core.startEnroll();
+    CHECK(Clock::now() - from < std::chrono::milliseconds(kDelay));
+    phases.clear();
+    pump([] { return false; }, std::chrono::milliseconds(5 * kDelay));
+    CHECK(phases.isEmpty());
+    CHECK(opened.isEmpty());
+    core.cancelEnroll();
+    CHECK(pump([&] { return phase == QStringLiteral("ready"); }));
 }

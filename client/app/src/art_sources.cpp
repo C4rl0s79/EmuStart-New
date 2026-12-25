@@ -69,22 +69,17 @@ std::string art_key_name(api::ArtProvider provider) {
     return "art." + std::string(api::to_string(provider));
 }
 
-KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provider, std::string_view key,
-                            const ArtSend& send) {
+KeyCheck check_key(api::ArtProvider provider, std::string_view key, const ArtSend& send) {
     if (!valid_key(key) || std::ranges::find(kSources, provider, &ArtSource::provider) == kSources.end()) {
         return KeyCheck::malformed;
     }
-    const auto save = [&] {
-        return keys.set(art_key_name(provider), storage::SecretValue(std::string(key))) ? KeyCheck::saved
-                                                                                        : KeyCheck::not_saved;
-    };
     if (provider == api::ArtProvider::igdb) {
         const auto colon = key.find(':');  // „Client ID:Client Secret”
         if (colon == 0 || colon == std::string_view::npos || colon + 1 == key.size()) {
             return KeyCheck::malformed;
         }
         const auto rows = igdb(storage::SecretValue(std::string(key)), send)("games", "fields id; limit 1;");
-        return rows                                         ? save()
+        return rows                                         ? KeyCheck::saved
                : rows.error().why == ArtFail::Why::rejected ? KeyCheck::rejected
                                                             : KeyCheck::unavailable;
     }
@@ -112,7 +107,16 @@ KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provide
     if (provider == api::ArtProvider::thegamesdb && !tgdb_key_known(res->body())) {
         return KeyCheck::rejected;
     }
-    return save();
+    return KeyCheck::saved;
+}
+
+KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provider, std::string_view key,
+                            const ArtSend& send) {
+    const KeyCheck found = check_key(provider, key, send);
+    return found != KeyCheck::saved ||
+                   keys.set(art_key_name(provider), storage::SecretValue(std::string(key)))
+               ? found
+               : KeyCheck::not_saved;
 }
 
 }  // namespace es::cli::app

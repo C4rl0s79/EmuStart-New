@@ -251,8 +251,20 @@ ClientResult<void> ArtSync::push() {
             return fail(ClientErrc::protocol,
                         "zapis wyboru odrzucony (" + std::to_string(res->result_int()) + ")");
         }
+        // Tylko wysłane wartości: gracz mógł w tym czasie wybrać inną grafikę (8-36).
         for (const api::ArtChoice& c : report.items) {
-            if (auto r = save_choice(*db_, c, false); !r) {
+            if (auto r = c.provider
+                             ? write(*db_,
+                                     db::Sql("UPDATE art_choice SET pending = 0 WHERE target = ?1 AND "
+                                             "kind = ?2 AND animated = ?3 AND manual = ?4 AND provider "
+                                             "= ?5 AND ref = ?6"),
+                                     [&](Bind& b) {
+                                         b.text(c.target).text(api::to_string(c.kind));
+                                         b.num(c.animated).num(c.manual);
+                                         b.text(api::to_string(*c.provider)).text(c.ref);
+                                     })
+                             : save_choice(*db_, c, false);
+                !r) {
                 return r;
             }
         }

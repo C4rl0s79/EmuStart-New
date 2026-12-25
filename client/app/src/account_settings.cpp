@@ -78,7 +78,11 @@ ClientResult<void> push(Session& session, db::Database& db, const std::string& k
     if (res->result_int() != 204) {
         return fail(ClientErrc::protocol, "zapis odrzucony (" + std::to_string(res->result_int()) + ")");
     }
-    return write(db, db::Sql("DELETE FROM setting_pending WHERE key = ?1"), key, nullptr);
+    // Gracz mógł ją w czasie wysyłania zmienić (8-36): nowa wartość dalej czeka.
+    return write(db,
+                 db::Sql("DELETE FROM setting_pending WHERE key = ?1 AND EXISTS(SELECT 1 FROM settings s "
+                         "WHERE s.key = ?1 AND s.value = ?2)"),
+                 key, &value);
 }
 
 }  // namespace
@@ -158,7 +162,9 @@ ClientResult<bool> sync_settings(
         const bool same = mine != local->end() && mine->second == s.value;
         // Oczekująca, której serwer nie przyjął, wygrywa na tym komputerze.
         if (!same && shared_setting(s.key) && !pending->contains(s.key) && valid(s.key, s.value)) {
-            if (auto r = write(db, db::Sql("INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)"),
+            if (auto r = write(db,
+                               db::Sql("INSERT OR REPLACE INTO settings(key, value) SELECT ?1, ?2 WHERE NOT "
+                                       "EXISTS(SELECT 1 FROM setting_pending WHERE key = ?1)"),
                                s.key, &s.value);
                 !r) {
                 return std::unexpected(std::move(r.error()));

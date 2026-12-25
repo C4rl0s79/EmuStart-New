@@ -33,6 +33,8 @@ struct ArtSource {
 enum class KeyCheck { saved, malformed, rejected, unavailable, not_saved };
 
 using ArtSend = std::function<net::NetResult<net::Response>(const net::PublicRequest&)>;
+// Czy dostawca przyjmuje klucz (`saved` = tak); niczego nie zapisuje.
+[[nodiscard]] KeyCheck check_key(api::ArtProvider provider, std::string_view key, const ArtSend& send);
 // Pyta dostawcę, czy przyjmuje klucz, i dopiero wtedy zapisuje go w sejfie. Każdy inny wynik zostawia
 // poprzedni klucz.
 [[nodiscard]] KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provider,

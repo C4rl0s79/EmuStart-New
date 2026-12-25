@@ -11,6 +11,7 @@ qt_add_qml_module(es_ui
     include/es/ui/app_state.hpp
     include/es/ui/art_browser.hpp
     include/es/ui/art_motion.hpp
+    include/es/ui/art_run.hpp
     include/es/ui/client_core.hpp
     include/es/ui/autostart.hpp
     include/es/ui/deck_desktop.hpp
@@ -23,6 +24,7 @@ qt_add_qml_module(es_ui
     src/app_state.cpp
     src/art_browser.cpp
     src/art_motion.cpp
+    src/art_run.cpp
     src/client_core.cpp
     src/autostart.cpp
     src/deck_desktop.cpp
