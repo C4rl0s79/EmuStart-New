@@ -193,15 +193,17 @@ std::string picture_bytes(const fs::path& picture) {
     constexpr std::uintmax_t kDuckStationHead = std::uintmax_t{4} << 20U;  // obraz jest przed danymi stanu
     const std::string name = folded_name(common::utf8_of(picture.filename()));
     const bool ps2 = name.ends_with(".p2s");
-    std::error_code ec;
-    std::uintmax_t size = picture.empty() ? 0 : fs::file_size(picture, ec);
+    // Rozmiar przez strumień: `fs::file_size` daje fałszywy alarm analizatora clang-tidy w MSVC.
+    std::ifstream in(picture, std::ios::binary | std::ios::ate);
+    const std::streamoff end = in ? static_cast<std::streamoff>(in.tellg()) : 0;
+    std::uintmax_t size = end > 0 ? static_cast<std::uintmax_t>(end) : 0;
     if (name.ends_with(".sav")) {
         size = std::min(size, kDuckStationHead);
     }
-    if (ec || size == 0 || size > (ps2 ? kMaxState : kMaxPicture)) {
+    if (size == 0 || size > (ps2 ? kMaxState : kMaxPicture)) {
         return {};
     }
-    std::ifstream in(picture, std::ios::binary);
+    in.seekg(0);
     std::string out(static_cast<std::size_t>(size), '\0');
     if (!in.read(out.data(), static_cast<std::streamsize>(size))) {
         return {};
