@@ -148,6 +148,10 @@ class Setup : public QObject {
 public:
     // 7-12: animacje z dostawcy bez sieci. Wybrane okładki gog:1 i gog:2; `ownHero` = ręczne tło statyczne
     // gog:1.
+    Q_INVOKABLE void takeGame(const QVariantMap& game) { es::ui::AppState::instance()->takeGame(game); }
+    Q_INVOKABLE void failGame(const QString& id, const QString& message) {
+        es::ui::AppState::instance()->failGame(id, message);
+    }
     Q_INVOKABLE void motion(bool on, bool ownHero = false) {
         using es::api::ArtProvider;
         using es::api::MediaKind;

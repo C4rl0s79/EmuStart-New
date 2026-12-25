@@ -95,6 +95,7 @@ FocusScope {
             title: "Usunąć gracza " + (page.forgotten ? page.forgotten.label : "") + " z tego komputera?"
             note: "PIN-u nie da się odczytać. Po usunięciu dodaj gracza od nowa linkiem z serwera. Znikną jego ustawienia i klucze na tym komputerze; konto, gry i zapisy zostają."
             allowEmpty: true
+            careful: true
             confirmText: "USUŃ"
             onConfirmed: { var id = page.forgotten.id; page.forgotten = null; AppState.removePlayer(id) }
             onCanceled: page.forgotten = null

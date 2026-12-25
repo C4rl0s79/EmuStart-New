@@ -389,10 +389,8 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
         emit enrollErrorChanged();
         emit enrollingChanged();
     });
-    connect(core_, &ClientCore::gameLoaded, this, [this](const QVariantMap& game) {
-        game_ = game;
-        emit gameChanged();
-    });
+    connect(core_, &ClientCore::gameLoaded, this, &AppState::takeGame);
+    connect(core_, &ClientCore::gameFailed, this, &AppState::failGame);
     connect(core_, &ClientCore::gameMenuChanged, this, &AppState::setGameMenu);
     connect(core_, &ClientCore::saveConflict, this, &AppState::setSaveConflict);
     connect(core_, &ClientCore::savesLoaded, this, &AppState::setSaves);
@@ -401,14 +399,16 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
     connect(core_, &ClientCore::playEnded, this, &AppState::playEnded);
     connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
     connect(core_, &ClientCore::jobFinished, this, &AppState::setJobFinished);
-    connect(core_, &ClientCore::jobRunning, this, [this](bool running, const QString& game) {
-        job_running_ = running;
-        job_game_ = game;
-        if (running) {
-            job_message_.clear();
-        }
-        emit jobChanged();
-    });
+    connect(core_, &ClientCore::jobRunning, this,
+            [this](bool running, const QString& game, const QString& title) {
+                job_running_ = running;
+                job_game_ = game;
+                job_game_title_ = title;
+                if (running) {
+                    job_message_.clear();
+                }
+                emit jobChanged();
+            });
     connect(core_, &ClientCore::settingsLoaded, this, [this](const QVariantMap& m) {
         if (settings_sent_ > 0) {
             late_settings_ = m;  // starsze niż to, co gracz właśnie wybrał
@@ -543,7 +543,26 @@ void AppState::cancelEnroll() {
     post([c = core_] { c->cancelEnroll(); });
 }
 
+void AppState::takeGame(const QVariantMap& game) {
+    if (game.value(QStringLiteral("asked")).toString() != asked_game_) {
+        return;
+    }
+    game_ = game;
+    emit gameChanged();
+}
+void AppState::failGame(const QString& gameId, const QString& message) {
+    if (gameId != asked_game_) {
+        return;
+    }
+    if (game_.contains(QStringLiteral("gameId"))) {  // nieudane odświeżenie: ostatnie dane zostają
+        setJobFinished(false, message);
+        return;
+    }
+    game_ = {{QStringLiteral("failed"), message}};
+    emit gameChanged();
+}
 void AppState::openGame(const QString& gameId) {
+    asked_game_ = gameId;
     game_ = {};
     emit gameChanged();
     post([c = core_, gameId] { c->openGame(gameId); });

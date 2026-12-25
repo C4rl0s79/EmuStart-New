@@ -130,7 +130,7 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     CHECK(sessions == 1);
     CHECK(stages == std::vector<std::string>{"Konfiguracja gry"});  // pasek po plikach: nazwa etapu
     REQUIRE(notices.size() == 1);  // odmowa UAC: komunikat dla gracza zamiast cichego braku wpisów
-    CHECK(notices.front().find("następnym uruchomieniu") != std::string::npos);
+    CHECK(notices.front().find("następnym uruchomieniu gry") != std::string::npos);
     const fs::path dir = c.root.root / "games" / "Gra";
     CHECK(fs::exists(dir / "game.exe"));                   // install_dir z indeksu
     CHECK(fs::exists(dir / "__support" / "dosbox.conf"));  // plik wsparcia
@@ -145,6 +145,7 @@ TEST_CASE("GameActions: szczegoly z opisem, instalacja do games/<install_dir>, g
     CHECK(c.finalizer.state("gog:7").value() == std::optional<bool>(true));  // odmowa: HKLM do ponowienia
     v = c.actions.view(game_id).value();
     CHECK(v.state == app::PackageState::installed);
+    CHECK(v.unfinished);  // 8-35: strona gry mówi, że przygotowanie czeka na zgodę
 
     const auto played = c.actions.play(v);
     REQUIRE(played.has_value());

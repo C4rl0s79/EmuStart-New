@@ -65,6 +65,7 @@ class AppState : public QObject {
     Q_PROPERTY(bool jobActive READ jobActive NOTIFY jobChanged)
     // Gra, której dotyczy trwające zadanie; puste = całego programu albo praca w tle.
     Q_PROPERTY(QString jobGame READ jobGame NOTIFY jobChanged)
+    Q_PROPERTY(QString jobGameTitle READ jobGameTitle NOTIFY jobChanged)
     Q_PROPERTY(bool jobBackground READ jobBackground NOTIFY jobChanged)
     Q_PROPERTY(QString jobTitle READ jobTitle NOTIFY jobChanged)
     Q_PROPERTY(double jobDone READ jobDone NOTIFY jobChanged)
@@ -136,6 +137,10 @@ public:
     [[nodiscard]] QVariantMap game() const { return game_; }
     [[nodiscard]] bool jobActive() const noexcept { return job_active_; }
     [[nodiscard]] QString jobGame() const { return job_game_; }
+    [[nodiscard]] QString jobGameTitle() const { return job_game_title_; }
+    // Dane albo błąd strony gry (8-35): odpowiedź o grze, której ekran już nie pokazuje, jest pomijana.
+    void takeGame(const QVariantMap& game);
+    void failGame(const QString& gameId, const QString& message);
     [[nodiscard]] bool jobBackground() const noexcept { return job_background_; }
     [[nodiscard]] QString jobTitle() const { return job_title_; }
     [[nodiscard]] double jobDone() const noexcept { return job_done_; }
@@ -340,6 +345,8 @@ private:
     QString job_message_;
     bool job_running_ = false;  // zadanie gracza trwa (8-33)
     QString job_game_;
+    QString job_game_title_;
+    QString asked_game_;
     std::pair<int, int> group_tiles_{0, 0};  // kafle serii i kolekcji w panelu źródeł
     int settings_sent_ = 0;                  // ustawienia w drodze do zapisu
     std::optional<QVariantMap> late_settings_;

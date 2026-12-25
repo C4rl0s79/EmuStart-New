@@ -42,6 +42,7 @@ Item {
         maximumLineCount: 3
         text: AppState.jobActive
               ? (AppState.jobMessage !== "" ? AppState.jobMessage + "\n" : "") + AppState.jobTitle + (AppState.jobTotal > 0 ? ": " + bar.amount() + bar.etaText(AppState.jobEta) : "…")
+                + (AppState.jobGameTitle !== "" && !AppState.jobBackground ? "  ·  " + AppState.jobGameTitle : "")
               : (AppState.jobMessage.length > 0 ? AppState.jobMessage
                  : bar.animating ? "Przygotowuję animacje: " + AppState.motion.preparing + "…" : "Zadania: brak aktywnych  ·  Gier: " + AppState.library.count)
         color: !AppState.jobActive && AppState.jobMessage.length > 0 ? Theme.text : Theme.textMuted

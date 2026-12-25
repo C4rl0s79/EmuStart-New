@@ -1,6 +1,6 @@
 import QtQuick
 
-// Strona gry (8-13): logo, główna akcja zależna od stanu pakietu (GRAJ, ZAINSTALUJ, PRZYŁĄCZ, WZNÓW, w trakcie zadania
+// Strona gry (8-13): logo, główna akcja zależna od stanu pakietu (GRAJ, ZAINSTALUJ, gra z dysku, WZNÓW, w trakcie zadania
 // ANULUJ), pod nią wszystkie czynności i opis, z prawej ramka ze szczegółami. X = ulubione, B wraca. Wybór (języki, DLC,
 // extras) i to, co usunąć, w osobnych oknach (`OptionsDialog`).
 FocusScope {
@@ -20,6 +20,7 @@ FocusScope {
     signal chooseEmulator(string key)
     signal repair()
     signal play()
+    signal retry()
     signal remove(bool removeGame, var extrasRemove)
     signal cancel()
     signal chooseArt(string kind, bool animated, string ref)
@@ -41,16 +42,21 @@ FocusScope {
     readonly property var launchTasks: loaded && view.launchTasks ? view.launchTasks : []  // [{key, label}]
     readonly property string selectedTask: loaded && view.selectedTask ? view.selectedTask : ""
     readonly property var versions: loaded && view.versions ? view.versions : []  // wersje ROM-u [{key, label}]
-    // Otwarte okno: "" = brak, "install", "dlc", "extras", "remove", "variant".
+    // Otwarte okno: "" = brak, "install", "adopt", "dlc", "extras", "remove", "variant".
     property string dialogKind: ""
     // Pytanie „oryginał czy tłumaczenie” (7-15): wybór zapisuje wersję na koncie, a po odświeżeniu gry rusza to, co gracz
     // nacisnął. `awaited` = wersja, na którą czeka start.
     property bool askTranslation: false
     property string awaited: ""
+    // Odświeżenie danych nie zamyka okien; zamyka je inna gra albo inny stan jej plików.
+    property string openFor: ""
     onViewChanged: {
-        dialogKind = ""; picking = ""; askTranslation = false
+        var now = loaded ? view.gameId + "|" + view.state + "|" + (view.found || "") : ""
+        var other = now !== openFor
+        openFor = now
+        if (other) { dialogKind = ""; picking = ""; askTranslation = false }
         var start = awaited !== "" && loaded && view.versionChoice === awaited
-        awaited = ""
+        if (other || start) awaited = ""
         if (start) Qt.callLater(page.runMain)
     }
     onPickingChanged: awaited = ""
@@ -60,9 +66,10 @@ FocusScope {
     }
     function runMain() {
         if (mainAction === "install") openDialog("install")
-        else if (mainAction === "adopt") adopt()
+        else if (mainAction === "adopt") openDialog("adopt")
         else if (mainAction === "resume") install([], false, [], undefined)
         else if (mainAction === "play") play()
+        else if (mainAction === "retry") retry()
     }
 
     function extraLabel(f) { return f.name }
@@ -134,6 +141,9 @@ FocusScope {
         }
         return d
     }
+    // Zgoda Windows (UAC) dotyczy tylko gier GOG; gracz wie o niej, zanim okno się pojawi.
+    readonly property string askNote: hasPackage && view.package.indexOf("gog:") === 0
+                                      ? "Windows może zapytać o zgodę: potrzebują jej biblioteki i ustawienia gry." : ""
     function skippedOf(chosenExtras) {
         return extrasFiles.filter(function (f) { return chosenExtras.indexOf(f.path) < 0 })
                           .map(function (f) { return f.path })
@@ -153,6 +163,8 @@ FocusScope {
         if (kind === "install")
             install(chosen.lang || [], ex.length > 0, ex.length > 0 ? skippedOf(ex) : [],
                     dlcs.length > 0 ? (chosen.dlc || []) : undefined)
+        else if (kind === "adopt")
+            adopt()
         else if (kind === "dlc")
             chooseDlcs(chosen.dlc || [])
         else if (kind === "variant" && (chosen.variant || []).length > 0)
@@ -166,6 +178,7 @@ FocusScope {
     }
 
     readonly property string mainAction: jobActive ? "cancel"
+                                         : !loaded && view && view.failed ? "retry"
                                          : !hasPackage ? ""
                                          : pkgState === "installed" ? "play"
                                          : pkgState === "installing" ? "resume"
@@ -196,7 +209,7 @@ FocusScope {
         if (idle && pkgState !== "installing" && extras === "installed")
             add("extras_open", "Folder extras")
         if (idle && installed && view.package.indexOf("gog:") === 0)
-            add("repair", "Sprawdź pliki")
+            add("repair", view.unfinished === true ? "Dokończ przygotowanie" : "Sprawdź i napraw")
         if (idle && installed && view.savesUnknown === true)
             add("saves_folder", "Folder zapisów")
         if (idle && installed && view.package.indexOf("steam:") !== 0)  // to robi sam Steam
@@ -223,12 +236,16 @@ FocusScope {
         favorite = game !== null && AppState.library.collectionChoices(game.gameId).some(function (c) {
             return c.on && c.key.toLowerCase() === favorites.toLowerCase() })
     }
-    function toggleFavorite() { if (game) AppState.setCollection(game.gameId, favorites, !favorite) }
+    function toggleFavorite() {
+        if (!game) return
+        favorite = !favorite  // od razu: drugie naciśnięcie liczy się od tego wyboru
+        AppState.setCollection(game.gameId, favorites, favorite)
+    }
     onGameChanged: refreshFavorite()
     Connections { target: AppState; function onGroupsChanged() { page.refreshFavorite() } }
 
     function buttonFor(name) {
-        return {cancel: cancelButton, adopt: adoptButton, play: playButton, resume: resumeButton, install: installButton,
+        return {cancel: cancelButton, retry: retryButton, adopt: adoptButton, play: playButton, resume: resumeButton, install: installButton,
                 close: closeButton, favorite: favoriteButton}[name]
     }
     function buttons() {
@@ -408,7 +425,8 @@ FocusScope {
                     onActiveFocusChanged: if (activeFocus) page.focusKey = objectName
                 }
                 Main { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; onActivated: page.startMain() }
-                Main { id: adoptButton; objectName: "adopt"; text: "PRZYŁĄCZ"; onActivated: page.startMain() }
+                Main { id: adoptButton; objectName: "adopt"; text: "WYKORZYSTAJ GRĘ Z DYSKU"; onActivated: page.startMain() }
+                Main { id: retryButton; objectName: "retry"; text: "SPRÓBUJ PONOWNIE"; onActivated: page.startMain() }
                 Main { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; onActivated: page.startMain() }
                 Main { id: playButton; objectName: "play"; text: "GRAJ"; onActivated: page.startMain() }
                 Main { id: cancelButton; objectName: "cancel"; text: "ANULUJ"; primary: false; quiet: true; onActivated: page.cancel() }
@@ -447,14 +465,16 @@ FocusScope {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 visible: text.length > 0
-                text: !page.loaded ? "Wczytuję szczegóły…"
+                text: !page.loaded ? (page.view && page.view.failed ? "Nie udało się wczytać gry. " + page.view.failed : "Wczytuję szczegóły…")
                       : page.view.problem ? page.view.problem
                       : !page.hasPackage ? "Ta gra nie ma jeszcze pakietu do instalacji na tym komputerze."
                       : page.actions.indexOf("adopt") >= 0
-                        ? (page.view.found === "same" ? "Gra jest już na dysku, w tej samej wersji co na serwerze. PRZYŁĄCZ sprawdzi jej pliki."
-                           : page.view.found === "other" ? "Gra jest już na dysku, ale w innej wersji niż na serwerze. PRZYŁĄCZ pobierze tylko różnice."
-                           : "Gra jest już na dysku. PRZYŁĄCZ sprawdzi jej pliki i pobierze brakujące.")
+                        ? (page.view.found === "same" ? "Gra jest już na dysku, w tej samej wersji co na serwerze. Program sprawdzi jej pliki."
+                           : page.view.found === "other" ? "Gra jest już na dysku, ale w innej wersji niż na serwerze. Program pobierze tylko różnice."
+                           : "Gra jest już na dysku. Program sprawdzi jej pliki i pobierze brakujące.")
                           + " Pliki zmienione ręcznie (np. mody) wrócą do oryginału."
+                      : page.view.unfinished === true && !page.jobActive
+                        ? "Gra wymaga dokończenia przygotowania: Windows zapyta o zgodę na instalację jej bibliotek i ustawień."
                       : ""
                 color: Theme.textMuted
                 font.family: Theme.bodyFont
@@ -656,30 +676,39 @@ FocusScope {
             objectName: "optionsDialog"
             focus: true
             size: page.bodySize
-            title: page.dialogKind === "install" ? "Instalacja: " + (page.game ? page.game.title : "")
+            title: page.dialogKind === "adopt" ? "Wykorzystaj grę z dysku: " + (page.game ? page.game.title : "")
+                   : page.dialogKind === "install" ? "Instalacja: " + (page.game ? page.game.title : "")
                    : page.dialogKind === "dlc" ? "DLC: " + (page.game ? page.game.title : "")
                    : page.dialogKind === "extras" ? "Extras: " + (page.game ? page.game.title : "")
                    : page.dialogKind === "variant" ? "Wariant: " + (page.game ? page.game.title : "")
                    : page.pkgState === "none" ? "Usunięcie extras: " + (page.game ? page.game.title : "")
                    : "Odinstalowanie: " + (page.game ? page.game.title : "")
-            sections: page.dialogSections
-            chosen: page.dialogDefaults
             // Instalacja bez DLC i extras albo usunięcie wszystkich DLC to też wybór.
-            allowEmpty: page.dialogKind === "install" || page.dialogKind === "dlc"
+            allowEmpty: page.dialogKind === "install" || page.dialogKind === "dlc" || page.dialogKind === "adopt"
+            careful: page.dialogKind === "remove" || page.dialogKind === "adopt"
             confirmText: page.dialogKind === "install" ? "ZAINSTALUJ"
+                         : page.dialogKind === "adopt" ? "SPRAWDŹ I UŻYJ"
                          : page.dialogKind === "dlc" ? "ZAPISZ WYBÓR"
                          : page.dialogKind === "extras" ? (page.extras === "installed" ? "ZAPISZ WYBÓR" : "POBIERZ")
                          : page.dialogKind === "variant" ? "WYBIERZ"
                          : page.pkgState === "none" ? "USUŃ ZAZNACZONE"
                          : "ODINSTALUJ ZAZNACZONE"
-            note: page.dialogKind === "remove" ? "Odznaczone extras zostają na dysku."
+            note: page.dialogKind === "adopt"
+                    ? "Folder: " + (page.view.foundDir || "") + ". Program sprawdzi pliki w tym folderze i pobierze z serwera brakujące albo inne. "
+                      + "Pliki zmienione ręcznie (np. mody) wrócą do oryginału. " + page.askNote
+                  : page.dialogKind === "install" ? page.askNote
+                  : page.dialogKind === "remove" ? "Odznaczone extras zostają na dysku. " + (page.pkgState !== "none" ? page.askNote : "")
                   : page.dialogKind === "dlc" ? "Odznaczone DLC zostaną usunięte z dysku."
                   : page.dialogKind === "extras" && page.extras === "installed"
                     ? "Odznaczone pliki zostaną usunięte z dysku." : ""
             onConfirmed: (chosen) => page.confirmDialog(chosen)
             onCanceled: page.dialogKind = ""
         }
-        onLoaded: Qt.callLater(function () { if (item) item.focusStart() })  // po ustaleniu widoczności przycisków
+        onLoaded: {
+            item.sections = page.dialogSections  // raz: odświeżenie gry nie zmienia otwartego okna
+            item.chosen = page.dialogDefaults
+            Qt.callLater(function () { if (item) item.focusStart() })  // po ustaleniu widoczności przycisków
+        }
     }
 
     Loader {

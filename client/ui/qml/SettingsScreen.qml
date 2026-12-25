@@ -45,6 +45,7 @@ FocusScope {
     onPlayerChanged: if (!player.pin) clearingPin = false  // rdzeń przyjął PIN i go usunął
     onClearingPinChanged: if (!clearingPin) forceActiveFocus()
     property bool choosingEmu: false
+    property var restoringEmu: null  // wersja ustawień, której przywrócenie czeka na zgodę
     property bool removingPlayer: false
     readonly property var player: AppState.player
     // Zmiana gracza kończy program, więc czeka na grę i instalację.
@@ -239,7 +240,8 @@ FocusScope {
     }
     onLoggingInChanged: if (!loggingIn) forceActiveFocus()
     onSettingPinChanged: if (!settingPin) forceActiveFocus()
-    onChoosingEmuChanged: if (!choosingEmu) forceActiveFocus()
+    onChoosingEmuChanged: if (!choosingEmu && restoringEmu === null) forceActiveFocus()
+    onRestoringEmuChanged: if (restoringEmu === null) forceActiveFocus()
     property bool choosingPlatforms: false
     property var platform: null  // {id, label} platformy, której emulator się wybiera
     property int platformRow: 0
@@ -425,6 +427,7 @@ FocusScope {
             title: "Usunąć gracza " + (page.player.name || "") + " z tego komputera?"
             note: "Znikną jego ustawienia, klucze serwisów i konto RetroAchievements na tym komputerze. Konto na serwerze, gry i zapisy zostają."
             allowEmpty: true
+            careful: true
             confirmText: "USUŃ"
             onConfirmed: { page.removingPlayer = false; AppState.removePlayer() }
             onCanceled: page.removingPlayer = false
@@ -516,12 +519,30 @@ FocusScope {
                    : [{key: "", label: AppState.emuSettings.message || (AppState.emuSettings.items ? "Nie ma jeszcze poprzednich wersji." : "Wczytywanie…")}]
             onChosen: (key) => {
                 if (key === "") return
-                AppState.restoreEmuSettings(versions[key].family, versions[key].id)
+                page.restoringEmu = versions[key]
                 page.choosingEmu = false
             }
             onClosed: page.choosingEmu = false
         }
         onLoaded: item.forceActiveFocus()
+    }
+    Loader {
+        objectName: "restoreEmuLoader"
+        anchors.fill: parent
+        active: page.restoringEmu !== null
+        sourceComponent: OptionsDialog {
+            readonly property var version: page.restoringEmu || ({})
+            size: page.size
+            title: "Przywrócić ustawienia " + version.label + "?"
+            note: "Wrócą ustawienia z " + new Date(version.at).toLocaleString(Qt.locale("pl_PL"), "d MMMM yyyy, HH:mm")
+                  + " dla wszystkich gier w tym emulatorze. Zapisy gier się nie zmienią."
+            allowEmpty: true
+            careful: true
+            confirmText: "PRZYWRÓĆ"
+            onConfirmed: { AppState.restoreEmuSettings(version.family, version.id); page.restoringEmu = null }
+            onCanceled: page.restoringEmu = null
+        }
+        onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
     }
     Loader {
         anchors.fill: parent

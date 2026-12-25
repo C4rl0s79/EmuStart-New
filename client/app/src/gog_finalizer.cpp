@@ -369,6 +369,28 @@ ClientResult<std::optional<bool>> GogFinalizer::state(const std::string& package
     }));
 }
 
+bool GogFinalizer::unfinished(const std::string& package_id) {
+    if (const auto own = state(package_id); own && own->value_or(false)) {
+        return true;
+    }
+    const auto all = steps(package_id);
+    return all && std::ranges::any_of(*all, [this](const Step& s) {
+               if (s.kind != "requires") {
+                   return false;
+               }
+               boost::system::error_code ec;
+               const json::value v = json::parse(s.args_json, ec);
+               const auto* dep = !ec && v.is_object() ? v.get_object().if_contains("package") : nullptr;
+               if (dep == nullptr || !dep->is_string()) {
+                   return false;
+               }
+               const auto needed = steps(std::string(dep->get_string()));
+               return needed && std::ranges::any_of(*needed, [](const Step& r) {
+                          return r.kind == "redist" && r.state == "pending";
+                      });
+           });
+}
+
 void GogFinalizer::write_log(const std::string& package_id, const std::vector<std::string>& lines) const {
     std::error_code ec;
     const fs::path dir = root_.data() / "logs";

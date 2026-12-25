@@ -480,8 +480,12 @@ ClientCore::Services ClientCore::makeServices(db::Database& db) {
     s.actions = std::make_unique<app::GameActions>(*session_, *s.installer, *s.launcher, *s.finalizer,
                                                    *s.provisioner);
     s.actions->set_elevation([this]() -> std::shared_ptr<void> {
+        // Pasek mówi, po co jest okno Windows, zanim zasłoni ekran; potem wraca nazwa zadania.
+        emit jobProgress(QStringLiteral("Windows pyta o zgodę na biblioteki i ustawienia gry"), 0, 0,
+                         QStringLiteral("bytes"));
         std::shared_ptr<app::ElevatedSession> up =
             app::ElevatedSession::open(client_root_->root / "es-elevate.exe");
+        emit jobProgress(job_title_, 0, 0, QStringLiteral("bytes"));
         elevated_ = up;
         // Dziennik stanu sesji: przy błędzie każdy krok wraca do własnego okna UAC.
         using State = app::ElevatedSession::State;
@@ -2013,12 +2017,19 @@ void ClientCore::scanSteam() {
     }
 }
 
-std::optional<app::GameView> ClientCore::view(const QString& gameId) {
+std::optional<app::GameView> ClientCore::view(const QString& gameId, bool page) {
+    const auto failed = [&](const QString& message) {
+        if (page) {
+            emit gameFailed(gameId, message);
+        } else {
+            emit jobFinished(false, message);
+        }
+        return std::nullopt;
+    };
     if (gameId.startsWith(QStringLiteral("steam:"))) {
         const auto game = cache_->find(utf8(gameId));
         if (!game || !*game) {
-            emit jobFinished(false, QStringLiteral("Tej gry nie ma już w Steamie na tym komputerze."));
-            return std::nullopt;
+            return failed(QStringLiteral("Tej gry nie ma już w Steamie na tym komputerze."));
         }
         app::GameView v;
         v.details.id = (*game)->id;
@@ -2029,24 +2040,23 @@ std::optional<app::GameView> ClientCore::view(const QString& gameId) {
         return v;
     }
     if (!actions_) {
-        emit jobFinished(false, QStringLiteral("Brak połączenia z serwerem."));
-        return std::nullopt;
+        return failed(QStringLiteral("Brak połączenia z serwerem."));
     }
     auto v = actions_->view(gameId.toStdString());
     if (!v) {
-        emit jobFinished(false, describe(v.error()));
-        return std::nullopt;
+        return failed(describe(v.error()));
     }
     return std::move(*v);
 }
 
 void ClientCore::openGame(const QString& gameId) {
     shown_game_ = gameId;
-    const auto v = view(gameId);
+    const auto v = view(gameId, true);
     if (!v) {
         return;
     }
     QVariantMap m;
+    m.insert(QStringLiteral("asked"), gameId);
     m.insert(QStringLiteral("gameId"), qs(v->details.id));
     m.insert(QStringLiteral("title"), qs(v->details.title));
     const auto covers = pictures(api::MediaKind::cover);
@@ -2072,6 +2082,7 @@ void ClientCore::openGame(const QString& gameId) {
     }
     m.insert(QStringLiteral("package"), v->package ? qs(*v->package) : QString());
     m.insert(QStringLiteral("problem"), qs(v->problem));
+    m.insert(QStringLiteral("unfinished"), v->unfinished);
     static constexpr std::array<const char*, 3> kStates{"none", "installing", "installed"};
     m.insert(QStringLiteral("state"), QString::fromLatin1(kStates[static_cast<std::size_t>(v->state)]));
     // Gra leży na dysku bez wpisu: "same" = wersja jak na serwerze, "other" = inna, "unknown" = nie wiadomo.
@@ -2081,6 +2092,7 @@ void ClientCore::openGame(const QString& gameId) {
                                               ? QStringLiteral("unknown")
                                           : it->second.build_id == v->server_build ? QStringLiteral("same")
                                                                                    : QStringLiteral("other"));
+        m.insert(QStringLiteral("foundDir"), qs(it->second.dir));
     }
     QStringList languages;
     for (const std::string& l : v->languages) {
@@ -2217,7 +2229,7 @@ void ClientCore::startJob(Job job) {
         job_account_->hardcore = on && *on && **on == "1";
     }
     if (!job.background) {
-        emit jobRunning(true, job.game);
+        emit jobRunning(true, job.game, job.game_title);
     }
     QMetaObject::invokeMethod(
         job_side_,
@@ -2225,11 +2237,12 @@ void ClientCore::startJob(Job job) {
             job.work();
             QMetaObject::invokeMethod(
                 this,
-                [this, done = job.done] {
+                [this, done = job.done, game = job.game] {
                     job_running_ = playing_ = false;
+                    job_games_.remove(game);
                     if (!job_background_) {
                         cancel_ = false;  // anulowanie dotyczyło tego zadania, nie następnego
-                        emit jobRunning(false, {});
+                        emit jobRunning(false, {}, {});
                     }
                     done();
                     nextJob();
@@ -2253,6 +2266,13 @@ void ClientCore::runJob(
     if (stopping_) {
         return;
     }
+    if (const auto it = job_games_.constFind(gameId); it != job_games_.cend()) {
+        if (!(playing && *it)) {  // drugie naciśnięcie GRAJ: bez komunikatu
+            emit jobFinished(false, QStringLiteral("Ta gra ma już zadanie. Poczekaj, aż się skończy."));
+        }
+        return;
+    }
+    job_games_.insert(gameId, playing);
     if (playerJob()) {
         emit jobFinished(true, QStringLiteral("W kolejce: %1. Zacznie się po bieżącym zadaniu.").arg(title));
     } else {
@@ -2262,6 +2282,7 @@ void ClientCore::runJob(
     exclusive([this, title, gameId, op = std::move(op), after = std::move(after), playing] {
         auto v = view(gameId);
         if (!v) {
+            job_games_.remove(gameId);
             if (after) {
                 after();
             }
@@ -2272,6 +2293,8 @@ void ClientCore::runJob(
             QString notes;
         };
         const auto result = std::make_shared<Result>();
+        job_title_ = title;
+        const QString game_title = qs(v->details.title);
         const auto work = [this, title, op, result, v = std::move(*v)] {
             auto last = std::chrono::steady_clock::time_point{};
             QString current = title;  // nazwa etapu zostaje przy liczbach tego etapu
@@ -2308,7 +2331,7 @@ void ClientCore::runJob(
                 after();
             }
         };
-        startJob({.work = work, .done = done, .playing = playing, .game = gameId});
+        startJob({.work = work, .done = done, .playing = playing, .game = gameId, .game_title = game_title});
     });
 }
 
@@ -2472,7 +2495,8 @@ void ClientCore::play(const QString& gameId, const QString& saves, const QString
     const auto choice = saves == QStringLiteral("local")    ? app::SaveChoice::local
                         : saves == QStringLiteral("remote") ? app::SaveChoice::remote
                                                             : app::SaveChoice::ask;
-    if (playerJob()) {  // gra nie może wystartować sama, gdy instalacja skończy się za godzinę
+    if (playerJob() &&
+        !job_games_.value(gameId)) {  // gra nie może wystartować sama, gdy instalacja skończy się za godzinę
         emit jobFinished(false, QStringLiteral("Trwa inne zadanie. Grę uruchomisz, gdy się skończy."));
         emit playEnded(gameId, false);
         return;

@@ -12,6 +12,7 @@ FocusScope {
     property string level: "main"  // main / slots / state / number / copy / move / trash / versions
     property string name: ""       // zapis, którego dotyczy poziom
     property int mainRow: 0
+    property var restoring: null   // wersja, której przywrócenie czeka na zgodę
     readonly property var state: loaded ? saves.states.find(function (s) { return s.name === name }) : undefined
     signal closed()
 
@@ -96,7 +97,7 @@ FocusScope {
             else open(key)
             break
         case "trash": name = key; change("restore", ""); break
-        case "versions": change(saves.versions.find(function (v) { return v.id === key }).kind === "saves" ? "savesVersion" : "statesVersion", key); break
+        case "versions": restoring = saves.versions.find(function (v) { return v.id === key }); break
         case "slots": change("slot", key); break
         default: change(level, key)
         }
@@ -115,6 +116,26 @@ FocusScope {
         items: screen.rows
         onChosen: (key) => screen.choose(key)
         onClosed: screen.back()
+    }
+    Loader {
+        anchors.fill: parent
+        z: 1
+        active: screen.restoring !== null
+        sourceComponent: OptionsDialog {
+            readonly property var version: screen.restoring || ({})
+            objectName: "restoreDialog"
+            size: screen.size
+            title: version.kind === "saves" ? "Przywrócić zapisy tej gry?" : "Przywrócić szybkie zapisy tej gry?"
+            note: "Wersja z " + screen.when(version.at) + (version.device ? ", " + version.device : "") + ", slot " + screen.saves.slot + ". "
+                  + (version.kind === "saves" ? "Obecne zapisy trafią najpierw do poprzednich wersji." : "Brakujące zapisy wrócą, obecne zostaną.")
+            allowEmpty: true
+            careful: true
+            confirmText: "PRZYWRÓĆ"
+            onConfirmed: { var v = version; screen.restoring = null; screen.change(v.kind === "saves" ? "savesVersion" : "statesVersion", v.id) }
+            onCanceled: screen.restoring = null
+        }
+        onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
+        onActiveChanged: if (!active) menu.forceActiveFocus()
     }
     Image {
         objectName: "savePicture"
