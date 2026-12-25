@@ -266,7 +266,7 @@ TEST_CASE("8-30: gry Xbox 360 ze sklepu maja tytul z pliku, same dodatki nie sa 
         }
         return b;
     };
-    t.file("xbox360/58410001/000D0000/AAAA", package(u"Skrot", u"Gra\u2122 vs. Test\n"));
+    t.file("xbox360/58410001/000D0000/AAAA", package(u"Skrot", u"\u202EGra\u2122 vs. Test\n"));
     t.file("xbox360/58410001/00000002/0000", package(u"Dodatek", u"Dodatek"));
     t.file("xbox360/58410002/00080000/BBBB", package(u"Proba", u""));
     t.file("xbox360/58410003/000B0000/CCCC", package(u"Aktualizacja", u"Aktualizacja"));
@@ -283,6 +283,16 @@ TEST_CASE("8-30: gry Xbox 360 ze sklepu maja tytul z pliku, same dodatki nie sa 
                 "WHERE g.title = 'Gra vs. Test'") == 2);
     CHECK(count(db, "SELECT COUNT(*) FROM games WHERE title = 'Proba' AND flags <> 0") == 1);
     CHECK(count(db, "SELECT COUNT(*) FROM games WHERE title IN ('58410004', '58410005')") == 2);
+
+    // Plik zajęty podczas następnego skanu: gra zostaje pod swoim tytułem.
+    const HANDLE busy = CreateFileW((t.dir / "xbox360/58410002/00080000/BBBB").c_str(), GENERIC_READ, 0,
+                                    nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(busy != INVALID_HANDLE_VALUE);
+    const auto again = scan_rom_root(db, 1, t.dir, systems, 2000);
+    CloseHandle(busy);
+    REQUIRE(again.has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE title = 'Proba' AND deleted = 0") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE title = '58410002'") == 0);
 }
 
 TEST_CASE("6b-18: korzen, ktory sam jest folderem systemu", "[fast][server][emu]") {
