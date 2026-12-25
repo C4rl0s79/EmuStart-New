@@ -5,6 +5,40 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 6c-5 — zapisy gier GOG osobno dla gracza i na wszystkich jego komputerach
+
+Ostatni krok zaakceptowanego planu 6c. Gra GOG zapisuje tam, gdzie chce: we własnym folderze, w Dokumentach albo w AppData. Zapisy domowników
+mieszają się więc na jednym komputerze i nie trafiają na inne.
+
+| Element | Zasada |
+|---|---|
+| Spis miejsc | `client/ui/data/gog_saves.json` z ludusavi-manifest (MIT), 7614 gier z zapisami; dołączony do klienta, w bibliotece testowej obejmuje 487 z 572 gier GOG |
+| Dopasowanie | Tylko po numerze produktu GOG. Kilka wpisów: ten o tytule gry, inaczej gra jest traktowana jak bez reguły |
+| Przed grą | Ten sam gracz co ostatnio: wymiana z serwerem i podmiana tylko wtedy, gdy serwer ma nowsze. Inny gracz: pliki poprzedniego do jego paczki, potem wchodzą pliki tego |
+| Po grze | Zmienione pliki do paczki gracza i na serwer. Pliki zostają też na swoim miejscu, bo grę można uruchomić poza EmuStart |
+| Pierwszy raz | Pliki, które już są na komputerze, należą do pierwszego gracza. Gdy ma on zapisy na serwerze, decyduje gracz, a po świeżej instalacji wygrywa serwer |
+| Ustawienia gry | Zostają na komputerze (rozdzielczość i karta graficzna zależą od niego) |
+| Bez reguły, tylko rejestr | Zapisy zostają na komputerze, a program to mówi |
+| Własne miejsce | Gracz może wskazać folder zapisów gry, której nie ma w spisie; dotyczy tylko tego komputera |
+
+Paczka gry ma podfolder na każdą regułę (skrót jej tekstu), więc drugi komputer odtwarza pliki w swoich folderach, także przy Dokumentach na
+innym dysku. Wersje, konflikty, kopie i zaległości obsługuje istniejąca wymiana zapisów (`SaveSync`).
+
+Bezpieczeństwo:
+- Spis jest częścią podpisanego programu, a nie odpowiedzią serwera. Serwer wskazujący foldery mógłby czytać dowolne pliki gracza albo wstawić
+  program do Autostartu. Z tego powodu nie ma poprawek reguł na serwerze, które wymieniał plan 6c; poprawki przychodzą z nową wersją klienta.
+- Reguła obejmująca cały folder systemowy jest pomijana. Dowiązania nie są śledzone.
+- Plik z serwera wchodzi tylko pod regułę tej gry i nigdy jako program, skrypt ani biblioteka (`.exe`, `.dll`, `.bat`, `.lnk` i podobne).
+- Najwyżej 1000 plików i 1 GiB na grę; większy zbiór zostaje na komputerze z komunikatem.
+
+Poprzednie wersje (EmustartNXT `gogsaves.py`, `saverules.py`): przeniesione dopasowanie po numerze, rozwijanie symboli, ochrona folderów
+systemowych, limit rozmiaru, zasada pustego folderu i zwycięstwo serwera po świeżej instalacji. Inaczej: spis w kliencie zamiast
+pobierania co tydzień przez serwer, własne miejsce to wybór folderu zamiast wpisywania wzorca. Pominięte: synchronizacja ustawień gry
+(tam domyślnie włączona) i poprawki na serwerze. Tam zapisy nie były rozdzielone między graczy.
+
+Zakres systemowy: jedna reguła dla wszystkich gier GOG, ten sam mechanizm paczek co przy emulatorach. Steam ma własną chmurę.
+U innych użytkowników: bez ustawień, spis jest w programie. Foldery bierze z Windows, nie z założonych ścieżek.
+
 ### Plan: 8-24 — klient zamyka się porządnie i nie gubi pracy w toku (zaakceptowany 2026-12-25)
 
 Ustalenia z audytu całego repozytorium, każde sprawdzone w kodzie przed poprawką.
