@@ -109,6 +109,26 @@ std::expected<void, api::ErrorCode> MediaService::save_collections(std::int64_t 
     return {};
 }
 
+std::expected<api::AccountSettings, api::ErrorCode> MediaService::settings(std::int64_t user_id) {
+    auto all = store_->settings(user_id);
+    if (!all) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    return std::move(*all);
+}
+
+std::expected<void, api::ErrorCode> MediaService::save_settings(std::int64_t user_id,
+                                                                const api::AccountSettings& changes) {
+    const auto saved = store_->save_settings(user_id, changes);
+    if (!saved) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    if (!*saved) {
+        return std::unexpected(api::ErrorCode::limit_exceeded);
+    }
+    return {};
+}
+
 std::expected<void, api::ErrorCode> MediaService::forget(std::int64_t device_id) {
     if (!store_->forget(device_id)) {
         return std::unexpected(api::ErrorCode::internal);

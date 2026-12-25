@@ -47,6 +47,10 @@ public:
                                                                                  std::int64_t since);
     [[nodiscard]] std::expected<void, api::ErrorCode> save_collections(std::int64_t user_id,
                                                                        const api::CollectionReport& report);
+    // Ustawienia gracza (6d-2).
+    [[nodiscard]] std::expected<api::AccountSettings, api::ErrorCode> settings(std::int64_t user_id);
+    [[nodiscard]] std::expected<void, api::ErrorCode> save_settings(std::int64_t user_id,
+                                                                    const api::AccountSettings& changes);
     [[nodiscard]] std::expected<void, api::ErrorCode> forget(std::int64_t device_id);
 
 private:

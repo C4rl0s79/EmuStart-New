@@ -2142,6 +2142,49 @@ std::string to_json(const CollectionReport& v) {
     return dump(json::object{{"items", collection_value(v.items)}});
 }
 
+namespace {
+
+bool valid_account_key(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= 64 && std::ranges::all_of(s, [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
+    });
+}
+
+bool valid_account_value(std::string_view s) noexcept {
+    return s.size() <= kMaxAccountSettingValue && no_controls(s);
+}
+
+}  // namespace
+
+bool valid_account_setting(const AccountSetting& s) noexcept {
+    return valid_account_key(s.key) && valid_account_value(s.value);
+}
+
+ParseResult<AccountSettings> parse_account_settings(std::string_view body) noexcept {
+    return parse_dto<AccountSettings>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        AccountSettings out;
+        out.items = o->array("items", kMaxAccountSettings, [](const json::value& i, const std::string& ptr) {
+            Scope e(i, ptr, {"key", "value"});
+            AccountSetting s;
+            s.key = e->str("key", valid_account_key, "key");
+            s.value = e->str("value", valid_account_value, "value");
+            e.done();
+            return s;
+        });
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const AccountSettings& v) {
+    json::array items;
+    for (const AccountSetting& s : v.items) {
+        items.emplace_back(json::object{{"key", s.key}, {"value", s.value}});
+    }
+    return dump(json::object{{"items", std::move(items)}});
+}
+
 ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept {
     return parse_dto<ArtChoicePage>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "", {"items", "rev", "more"});

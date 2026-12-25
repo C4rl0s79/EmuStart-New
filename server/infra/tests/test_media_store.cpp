@@ -297,6 +297,29 @@ TEST_CASE("7-7c: serie - wspolna i poprawka konta, nadrzedne, nieznana gra pomin
     CHECK_FALSE(store.series(2, 19'900).value().more);
 }
 
+TEST_CASE("Ustawienia gracza: kazde konto swoje, limit cofa caly zapis", "[fast][media]") {
+    auto db = Database::open_memory().value();
+    REQUIRE(migrate(db, server_migrations()).has_value());
+    const testing::TempDir dir;
+    MediaStore store(dir.path() / "media", db);
+    REQUIRE(db.execute(
+                  "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'ala', 'x', 'user', 0), "
+                  "(2, 'ola', 'x', 'user', 0)")
+                .has_value());
+    CHECK(store.save_settings(1, {{{"library.sort", "new"}, {"look.animations", "0"}}}).value());
+    CHECK(store.save_settings(1, {{{"library.sort", "old"}}}).value());
+    CHECK(store.settings(1).value().items ==
+          std::vector<api::AccountSetting>{{"library.sort", "old"}, {"look.animations", "0"}});
+    CHECK(store.settings(2).value().items.empty());
+    const std::string big(api::kMaxAccountSettingValue, 'x');
+    CHECK(store.save_settings(1, {{{"a", big}, {"b", big}}}).value());
+    CHECK_FALSE(store.save_settings(1, {{{"library.sort", "title"}, {"c", big}}}).value());
+    CHECK(store.settings(1).value().items.size() == 4);
+    CHECK(db.query_text("SELECT value FROM user_settings WHERE key = 'library.sort'").value() == "old");
+    REQUIRE(db.execute("DELETE FROM users WHERE id = 1").has_value());
+    CHECK(store.settings(1).value().items.empty());
+}
+
 TEST_CASE("Kolekcje: zmiany z urzadzen lacza sie po wpisie, kazde konto swoje", "[fast][media]") {
     auto db = Database::open_memory().value();
     REQUIRE(migrate(db, server_migrations()).has_value());

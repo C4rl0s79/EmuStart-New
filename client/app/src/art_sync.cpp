@@ -77,7 +77,38 @@ bool replaces_store(std::string_view target, MediaKind kind) {
     return (kind == MediaKind::logo || kind == MediaKind::hero) && target.starts_with("gog:");
 }
 
+// Wybory skopiowane od pierwszego gracza (6d-1): konto, które ma już własne na serwerze, zostaje przy swoich.
+ClientResult<void> ArtSync::settle_copied(Session& session, db::Database& db) {
+    const auto copied = db.query_text("SELECT 1 FROM art_choice WHERE pending = 2 LIMIT 1");
+    if (!copied) {
+        return from_db(copied.error());
+    }
+    if (!*copied) {
+        return {};
+    }
+    auto res =
+        session.send(net::Request{http::verb::get, "/api/v1/me/art-choices?since=0", {}, std::nullopt});
+    if (!res) {
+        return std::unexpected(std::move(res.error()));
+    }
+    const auto page = res->result_int() == 200 ? api::parse_art_choice_page(res->body())
+                                               : api::ParseResult<api::ArtChoicePage>{};
+    if (res->result_int() != 200 || !page) {
+        return fail(ClientErrc::protocol, "serwer odpowiedział " + std::to_string(res->result_int()));
+    }
+    if (auto r =
+            db.execute(page->items.empty() ? db::Sql("UPDATE art_choice SET pending = 1 WHERE pending = 2")
+                                           : db::Sql("DELETE FROM art_choice WHERE pending = 2"));
+        !r) {
+        return from_db(r.error());
+    }
+    return {};
+}
+
 ClientResult<void> ArtSync::choose(Session& session, db::Database& db, const api::ArtChoice& choice) {
+    if (auto r = settle_copied(session, db); !r) {
+        return r;
+    }
     api::ArtChoiceReport report{{choice}};
     // Ostatni wybór wygrywa (7-30): nieruchoma usuwa animację, a „domyślna” oba wybory. Pod animacją
     // nieruchoma zostaje.
@@ -246,6 +277,9 @@ ClientResult<bool> ArtSync::begin() {
     off_.assign(options_.providers.size(), false);
     free_at_.assign(options_.providers.size(), {});
     if (auto r = check_files(); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    if (auto r = settle_copied(*session_, *db_); !r) {
         return std::unexpected(std::move(r.error()));
     }
     if (auto r = push(); !r) {  // wybory zapisane przed przerwaniem

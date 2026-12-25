@@ -7,6 +7,7 @@
 #include "es/update/self_update.hpp"
 
 #include <QGuiApplication>
+#include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QtQml/qqmlextensionplugin.h>
 #include <windows.h>
@@ -39,7 +40,8 @@ void qt_message(QtMsgType type, const QMessageLogContext& context, const QString
 
 int main(int argc, char* argv[]) {
     bool tv = false;
-    bool hidden = false;  // start razem z Windows (8-16)
+    bool hidden = false;   // start razem z Windows (8-16)
+    bool players = false;  // wybór gracza (6d-1)
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--version") == 0) {
             std::cout << "es-client " << es::common::kVersion << '\n';
@@ -50,6 +52,9 @@ int main(int argc, char* argv[]) {
         }
         if (std::strcmp(argv[i], "--deck") == 0) {
             hidden = true;
+        }
+        if (std::strcmp(argv[i], "--players") == 0) {
+            players = true;
         }
     }
 
@@ -103,7 +108,9 @@ int main(int argc, char* argv[]) {
     if (tv) {
         state->forceTv();
     }
-    state->startCore(root);
+    state->startCore(root, players  ? QStringLiteral("players")
+                           : hidden ? QStringLiteral("hidden")
+                                    : QString());
 
     es::ui::GamepadInput pad;
     QObject::connect(&pad, &es::ui::GamepadInput::padsChanged, state, &es::ui::AppState::setPads);
@@ -123,5 +130,15 @@ int main(int argc, char* argv[]) {
             es::update::confirm_update(program);
         }
     });
-    return QGuiApplication::exec();
+    const int code = QGuiApplication::exec();
+    if (state->relaunch()) {
+        state->stopCore();
+        only.reset();
+        QStringList next{QStringLiteral("--players")};
+        if (tv) {
+            next.append(QStringLiteral("--tv"));
+        }
+        QProcess::startDetached(QCoreApplication::applicationFilePath(), next);
+    }
+    return code;
 }

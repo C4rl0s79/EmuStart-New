@@ -47,7 +47,7 @@ Window {
         function onTvChanged() { root.fullscreen = AppState.tv }
     }
     // Deck (8-14): zamknięte okno chowa się do ikony przy zegarze, a wraca przy pytaniu, błędzie albo z menu ikony.
-    readonly property bool deckOn: AppState.settings.deck === "1" && !AppState.tv
+    readonly property bool deckOn: AppState.settings.deck === "1" && !AppState.tv && AppState.phase !== "accounts"
     property bool menuOnly: false  // pokazane tylko na czas menu nad grą
     onClosing: (close) => {
         if (deckOn) { close.accepted = false; visible = false }
@@ -65,7 +65,7 @@ Window {
         target: AppState
         // Schowane okno wraca, gdy bez niego nic się nie da zrobić: rejestracja albo wyłączony Deck.
         function onPhaseChanged() {
-            if (!root.visible && (AppState.phase === "enroll" || AppState.phase !== "loading" && !root.deckOn)) root.reveal()
+            if (!root.visible && (AppState.phase === "enroll" || AppState.phase === "accounts" || AppState.phase !== "loading" && !root.deckOn)) root.reveal()
         }
         function onGameMenuChanged() {
             if (AppState.gameMenu !== "" && !root.visible) { root.reveal(); root.menuOnly = true }
@@ -101,6 +101,7 @@ Window {
         enabled: !approval.visible && !root.exitOpen && !root.updateOpen && AppState.gameMenu === ""
                  && !AppState.saveConflict.gameId
         sourceComponent: AppState.phase === "loading" ? loadingPage
+                       : AppState.phase === "accounts" ? playersPage
                        : AppState.phase === "enroll" ? enrollPage
                        : root.settingsOpen ? settingsPage
                        : root.details !== null ? detailsPage
@@ -108,7 +109,7 @@ Window {
                        : root.platformsOpen ? platformsPage : tvPage
         // Start / F10 z biblioteki otwiera ustawienia (klawisz, którego ekran nie obsłużył).
         Keys.onPressed: (event) => {
-            if (Input.action(event) === "menu" && root.details === null && AppState.phase !== "enroll") {
+            if (Input.action(event) === "menu" && root.details === null && AppState.phase !== "enroll" && AppState.phase !== "accounts") {
                 root.settingsOpen = true
                 event.accepted = true
             }
@@ -245,6 +246,10 @@ Window {
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
+    }
+    Component {
+        id: playersPage
+        PlayersScreen {}
     }
     Component {
         id: enrollPage

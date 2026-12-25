@@ -357,6 +357,8 @@ TEST_CASE("7-44: automat pomija logo innym alfabetem", "[fast][client][media]") 
     REQUIRE(db.execute("INSERT INTO art_choice(target, kind, animated, manual, provider, ref) "
                        "VALUES('x', 'logo', 0, 1, 'steamgriddb', 'reczne.png')")
                 .has_value());
+    REQUIRE(db.execute("DROP TABLE setting_pending").has_value());
+    REQUIRE(db.execute("DROP TABLE accounts").has_value());  // późniejsze migracje pójdą drugi raz
     REQUIRE(db.execute("PRAGMA user_version = 11").has_value());
     db = r.client("a.sqlite");
     CHECK(db.query_text("SELECT group_concat(ref) FROM art_choice WHERE kind = 'logo'").value() ==
@@ -486,4 +488,34 @@ TEST_CASE("7-12: do animacji ida tylko reczne wybory", "[fast][client][media]") 
     CHECK(own[0].provider == api::ArtProvider::steamgriddb);
     CHECK(own[1].kind == api::MediaKind::hero);
     CHECK_FALSE(own[1].animated);
+}
+
+TEST_CASE("6d-1: skopiowane grafiki trafiaja na puste konto, a ustepuja wlasnym", "[fast][client][media]") {
+    Rig r;
+    using P = api::ArtProvider;
+    const auto copy = [&](const std::string& name) {
+        auto db = r.client(name);
+        REQUIRE(db.execute("INSERT INTO art_choice(target, kind, animated, manual, provider, ref, pending) "
+                           "VALUES('gog:2', 'cover', 0, 1, 'steamgriddb', 'grid/kopia.png', 2)")
+                    .has_value());
+        return db;
+    };
+    const auto count = [](es::db::Database& db, es::db::Sql sql) {
+        return db.query_text(sql).value().value_or("-");
+    };
+    auto first = copy("a.sqlite");
+    // Własny wybór przed pierwszą wymianą nie kasuje kopii: konto na serwerze jest jeszcze puste.
+    REQUIRE_OK(app::ArtSync::choose(
+        r.session, first, {"gog:1", api::MediaKind::cover, false, P::steamgriddb, "grid/moja.png", true}));
+    auto sync = r.sync(first, false);
+    REQUIRE(sync.begin().has_value());
+    CHECK(count(first,
+                "SELECT group_concat(target || pending) FROM (SELECT * FROM art_choice ORDER BY target)") ==
+          "gog:10,gog:20");
+
+    auto second = copy("b.sqlite");
+    REQUIRE(second.execute("UPDATE art_choice SET ref = 'grid/obca.png'").has_value());
+    auto again = r.sync(second, false);
+    REQUIRE(again.begin().has_value());
+    CHECK(count(second, "SELECT ref FROM art_choice WHERE target = 'gog:2'") == "grid/kopia.png");
 }

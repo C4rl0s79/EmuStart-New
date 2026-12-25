@@ -58,6 +58,7 @@ using db::Migration;
 [[nodiscard]] std::string schema_0028_script();
 [[nodiscard]] std::string schema_0029_script();
 [[nodiscard]] std::string schema_0030_script();
+[[nodiscard]] std::string schema_0031_script();
 // Podmiana znaczników `@NazwaEnumu@` na listę nazw enumu z drogi (dla skryptów migracji).
 [[nodiscard]] std::string expand_schema_enums(std::string_view text);
 

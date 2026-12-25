@@ -62,7 +62,9 @@ qt_add_qml_module(es_ui
     qml/LibraryFilter.qml
     qml/MoreMenu.qml
     qml/MotionImage.qml
+    qml/PinDialog.qml
     qml/PlatformsTv.qml
+    qml/PlayersScreen.qml
     qml/SavesMenu.qml
     qml/ScreenKeyboard.qml
     qml/SeriesTile.qml

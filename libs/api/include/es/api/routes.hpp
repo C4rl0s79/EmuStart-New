@@ -44,6 +44,8 @@
     R(putSeries, put, "/me/series", bearer, any_role, any_network, 262144) \
     R(getCollections, get, "/me/collections", bearer, any_role, any_network, 0) \
     R(putCollections, put, "/me/collections", bearer, any_role, any_network, 262144) \
+    R(getAccountSettings, get, "/me/settings", bearer, any_role, any_network, 0) \
+    R(putAccountSettings, put, "/me/settings", bearer, any_role, any_network, 300000) \
     R(getSaves, get, "/me/saves/{game}", bearer, any_role, any_network, 0) \
     R(getSaveFiles, get, "/me/saves/{game}/{version}", bearer, any_role, any_network, 0) \
     R(commitSave, post, "/me/saves/{game}", bearer, any_role, any_network, 1048576) \

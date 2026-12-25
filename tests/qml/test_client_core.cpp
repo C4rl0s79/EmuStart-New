@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <functional>
+#include <regex>
+#include <string>
 
 using namespace es_cli_test;
 namespace infra = es::cli::infra;
@@ -158,4 +160,97 @@ TEST_CASE("7-7b: kolekcje i poprawka serii bez polaczenia", "[fast][client]") {
     CHECK(groups->series[0].series == std::vector<std::string>{"Moja seria"});
     core.setSeries("gog:1", "auto", "");
     CHECK(std::ranges::none_of(groups->series, [](const auto& s) { return s.series.has_value(); }));
+}
+
+TEST_CASE("6d-1: wybor gracza, PIN i nowy gracz", "[fast][client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+    Fixture f;
+    const auto root = f.dir.path / "klient";
+    {
+        const auto client = infra::ClientRoot::open(root).value();
+        REQUIRE(infra::save_device(client.device_file(), enrolled(f)).has_value());
+    }
+    struct Run {
+        es::ui::ClientCore core{nullptr, std::chrono::milliseconds(200), std::nullopt};
+        QString phase, message;
+        QVariantList players;
+        QVariantMap player;
+        bool relaunch = false;
+        explicit Run(const std::filesystem::path& root, const QString& mode = {}) {
+            using es::ui::ClientCore;
+            QObject::connect(&core, &ClientCore::phaseChanged,
+                             [this](const QString& p, const QString&) { phase = p; });
+            QObject::connect(&core, &ClientCore::playersLoaded,
+                             [this](const QVariantList& l, const QString& m) {
+                                 players = l;
+                                 message = m;
+                             });
+            QObject::connect(&core, &ClientCore::playerOpened,
+                             [this](const QVariantMap& p, const QString&) { player = p; });
+            QObject::connect(&core, &ClientCore::relaunchRequested, [this] { relaunch = true; });
+            core.start(QString::fromStdWString(root.wstring()), mode);
+        }
+    };
+    {
+        Run one(root);
+        CHECK(one.phase == QStringLiteral("ready"));  // jeden gracz: bez pytania
+        CHECK_FALSE(one.player["name"].toString().isEmpty());
+        CHECK(one.player["others"].toInt() == 0);
+        one.core.setPin(QStringLiteral("1234"));
+        CHECK(one.player["pin"].toBool());
+    }
+    {
+        Run asked(root, QStringLiteral("hidden"));
+        REQUIRE(asked.phase == QStringLiteral("accounts"));
+        asked.core.choosePlayer(1, QStringLiteral("9999"));
+        CHECK(asked.phase == QStringLiteral("accounts"));
+        CHECK(asked.message == QStringLiteral("Zły PIN."));
+        asked.core.choosePlayer(1, QStringLiteral("1234"));
+        CHECK(asked.phase == QStringLiteral("ready"));
+        asked.core.setPin({});
+    }
+    {
+        Run add(root, QStringLiteral("players"));
+        REQUIRE(add.phase == QStringLiteral("accounts"));
+        add.core.newPlayer();
+        CHECK(add.phase == QStringLiteral("enroll"));
+    }
+    {
+        Run back(root);  // rezygnacja: niedokończony gracz znika
+        CHECK(back.phase == QStringLiteral("ready"));
+    }
+    {
+        Run add(root, QStringLiteral("players"));
+        {
+            auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
+            REQUIRE(db.execute("INSERT INTO art_match(target, provider, provider_game, title) "
+                               "VALUES('gog:1', 'steamgriddb', '7', 'Gra')")
+                        .has_value());
+        }
+        add.core.newPlayer();
+        // Kod z panelu ma port z konfiguracji (0), a serwer testowy wybrał własny.
+        const auto uri = std::regex_replace(f.code().enroll_uri, std::regex("port=[0-9]+"),
+                                            "port=" + std::to_string(f.port()));
+        add.core.enroll(QString::fromStdString(uri), QStringLiteral("alice"),
+                        QString::fromStdString(std::string(kHaslo)), QStringLiteral("Laptop"));
+        REQUIRE(add.phase == QStringLiteral("ready"));
+        auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
+        CHECK(db.query_text("SELECT title FROM art_match").value() == "Gra");  // kopia przetrwała rejestrację
+    }
+    {
+        Run two(root);
+        REQUIRE(two.phase == QStringLiteral("accounts"));
+        REQUIRE(two.players.size() == 2);
+        two.core.choosePlayer(2, {});
+        CHECK(two.phase == QStringLiteral("ready"));
+        CHECK(two.player["others"].toInt() == 1);
+        two.core.removePlayer(0);
+        CHECK(two.relaunch);
+        CHECK(two.player["others"].toInt() == 1);  // znika dopiero przy starcie
+    }
+    Run last(root);
+    CHECK(last.phase == QStringLiteral("ready"));
 }

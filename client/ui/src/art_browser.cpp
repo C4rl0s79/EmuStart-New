@@ -177,7 +177,7 @@ ArtBrowser::~ArtBrowser() {
     ++*shown_;
 }
 
-ArtBrowser::Backend ArtBrowser::program(const fs::path& root) {
+ArtBrowser::Backend ArtBrowser::program(const fs::path& root, const fs::path& account) {
     const auto client = [](std::vector<std::string> hosts, std::chrono::seconds total, std::size_t max) {
         net::PublicHttpsOptions o;
         o.allowed_hosts = std::move(hosts);
@@ -197,7 +197,7 @@ ArtBrowser::Backend ArtBrowser::program(const fs::path& root) {
         std::ofstream(file, std::ios::app)
             << QDateTime::currentDateTime().toString(Qt::ISODate).toStdString() << ' ' << line << '\n';
     };
-    const auto keys = storage::SecretStore::open(root / "data" / "keys.bin");
+    const auto keys = storage::SecretStore::open(account / "keys.bin");
     b.providers = app::art_providers(
         keys ? &*keys : nullptr,
         [http = client(app::art_key_hosts(), std::chrono::seconds(30), std::size_t{16} << 20U)](

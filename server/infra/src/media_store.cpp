@@ -536,6 +536,65 @@ MediaResult<void> MediaStore::save_collections(Id user_id, const api::Collection
     return {};
 }
 
+MediaResult<api::AccountSettings> MediaStore::settings(Id user_id) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto s = db_->prepare("SELECT key, value FROM user_settings WHERE user_id = ?1 ORDER BY key");
+    if (s) {
+        ES_TRY(s->bind_int(1, user_id).transform_error(as_media));
+    }
+    api::AccountSettings out;
+    for (;;) {
+        auto row = first_row(s);
+        if (!row) {
+            return db_fail(row.error());
+        }
+        if (!*row) {
+            return out;
+        }
+        out.items.push_back({s->column_text(0), s->column_text(1)});
+    }
+}
+
+MediaResult<bool> MediaStore::save_settings(Id user_id, const api::AccountSettings& changes) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto tx = db_->begin();
+    if (!tx) {
+        return db_fail(tx.error());
+    }
+    for (const api::AccountSetting& i : changes.items) {
+        auto s = db_->prepare("INSERT OR REPLACE INTO user_settings(user_id, key, value) VALUES(?1, ?2, ?3)");
+        if (s) {
+            ES_TRY(s->bind_int(1, user_id).transform_error(as_media));
+            ES_TRY(s->bind_text(2, i.key).transform_error(as_media));
+            ES_TRY(s->bind_text(3, i.value).transform_error(as_media));
+        }
+        if (auto r = run(s); !r) {
+            return db_fail(r.error());
+        }
+    }
+    auto total = db_->prepare(
+        "SELECT count(*) <= ?2 AND COALESCE(sum(length(CAST(value AS BLOB))), 0) <= ?3 FROM user_settings "
+        "WHERE user_id = ?1");
+    if (total) {
+        ES_TRY(total->bind_int(1, user_id).transform_error(as_media));
+        ES_TRY(total->bind_int(2, static_cast<std::int64_t>(api::kMaxAccountSettings))
+                   .transform_error(as_media));
+        ES_TRY(total->bind_int(3, static_cast<std::int64_t>(api::kMaxAccountSettingsBytes))
+                   .transform_error(as_media));
+    }
+    auto row = first_row(total);
+    if (!row) {
+        return db_fail(row.error());
+    }
+    if (!*row || total->column_int(0) == 0) {
+        return false;  // transakcja się wycofuje
+    }
+    if (auto c = tx->commit(); !c) {
+        return db_fail(c.error());
+    }
+    return true;
+}
+
 MediaResult<std::optional<api::MediaSource>> MediaStore::default_source(Id game_id, api::MediaKind kind) {
     const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
     auto s =

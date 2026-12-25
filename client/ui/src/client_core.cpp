@@ -1,6 +1,7 @@
 #include "es/ui/client_core.hpp"
 
 #include "es/cli/app/account_prefs.hpp"
+#include "es/cli/app/account_settings.hpp"
 #include "es/cli/app/achievements.hpp"
 #include "es/cli/app/collections.hpp"
 #include "es/cli/app/enrollment.hpp"
@@ -8,6 +9,7 @@
 #include "es/cli/infra/device_file.hpp"
 #include "es/common/diag.hpp"
 #include "es/common/path.hpp"
+#include "es/crypto/ct.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/ui/library_model.hpp"
@@ -121,7 +123,25 @@ void ClientCore::stopArt() {
     }
 }
 
-void ClientCore::start(const QString& root) {
+namespace {
+
+constexpr std::string_view kPin = "player.pin";
+
+struct Pin {
+    std::optional<storage::SecretValue> value;
+    bool unknown = false;  // plik zajęty albo błąd dysku: to nie znaczy, że PIN-u nie ma
+    [[nodiscard]] bool asks() const { return value || unknown; }
+};
+
+Pin pin_of(const fs::path& folder) {
+    const auto keys = storage::SecretStore::open(folder / "keys.bin");
+    return keys ? Pin{keys->get(kPin)}
+                : Pin{std::nullopt, keys.error().code == storage::SecretErrc::io_error};
+}
+
+}  // namespace
+
+void ClientCore::start(const QString& root, const QString& mode) {
     root_ = std::filesystem::path(root.toStdWString());
     auto opened = infra::ClientRoot::open(root_);
     if (!opened) {
@@ -138,16 +158,150 @@ void ClientCore::start(const QString& root) {
         return;
     }
     db_ = std::make_unique<db::Database>(std::move(*db));
+    accounts_ = std::make_unique<infra::AccountStore>(*db_, client_root_->data());
+    (void)accounts_->prune();
+    const auto players = accounts_->list();
+    const auto last = accounts_->active();
+    if (!players || !last) {
+        emit phaseChanged(QStringLiteral("offline"),
+                          QStringLiteral("Nie da się odczytać listy graczy: ") +
+                              qs((players ? last.error() : players.error()).message));
+        return;
+    }
+    if (mode == QStringLiteral("players") || pin_of(accounts_->folder(*last)).asks() ||
+        (players->size() > 1 && mode != QStringLiteral("hidden"))) {
+        updates_ = std::make_unique<infra::UpdateStore>(*db_);
+        publishSettings();  // widok (pulpit albo telewizor) ostatniego gracza
+        publishPlayers();
+        emit started();
+        return;
+    }
+    openAccount();
+}
+
+void ClientCore::publishPlayers(const QString& message) {
+    const auto players = accounts_->list();
+    const auto last = accounts_->active();
+    QVariantList out;
+    if (players && last) {
+        for (const infra::Account& a : *players) {
+            out.append(QVariantMap{{QStringLiteral("id"), static_cast<qint64>(a.id)},
+                                   {QStringLiteral("name"), qs(a.name)},
+                                   {QStringLiteral("pin"), pin_of(accounts_->folder(a.id)).asks()},
+                                   {QStringLiteral("last"), a.id == *last}});
+        }
+    }
+    emit playersLoaded(out, message);
+    emit phaseChanged(QStringLiteral("accounts"), {});
+}
+
+void ClientCore::choosePlayer(qint64 id, const QString& pin) {
+    if (cache_ || !accounts_) {
+        return;  // gracz już wybrany
+    }
+    const Pin wanted = pin_of(accounts_->folder(id));
+    if (wanted.unknown) {
+        publishPlayers(QStringLiteral("Nie da się teraz odczytać PIN-u. Spróbuj za chwilę."));
+        return;
+    }
+    if (wanted.value) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now < pin_wait_) {
+            publishPlayers(QStringLiteral("Za dużo złych PIN-ów. Spróbuj za %1 s.")
+                               .arg(std::chrono::ceil<std::chrono::seconds>(pin_wait_ - now).count()));
+            return;
+        }
+        if (!crypto::ct_equal(wanted.value->reveal(), utf8(pin))) {
+            if (++pin_tries_ >= 5) {
+                pin_wait_ = now + std::chrono::seconds(30);
+            }
+            publishPlayers(QStringLiteral("Zły PIN."));
+            return;
+        }
+    }
+    if (const auto r = accounts_->activate(id); !r) {
+        publishPlayers(QStringLiteral("Nie da się wczytać danych gracza: ") + qs(r.error().message));
+        return;
+    }
+    openAccount();
+}
+
+void ClientCore::newPlayer() {
+    if (cache_ || !accounts_) {
+        return;
+    }
+    // Jedyny gracz bez połączenia z serwerem sam jest nowym graczem.
+    const auto players = accounts_->list();
+    std::error_code ec;
+    const bool fresh = players && players->size() == 1 &&
+                       !fs::exists(accounts_->folder(players->front().id) / "device.bin", ec);
+    if (!fresh) {
+        if (const auto r = accounts_->create(); !r) {
+            publishPlayers(QStringLiteral("Nie da się dodać gracza: ") + qs(r.error().message));
+            return;
+        }
+    }
+    openAccount();
+}
+
+void ClientCore::publishPlayer() {
+    const auto players = accounts_->list();
+    const auto id = accounts_->active();
+    if (!players || !id) {
+        return;
+    }
+    const auto it = std::ranges::find(*players, *id, &infra::Account::id);
+    emit playerOpened({{QStringLiteral("name"), it == players->end() ? QString() : qs(it->name)},
+                       {QStringLiteral("pin"), keys_ && keys_->contains(kPin)},
+                       {QStringLiteral("others"), static_cast<int>(players->size()) - 1}},
+                      QString::fromStdWString(client_root_->account_dir().wstring()));
+}
+
+void ClientCore::setPin(const QString& pin) {
+    if (!keys_) {
+        return;
+    }
+    const std::string value = utf8(pin);
+    const auto saved = value.empty() ? keys_->erase(kPin) : keys_->set(kPin, storage::SecretValue(value));
+    if (!saved) {
+        emit jobFinished(false, QStringLiteral("Nie da się zapisać PIN-u: ") + qs(saved.error().message));
+    }
+    publishPlayer();
+}
+
+void ClientCore::removePlayer(qint64 id) {
+    if (!accounts_) {
+        return;
+    }
+    const auto now = accounts_->active();
+    if (!now) {
+        return;
+    }
+    if (const auto r = accounts_->remove_later(id == 0 ? *now : id); !r) {
+        emit jobFinished(false, QStringLiteral("Nie da się usunąć gracza: ") + qs(r.error().message));
+        return;
+    }
+    emit relaunchRequested();
+}
+
+void ClientCore::openAccount() {
+    const auto id = accounts_->active();
+    if (!id) {
+        emit phaseChanged(QStringLiteral("offline"),
+                          QStringLiteral("Nie da się odczytać danych gracza: ") + qs(id.error().message));
+        return;
+    }
+    client_root_->account = accounts_->folder(*id);
     cache_ = std::make_unique<infra::LibraryCache>(*db_);
     updates_ = std::make_unique<infra::UpdateStore>(*db_);
-    const auto keys_file = client_root_->data() / "keys.bin";
+    const auto keys_file = client_root_->account_dir() / "keys.bin";
     auto keys = storage::SecretStore::open(keys_file);
     if (!keys && keys.error().code == storage::SecretErrc::corrupt) {
         // Folder programu z innego komputera: kluczy nie da się odczytać, więc gracz wpisze je ponownie.
         // Poprzednie kopie zostają: folder może wrócić na komputer, który je odczyta.
         std::error_code ec;
         for (int n = 1; n < 100; ++n) {
-            const auto old = client_root_->data() / ("keys.bin.old" + std::to_string(n));
+            const auto old = client_root_->account_dir() / ("keys.bin.old" + std::to_string(n));
             if (!std::filesystem::exists(old, ec)) {
                 std::filesystem::rename(keys_file, old, ec);
                 break;
@@ -158,6 +312,7 @@ void ClientCore::start(const QString& root) {
     if (keys) {
         keys_.emplace(std::move(*keys));
     }
+    publishPlayer();
     publishSettings();
     publishArtSources();
     if (const auto matches = app::ArtSync::matches(*db_)) {
@@ -317,6 +472,9 @@ void ClientCore::openSession() {
         emit phaseChanged(QStringLiteral("ready"), {});
     }
     online_ = synced.has_value();
+    if (const std::string login = session_->login(); !login.empty() && accounts_->rename(login)) {
+        publishPlayer();
+    }
     // Wymuszone: pierwsza publikacja (przed sesją) była bez okładek, a rewizja zwykle się nie zmienia; z tego
     // samego powodu pobieranie grafik trzeba uruchomić jawnie.
     publishInstalled();
@@ -538,7 +696,7 @@ void ClientCore::removeArtKey(const QString& provider) {
         restartArt();
         std::error_code ec;
         for (int n = 1; n < 100; ++n) {
-            std::filesystem::remove(client_root_->data() / ("keys.bin.old" + std::to_string(n)), ec);
+            std::filesystem::remove(client_root_->account_dir() / ("keys.bin.old" + std::to_string(n)), ec);
         }
     }
     publishArtSources(provider,
@@ -586,7 +744,10 @@ void ClientCore::rememberArt(const app::ArtSync::Matches& changed) {
     }
 }
 
-void ClientCore::setSetting(const QString& key, const QString& value) {
+namespace {
+
+// Poza folderami, które mają własne sprawdzenie. Ta sama reguła dla wyboru gracza i wartości z serwera.
+bool valid_setting(const std::string& k, const std::string& v) {
     static const std::array<std::pair<const char*, std::array<const char*, 3>>, 11> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
@@ -602,6 +763,31 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
         {"achievements.hardcore", {"0", "1", "0"}},
         {"deck.enabled", {"0", "1", "0"}},
     }};
+    const auto number = [&v] { return QString::fromStdString(v).toDouble(); };
+    return k == "library.hidden" || k == "library.hide" ||
+           (k == "look.art_size" && v.size() <= 8 && number() >= 0.7 && number() <= 2.2) ||
+           (k == "pads.order" && v.size() <= 64U * 1024U) ||
+           ((k == "library.hidden_series" || k == "deck.layout") && v.size() <= 1024U * 1024U) ||
+           std::ranges::any_of(kAllowed, [&](const auto& e) {
+               return k == e.first && std::ranges::find(e.second, v) != e.second.end();
+           });
+}
+
+}  // namespace
+
+void ClientCore::syncSettings() {
+    if (!session_ || !online_) {
+        return;  // zmiany czekają w bazie
+    }
+    const auto changed = app::sync_settings(*session_, *db_, valid_setting);
+    if (!changed) {
+        artFailed(changed.error().message);
+    } else if (*changed) {
+        publishSettings();
+    }
+}
+
+void ClientCore::setSetting(const QString& key, const QString& value) {
     const std::string k = utf8(key);
     if (k == kLanguagesKey || k == kRegionsKey) {
         setPreference(k, value);
@@ -621,21 +807,16 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
             v.pop_back();
         }
     }
-    const bool ok =
-        folder || k == "library.hidden" || k == "library.hide" ||
-        (k == "look.art_size" && v.size() <= 8 && value.toDouble() >= 0.7 && value.toDouble() <= 2.2) ||
-        (k == "pads.order" && v.size() <= 64U * 1024U) ||
-        ((k == "library.hidden_series" || k == "deck.layout") && v.size() <= 1024U * 1024U) ||
-        std::ranges::any_of(kAllowed, [&](const auto& e) {
-            return k == e.first && std::ranges::find(e.second, v) != e.second.end();
-        });
-    if (ok && updates_ && updates_->set_setting(k, v)) {
+    if ((folder || valid_setting(k, v)) && db_ && app::save_setting(*db_, k, v)) {
         publishSettings();
         if (folder) {
             publishInstalled();
         }
         if (k == "deck.enabled" && !online_) {
             publishLibrary(true);  // Deck potrzebuje całej biblioteki
+        }
+        if (app::shared_setting(k)) {
+            syncSettings();
         }
     }
 }
@@ -1488,6 +1669,7 @@ void ClientCore::runtimeSlice() {
 void ClientCore::catchUp() {
     catch_up_ = false;
     syncPreferences();
+    syncSettings();
     syncSaves();
     syncMedia();
     checkProgram(false);
@@ -1616,10 +1798,23 @@ void ClientCore::enroll(const QString& link, const QString& login, const QString
         return;
     }
     // Przed zapisem urządzenia: po awarii między krokami zostaje najwyżej pełna synchronizacja więcej.
-    if (auto forgot = cache_->forget(); !forgot) {
-        emit enrollFailed(QStringLiteral("Nie da się wyczyścić biblioteki poprzedniego serwera: ") +
-                          qs(forgot.error().message));
-        return;
+    // Nowy gracz (6d-1) nie miał jeszcze serwera, a grafiki ma już skopiowane.
+    std::error_code ec;
+    if (fs::exists(client_root_->device_file(), ec) || ec) {
+        const auto before = db_->query_text(
+            "SELECT a.name FROM accounts a JOIN settings s ON s.key = 'accounts.active' AND a.id = "
+            "CAST(s.value AS INTEGER) UNION ALL SELECT name FROM accounts LIMIT 1");
+        if (!before || !*before || qs(**before).compare(login.trimmed(), Qt::CaseInsensitive) != 0) {
+            if (const auto r = app::forget_account(*db_); !r) {
+                emit enrollFailed(describe(r.error()));
+                return;
+            }
+        }
+        if (auto forgot = cache_->forget(); !forgot) {
+            emit enrollFailed(QStringLiteral("Nie da się wyczyścić biblioteki poprzedniego serwera: ") +
+                              qs(forgot.error().message));
+            return;
+        }
     }
     if (auto saved = infra::save_device(client_root_->device_file(), *id); !saved) {
         emit enrollFailed(QStringLiteral("Nie da się zapisać pliku urządzenia: ") +
