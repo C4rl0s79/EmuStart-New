@@ -37,6 +37,8 @@ Przyczyna: instalacja, naprawa, usuwanie i uruchomiona gra działają w tym samy
 - Do kolejki zadań trafia też wszystko, co zmienia te same pliki: zapisy gry, przywracanie ustawień emulatora, wysyłanie zapisów i pobieranie emulatorów w tle.
 - Zmiana gracza, aktualizacja programu i zamknięcie czekają na bezpieczne przerwanie zadania, jak dotąd.
 - Osobna usterka z tego samego zgłoszenia: samo przejście na widok TV zatrzymało okno na 3,3 s. Najpierw pomiar na bibliotece 35 tysięcy gier, potem naprawa przyczyny.
+  Wynik pomiaru: samo zbudowanie widoku TV trwa 13 ms, więc widok nie jest przyczyną. Zaległe zmiany ustawienia po zakończeniu instalacji wykonywały się jedna po drugiej, każda z przełączeniem pełnego ekranu; po tej zmianie nic się nie odkłada.
+  Ten sam pomiar pokazał drugą przyczynę zacięć: układanie serii 34 tysięcy gier zajmuje oknu 0,28 s po każdej porcji rozpoznanych serii (84 ze 131 zacięć w dzienniku). Dla bibliotek powyżej 2000 gier liczy się teraz w tle.
 - Testy: w trakcie trwającego zadania działa zmiana ustawienia, otwarcie innej gry i ulubione; dwa zadania nie nakładają się; zamknięcie w trakcie niczego nie gubi.
 - Nie wchodzi: dwa pobierania naraz i lista kolejki na ekranie.
 
