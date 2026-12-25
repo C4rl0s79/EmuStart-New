@@ -359,8 +359,7 @@ ClientResult<std::vector<LaunchTask>> Launcher::tasks(const std::string& package
     return out;
 }
 
-ClientResult<std::unique_ptr<Launcher::GogGame>> Launcher::gog_game(const std::string& package_id,
-                                                                    const std::string& title) {
+ClientResult<std::unique_ptr<Launcher::GogGame>> Launcher::gog_game(const std::string& package_id) {
     auto pkg = installer_->installed(package_id);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
@@ -372,6 +371,13 @@ ClientResult<std::unique_ptr<Launcher::GogGame>> Launcher::gog_game(const std::s
     s.product = package_id.substr(4);
     s.game = installer_->dir_of(pkg->first);
     s.files = &out->files;
+    std::string title;  // rozstrzyga między wpisami spisu
+    if (auto q = db_->prepare("SELECT title FROM library WHERE game_id = ?1");
+        q && q->bind_text(1, package_id)) {
+        if (const auto row = q->step(); row && *row) {
+            title = q->column_text(0);
+        }
+    }
     const std::string own = installer_->base_dir(std::string(kGogSavesKey) + s.product, "");
     auto rules = gog_save_rules(gog_catalog_ ? gog_catalog_() : std::string(), s.product, title,
                                 system_folders(s.game), common::path_of(own));
@@ -380,33 +386,36 @@ ClientResult<std::unique_ptr<Launcher::GogGame>> Launcher::gog_game(const std::s
     return out;
 }
 
-bool Launcher::gog_saves_unknown(const std::string& package_id, const std::string& title) {
+bool Launcher::gog_saves_unknown(const std::string& package_id) {
     if (!package_id.starts_with("gog:") ||
         !installer_->base_dir(std::string(kGogSavesKey) + package_id.substr(4), "").empty()) {
         return package_id.starts_with("gog:");  // wskazany folder można zmienić
     }
-    const auto game = gog_game(package_id, title);
+    const auto game = gog_game(package_id);
     return game && (*game)->saves.sets.empty();
 }
 
-ClientResult<void> Launcher::keep_gog_saves(const std::string& package_id, const std::string& title) {
+ClientResult<void> Launcher::keep_gog_saves(const std::string& package_id) {
     const auto account = save_account();
     if (!account || account->empty()) {
         return account ? ClientResult<void>{} : std::unexpected(account.error());
     }
-    const auto game = gog_game(package_id, title);
+    const auto game = gog_game(package_id);
     if (!game) {
         return std::unexpected(game.error());
     }
     if ((*game)->saves.sets.empty()) {
         return {};
     }
-    const auto kept = collect_gog_saves((*game)->saves, account_folder(*account));
-    return kept ? ClientResult<void>{} : fail(ClientErrc::disk, kept.error());
+    if (collect_gog_saves((*game)->saves, account_folder(*account))) {
+        return {};
+    }
+    const auto kept = set_aside_gog_saves((*game)->saves);
+    return kept ? ClientResult<void>{} : fail(ClientErrc::disk, "kopia zapisów gry: " + kept.error());
 }
 
 ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std::string& game_id,
-                                        const LaunchTask& task, const std::string& title,
+                                        const LaunchTask& task,
                                         const std::function<void(const std::string&)>& stage,
                                         const std::function<void(const std::string&)>& notice,
                                         SaveChoice choice) {
@@ -459,7 +468,7 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
             stage(text);
         }
     };
-    const auto game = gog_game(package_id, title);
+    const auto game = gog_game(package_id);
     if (!game) {
         return std::unexpected(game.error());
     }
@@ -483,7 +492,12 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
     shown("Sprawdzanie zapisów gry");
     const auto taken = collect_gog_saves(files, mine.account);
     if (!taken) {
-        // Bez pewnej kopii nie wolno podmienić plików gry; gra rusza na tych, które ma.
+        // Bez pewnej kopii nie wolno podmienić plików gry. Na cudzych gracz nie zagra, bo jego postęp
+        // trafiłby do paczki tamtego.
+        if (const auto owner = gog_saves_owner(files); owner && *owner != mine.account) {
+            return fail(ClientErrc::disk,
+                        "przy grze leżą zapisy innego gracza i nie mogę ich zabrać (" + taken.error() + ")");
+        }
         shown("Gra uruchomiona");
         told("Zapisy tej gry zostają tylko na tym komputerze i są wspólne dla graczy: " + taken.error() +
              ".");

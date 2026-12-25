@@ -41,6 +41,13 @@ std::string folded(std::string s) {
     return s;
 }
 
+// Jak porównuje nazwy Windows: także polskie i inne litery spoza ASCII.
+std::string same_name(const fs::path& p) {
+    std::wstring w = p.wstring();
+    CharLowerBuffW(w.data(), static_cast<DWORD>(w.size()));
+    return common::utf8_of(fs::path(w));
+}
+
 std::string slashed(const fs::path& p) {
     std::string s = common::utf8_of(p.lexically_normal());
     std::ranges::replace(s, '\\', '/');
@@ -173,9 +180,10 @@ bool covers(const Parts& pattern, std::size_t p, const Parts& path, std::size_t 
 
 // Plik, który Windows albo gra mogłyby uruchomić, nie jest zapisem.
 bool runnable(std::string_view name) {
-    static constexpr std::array<std::string_view, 24> kExt{
-        ".exe", ".dll", ".com", ".bat", ".cmd", ".scr", ".pif", ".cpl", ".msi", ".ps1", ".psm1", ".vbs",
-        ".vbe", ".js",  ".jse", ".wsf", ".hta", ".lnk", ".url", ".reg", ".jar", ".sys", ".ocx",  ".asi"};
+    static constexpr std::array<std::string_view, 32> kExt{
+        ".exe", ".dll",  ".com", ".bat", ".cmd", ".scr", ".pif", ".cpl", ".msi", ".msp",        ".msc",
+        ".ps1", ".psm1", ".vbs", ".vbe", ".js",  ".jse", ".wsf", ".wsh", ".hta", ".lnk",        ".url",
+        ".scf", ".chm",  ".reg", ".jar", ".py",  ".pyw", ".sys", ".ocx", ".asi", ".application"};
     std::string low = folded(std::string(name));
     while (low.ends_with('.') || low.ends_with(' ')) {
         low.pop_back();  // Windows i tak je obcina
@@ -193,7 +201,7 @@ Result walk(const GogSaveSet& set, const fs::path& dir, Parts& rel, std::uint64_
     }
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         const std::string name = common::utf8_of(it->path().filename());
-        if (detail::linked(it->path()) || name.ends_with(".tmp")) {
+        if (detail::linked(it->path()) || name.ends_with(".tmp") || runnable(name)) {
             continue;
         }
         rel.push_back(name);
@@ -204,7 +212,7 @@ Result walk(const GogSaveSet& set, const fs::path& dir, Parts& rel, std::uint64_
                     return r;
                 }
             }
-        } else if (whole && !runnable(name)) {
+        } else if (whole) {
             std::string key = set.id;
             for (const std::string& part : rel) {
                 key.append("/").append(part);
@@ -228,6 +236,11 @@ std::expected<Live, std::string> live_files(const GogSaves& g) {
     Live out;
     std::uint64_t bytes = 0;
     for (const GogSaveSet& set : g.sets) {
+        std::error_code ec;
+        if (!fs::exists(set.folder.root_path(), ec)) {
+            return std::unexpected("dysk z zapisami gry jest odłączony: " +
+                                   common::utf8_of(set.folder.root_path()));
+        }
         Parts rel;
         if (auto r = walk(set, set.folder, rel, bytes, out); !r) {
             return std::unexpected(r.error());
@@ -249,10 +262,14 @@ std::optional<fs::path> target_of(const GogSaves& g, const std::string& name) {
         std::ranges::any_of(parts, [](const std::string& p) { return runnable(p); })) {
         return std::nullopt;
     }
+    // Folder w miejscu pliku i odwrotnie: podmiana skasowałaby cały folder zapisów.
     fs::path out = set->folder;
-    for (const std::string& p : parts) {
-        out /= common::path_of(p);
-        if (detail::linked(out)) {
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        out /= common::path_of(parts[i]);
+        std::error_code ec;
+        const auto kind = fs::status(out, ec).type();
+        if (detail::linked(out) || (kind != fs::file_type::not_found &&
+                                    (kind == fs::file_type::directory) != (i + 1 < parts.size()))) {
             return std::nullopt;
         }
     }
@@ -283,7 +300,16 @@ struct Journal {
     std::string account;
     bool placing = false;  // podmiana przerwana: u gry leży mieszanka, prawdą jest paczka
     std::map<std::string, std::string> files;
+    std::map<std::string, std::string> folders;  // zbiór → folder, w którym leżały pliki
 };
+
+std::map<std::string, std::string> folders_of(const GogSaves& g) {
+    std::map<std::string, std::string> out;
+    for (const GogSaveSet& set : g.sets) {
+        out.emplace(set.id, same_name(set.folder));
+    }
+    return out;
+}
 
 fs::path place_of(const GogSaves& g) {
     return g.root / "data" / "zapisy-gog" / common::path_of(g.product);
@@ -312,10 +338,18 @@ std::expected<std::optional<Journal>, std::string> read(const GogSaves& g) {
         // Bez właściciela nie wolno zgadywać, czyje są pliki.
         return std::unexpected("uszkodzony dziennik zapisów gry: " + common::utf8_of(journal_of(g)));
     }
-    Journal j{std::string(account->get_string()), o->contains("placing"), {}};
+    Journal j{std::string(account->get_string()), o->contains("placing"), {}, {}};
     for (const auto& f : files->get_object()) {
         if (f.value().is_string()) {
             j.files.emplace(f.key(), f.value().get_string());
+        }
+    }
+    const auto* const folders = o->if_contains("folders");
+    if (folders != nullptr && folders->is_object()) {
+        for (const auto& f : folders->get_object()) {
+            if (f.value().is_string()) {
+                j.folders.emplace(f.key(), f.value().get_string());
+            }
         }
     }
     return j;
@@ -328,7 +362,11 @@ Result write(const GogSaves& g, const Journal& j) {
     for (const auto& [name, print] : j.files) {
         files[name] = print;
     }
-    json::object o{{"account", j.account}, {"files", std::move(files)}};
+    json::object folders;
+    for (const auto& [set, folder] : j.folders) {
+        folders[set] = folder;
+    }
+    json::object o{{"account", j.account}, {"files", std::move(files)}, {"folders", std::move(folders)}};
     if (j.placing) {
         o["placing"] = true;
     }
@@ -398,8 +436,14 @@ private:
     fs::path dir_;
 };
 
-std::expected<std::string, std::string> print(const fs::path& file) {
-    return detail::print_of(file);
+// Rozmiar i czas pliku; `!` = plik z manifestu instalatora. Jego brak albo inna treść to też skutek
+// aktualizacji i instalacji, więc nigdy nie znaczy, że zapis usunął gracz.
+std::expected<std::string, std::string> stamp_of(const GogSaves& g, const fs::path& file) {
+    auto out = detail::print_of(file);
+    if (out && installer_file(g, file) != nullptr) {
+        out->insert(0, "!");
+    }
+    return out;
 }
 
 }  // namespace
@@ -471,27 +515,38 @@ Result collect_gog_saves(const GogSaves& g, const std::string& account) {
     if (*journal && (*journal)->placing) {
         return place_gog_saves(g, (*journal)->account);
     }
-    const bool first = !*journal;
-    Journal j = first ? Journal{account, false, {}} : std::move(**journal);
+    Journal j = *journal ? std::move(**journal) : Journal{account, false, {}, {}};
+    const bool fresh = j.files.empty();
     const auto live = live_files(g);
     if (!live) {
         return std::unexpected(live.error());
     }
+    if (!*journal) {
+        // Właściciel zapisany przed kopiowaniem: po awarii plików nie dostanie następny gracz.
+        if (auto r = write(g, j); !r) {
+            return r;
+        }
+    }
     const fs::path bundle = bundle_of(g, j.account);
+    const auto folders = folders_of(g);
     Copies copies(g);
     std::map<std::string, std::string> now;
-    std::set<std::string> alive;  // zbiory, w których coś jest
+    std::set<std::string> names;  // jak w Windows: zmiana wielkości liter to nie usunięcie
+    std::set<std::string> alive;  // zbiory, w których jest coś poza plikami instalatora
     std::error_code ec;
     for (const auto& [name, file] : *live) {
-        alive.insert(name.substr(0, name.find('/')));
-        auto stamp = print(file);
+        auto stamp = stamp_of(g, file);
         if (!stamp) {
             return std::unexpected(stamp.error());
         }
+        const bool factory = untouched(g, file);
+        if (!factory) {
+            alive.insert(name.substr(0, name.find('/')));
+        }
         const auto known = j.files.find(name);
-        if ((known == j.files.end() || known->second != *stamp) && !untouched(g, file)) {
+        if (!factory && (known == j.files.end() || known->second != *stamp || stamp->starts_with('!'))) {
             const fs::path to = bundle / common::path_of(name);
-            if (first && fs::exists(to, ec)) {
+            if (fresh && fs::exists(to, ec)) {
                 if (auto r = copies.keep(to, name); !r) {
                     return r;
                 }
@@ -500,15 +555,18 @@ Result collect_gog_saves(const GogSaves& g, const std::string& account) {
                 return r;
             }
         }
+        names.insert(same_name(common::path_of(name)));
         now.emplace(name, std::move(*stamp));
     }
     for (const auto& [name, stamp] : j.files) {
-        // Pusty zbiór to odłączony dysk albo usunięta gra, a plik instalatora usuwa deinstalacja: to nie
-        // gracz.
-        const auto place = target_of(g, name);
+        // Zbiór bez plików gracza to usunięta gra albo nowa instalacja, a inny folder to zmiana ustawienia.
+        const std::string set = name.substr(0, name.find('/'));
+        const auto was = j.folders.find(set);
+        const auto is = folders.find(set);
         const fs::path kept = bundle / common::path_of(name);
-        if (now.contains(name) || !alive.contains(name.substr(0, name.find('/'))) || !place ||
-            installer_file(g, *place) != nullptr || !fs::exists(kept, ec)) {
+        if (names.contains(same_name(common::path_of(name))) || !alive.contains(set) ||
+            stamp.starts_with('!') || was == j.folders.end() || is == folders.end() ||
+            was->second != is->second || !fs::exists(kept, ec)) {
             continue;
         }
         if (auto r = copies.keep(kept, name); !r) {
@@ -520,7 +578,35 @@ Result collect_gog_saves(const GogSaves& g, const std::string& account) {
     }
     copies.trim();
     j.files = std::move(now);
+    j.folders = folders;
     return write(g, j);
+}
+
+std::optional<std::string> gog_saves_owner(const GogSaves& g) {
+    const auto journal = read(g);
+    return journal && *journal ? std::optional((*journal)->account) : std::nullopt;
+}
+
+Result set_aside_gog_saves(const GogSaves& g) {
+    Copies copies(g);
+    for (const manifest::File& f : g.files->files) {
+        const fs::path file = g.game / common::path_of(f.path);
+        std::error_code ec;
+        if (!fs::is_regular_file(file, ec) || detail::linked(file)) {
+            continue;
+        }
+        const bool save = std::ranges::any_of(g.sets, [&](const GogSaveSet& set) {
+            const std::string rel = slashed(file.lexically_relative(set.folder));
+            return !rel.empty() && !rel.starts_with("..") && covers(set.pattern, 0, split(rel), 0, true);
+        });
+        if (save && !untouched(g, file)) {
+            if (auto r = copies.keep(file, f.path); !r) {
+                return r;
+            }
+        }
+    }
+    copies.trim();
+    return {};
 }
 
 Result place_gog_saves(const GogSaves& g, const std::string& account) {
@@ -535,7 +621,18 @@ Result place_gog_saves(const GogSaves& g, const std::string& account) {
     }
     const fs::path originals = place_of(g) / "oryginalne";
     std::error_code ec;
-    Journal j{account, true, {}};
+    // Bez dziennika albo po przerwanej podmianie nie wiadomo, co jest w czyjej paczce: wtedy każdy plik ma
+    // kopię.
+    const auto before = read(g);
+    if (!before) {
+        return std::unexpected(before.error());
+    }
+    const auto taken = *before ? (*before)->files : std::map<std::string, std::string>{};
+    const auto collected = [&](const std::string& name, const std::string& stamp) {
+        const auto it = taken.find(name);
+        return it != taken.end() && it->second == stamp;
+    };
+    Journal j{account, true, {}, folders_of(g)};
     if (auto r = write(g, j); !r) {
         return r;
     }
@@ -546,11 +643,11 @@ Result place_gog_saves(const GogSaves& g, const std::string& account) {
         if (!to) {
             continue;  // reguła, której ten komputer nie ma; plik zostaje w paczce
         }
-        theirs.insert(folded(slashed(*to)));
+        theirs.insert(same_name(*to));
         const fs::path from = bundle / common::path_of(name);
         const bool there = fs::exists(*to, ec);
-        const auto want = print(from);
-        const auto have = there ? print(*to) : std::expected<std::string, std::string>("");
+        const auto want = detail::print_of(from);
+        const auto have = there ? detail::print_of(*to) : std::expected<std::string, std::string>("");
         if (!want || !have) {
             return std::unexpected(want ? have.error() : want.error());
         }
@@ -558,11 +655,15 @@ Result place_gog_saves(const GogSaves& g, const std::string& account) {
             continue;
         }
         if (there) {
-            const bool original = untouched(g, *to);
-            if (auto r = original ? detail::copy_unit(*to, originals / common::path_of(name))
-                                  : copies.keep(*to, name);
-                !r) {
-                return r;
+            const auto stamp = stamp_of(g, *to);
+            Result kept;
+            if (untouched(g, *to)) {
+                kept = detail::copy_unit(*to, originals / common::path_of(name));
+            } else if (!stamp || !collected(name, *stamp)) {
+                kept = copies.keep(*to, name);
+            }
+            if (!kept) {
+                return kept;
             }
         }
         if (auto r = detail::copy_unit(from, *to); !r) {
@@ -570,7 +671,7 @@ Result place_gog_saves(const GogSaves& g, const std::string& account) {
         }
     }
     for (const auto& [name, file] : *live) {
-        if (theirs.contains(folded(slashed(file)))) {
+        if (theirs.contains(same_name(file))) {
             continue;
         }
         const fs::path original = originals / common::path_of(name);
@@ -587,8 +688,11 @@ Result place_gog_saves(const GogSaves& g, const std::string& account) {
                 continue;  // gra może tego pliku potrzebować, a pierwotnego nie ma skąd wziąć
             }
         }
-        if (auto r = copies.keep(file, name); !r) {
-            return r;
+        const auto stamp = stamp_of(g, file);
+        if (!stamp || !collected(name, *stamp)) {
+            if (auto r = copies.keep(file, name); !r) {
+                return r;
+            }
         }
         if (auto r = installed != nullptr ? detail::copy_unit(original, file) : detail::remove_unit(file);
             !r) {
@@ -601,7 +705,7 @@ Result place_gog_saves(const GogSaves& g, const std::string& account) {
         return std::unexpected(now.error());
     }
     for (const auto& [name, file] : *now) {
-        auto stamp = print(file);
+        auto stamp = stamp_of(g, file);
         if (!stamp) {
             return std::unexpected(stamp.error());
         }

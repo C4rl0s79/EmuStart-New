@@ -11,6 +11,7 @@ Wynik: {"<numer produktu>": [{"title", "saves": [ścieżka…], "config": [ście
 import argparse
 import collections
 import json
+import os
 import re
 
 import yaml
@@ -26,7 +27,8 @@ def applies(spec, os_names=("windows", "dos")):
 
 def usable(path):
     parts = path.replace("\\", "/").split("/")
-    return (len(path) <= 300 and ".." not in parts and "." not in parts and path.startswith("<")
+    # Folder z kodem gry: zapis z serwera podmieniałby jej moduły.
+    return (not re.fullmatch(r"<base>/(system|bin|binaries)", path, re.I) and len(path) <= 300 and ".." not in parts and "." not in parts and path.startswith("<")
             and set(re.findall(r"<([^>]*)>", path)) <= PLACES)
 
 
@@ -62,6 +64,21 @@ def build(manifest):
     return {i: first.get(i) or extra[i] for i in sorted(first.keys() | extra.keys(), key=int)}
 
 
+def keep_old(games, old):
+    """Skrót reguły jest nazwą folderu w paczce gracza: poprawiona w źródle zostaje obok starej."""
+    for i, entries in old.items():
+        for before in entries:
+            now = next((e for e in games.setdefault(i, []) if e["title"] == before["title"]), None)
+            if now is None:
+                if not games[i]:
+                    games[i].append(before)
+                continue
+            for kind in ("saves", "config"):
+                paths = sorted({*now.get(kind, []), *filter(usable, before.get(kind, []))})
+                if paths:
+                    now[kind] = paths
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--manifest", required=True)
@@ -72,6 +89,9 @@ def main():
     if len(manifest) < 10_000:
         raise SystemExit(f"to nie jest pełny spis: {len(manifest)} gier")
     games = build(manifest)
+    if os.path.exists(a.out):
+        with open(a.out, encoding="utf-8") as f:
+            keep_old(games, json.load(f))
     with open(a.out, "w", encoding="utf-8", newline="\n") as f:
         f.write("{\n" + ",\n".join(f"{json.dumps(i)}: {json.dumps(g, ensure_ascii=False, separators=(',', ':'))}"
                                    for i, g in games.items()) + "\n}\n")

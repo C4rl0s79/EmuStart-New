@@ -1018,6 +1018,11 @@ ClientResult<void> PackageInstaller::update_once(const std::string& package_id, 
     const std::int64_t last = static_cast<std::int64_t>(steps.size());
     steps.push_back(
         {last, "commit", crypto::to_hex(r->manifest_sha)});  // sql-lint-allow: krok dziennika, nie SQL
+    if (before_update_) {
+        if (auto r = before_update_(package_id); !r) {
+            return r;
+        }
+    }
     const auto choice = chosen != nullptr ? std::optional(selection_json(*chosen)) : std::nullopt;
     if (auto w = store_.write_journal(*job, steps, package_id, choice); !w) {
         return from_db(w.error());

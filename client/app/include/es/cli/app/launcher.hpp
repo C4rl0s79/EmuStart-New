@@ -96,18 +96,19 @@ public:
     [[nodiscard]] ClientResult<void> select_task(const std::string& game_id, const std::string& key);
     // Uruchamia i czeka na koniec całego drzewa procesów; sesja zapisana lokalnie. Blokuje (wątek roboczy
     // UI).
-    // Zapisy gry GOG (6c-5) są wymieniane jak w `play_rom`; `title` rozstrzyga między wpisami spisu miejsc.
+    // Zapisy gry GOG (6c-5) są wymieniane jak w `play_rom`.
     [[nodiscard]] ClientResult<PlayResult> play(const std::string& package_id, const std::string& game_id,
-                                                const LaunchTask& task, const std::string& title = {},
+                                                const LaunchTask& task,
                                                 const std::function<void(const std::string&)>& stage = {},
                                                 const std::function<void(const std::string&)>& notice = {},
                                                 SaveChoice saves = SaveChoice::ask);
     // Treść `gog_saves.json`; bez niej zapisy gier GOG zostają na komputerze.
     void set_gog_saves(std::function<std::string()> catalog) { gog_catalog_ = std::move(catalog); }
     // Zainstalowana gra GOG, której miejsca zapisów program nie zna: gracz może wskazać folder.
-    [[nodiscard]] bool gog_saves_unknown(const std::string& package_id, const std::string& title);
-    // Przed odinstalowaniem: zapisy z folderu gry do paczki gracza.
-    [[nodiscard]] ClientResult<void> keep_gog_saves(const std::string& package_id, const std::string& title);
+    [[nodiscard]] bool gog_saves_unknown(const std::string& package_id);
+    // Przed odinstalowaniem i aktualizacją: zapisy z folderu gry do paczki gracza, a gdy się nie da, do
+    // kopii.
+    [[nodiscard]] ClientResult<void> keep_gog_saves(const std::string& package_id);
     // Gra z ROM-u: pakiety zestawu muszą być zainstalowane. Przygotowuje plik gry i ustawienia emulatora
     // (zapisy w
     // `<root>/saves`), uruchamia go i czeka na koniec jak `play`. Zapisy są wymieniane z serwerem przed grą
@@ -165,8 +166,7 @@ private:
         GogSaves saves;  // `files` wskazuje na pole wyżej
         bool registry = false;
     };
-    [[nodiscard]] ClientResult<std::unique_ptr<GogGame>> gog_game(const std::string& package_id,
-                                                                  const std::string& title);
+    [[nodiscard]] ClientResult<std::unique_ptr<GogGame>> gog_game(const std::string& package_id);
     // Ustawienia gracza do emulatora (przed grą) i z powrotem (po grze).
     [[nodiscard]] ClientResult<void> load_settings(const EmuProfile& emu, const std::string& account);
     [[nodiscard]] ClientResult<void> keep_settings(const EmuProfile& emu, const std::string& account);

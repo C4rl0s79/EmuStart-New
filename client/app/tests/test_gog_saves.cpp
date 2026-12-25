@@ -176,6 +176,88 @@ TEST_CASE("6c-5: przerwana podmiana konczy sie z paczki, uszkodzony dziennik nic
     CHECK_FALSE(fs::exists(t.bundle("ola")));
 }
 
+TEST_CASE("6c-5: zmiany na dysku, ktore nie sa decyzja gracza, nie kasuja zapisow", "[fast][client]") {
+    Game t(R"("<base>/data","<winDocuments>/Gra")");
+    const fs::path docs = t.dir.path / "ja" / "Documents" / "Gra";
+    const fs::path in_docs = t.bundle("ala") / t.g.sets.at(1).id / "Gra";
+    const fs::path in_game = t.bundle("ala") / t.g.sets.at(0).id / "data";
+    put(docs / "Slot.sav", "ala 1");
+    put(t.g.game / "data" / "ala.sav", "ala 2");
+    t.sit("ala");
+
+    // Gra zapisała plik pod nazwą innej wielkości liter.
+    fs::remove(docs / "Slot.sav");
+    put(docs / "slot.sav", "ala 3");
+    t.sit("ala");
+    CHECK(text(in_docs / "slot.sav") == "ala 3");
+    CHECK(text(docs / "slot.sav") == "ala 3");
+
+    // Folder gry skasowany ręcznie i gra zainstalowana ponownie: leży tylko plik instalatora.
+    fs::remove_all(t.g.game);
+    put(t.g.game / "data" / "SLOT.DAT", "fabryczny");
+    t.sit("ala");
+    CHECK(text(in_game / "ala.sav") == "ala 2");
+    CHECK(text(t.g.game / "data" / "ala.sav") == "ala 2");
+
+    // Aktualizacja podmienia zmieniony plik, który jest zapisem, a potem przestaje go dostarczać.
+    put(t.g.game / "data" / "SLOT.DAT", "postep");
+    REQUIRE(app::collect_gog_saves(t.g, "ala").has_value());
+    put(t.g.game / "data" / "SLOT.DAT", "nowy fabryczny");
+    t.files.files[0].sha256 = es::crypto::sha256(std::string("nowy fabryczny"));
+    t.sit("ala");
+    CHECK(text(t.g.game / "data" / "SLOT.DAT") == "postep");
+    t.files.files.clear();
+    fs::remove(t.g.game / "data" / "SLOT.DAT");
+    t.sit("ala");
+    CHECK(text(t.g.game / "data" / "SLOT.DAT") == "postep");
+
+    // Inny folder tej samej reguły.
+    t.g.sets[1].folder = t.dir.path / "inne";
+    put(t.dir.path / "inne" / "Gra" / "obcy.sav", "x");
+    REQUIRE(app::collect_gog_saves(t.g, "ala").has_value());
+    CHECK(text(in_docs / "slot.sav") == "ala 3");
+
+    // Odłączony dysk to błąd, a nie pusty folder.
+    t.g.sets[1].folder = "Q:/nie-ma/Gra";
+    if (!fs::exists("Q:/")) {
+        CHECK_FALSE(app::collect_gog_saves(t.g, "ola").has_value());
+        CHECK(app::gog_saves_owner(t.g) == "ala");
+    }
+}
+
+TEST_CASE("6c-5: paczka nie zamieni folderu w plik, folder o nazwie programu zostaje", "[fast][client]") {
+    Game t(R"("<winDocuments>/Gra")");
+    const fs::path docs = t.dir.path / "ja" / "Documents" / "Gra";
+    put(docs / "1.sav", "ala 1");
+    put(docs / "john.com" / "2.sav", "ala 2");
+    put(docs / "\u0141\u00f3d\u017a.sav", "ala 3");
+    t.sit("ala");
+    t.sit("ala");
+    CHECK(text(docs / "john.com" / "2.sav") == "ala 2");
+    CHECK(text(docs / "\u0141\u00f3d\u017a.sav") == "ala 3");
+    const fs::path in_bundle = t.bundle("ala") / t.g.sets.at(0).id;
+    fs::rename(in_bundle / "Gra" / "\u0141\u00f3d\u017a.sav", in_bundle / "Gra" / "\u0142\u00f3d\u017a.sav");
+    t.sit("ala");
+    CHECK(text(docs / "\u0142\u00f3d\u017a.sav") == "ala 3");
+
+    fs::remove_all(in_bundle);
+    put(in_bundle / "Gra", "plik zamiast folderu");
+    REQUIRE(app::place_gog_saves(t.g, "ala").has_value());
+    CHECK(fs::is_directory(docs));
+    CHECK(text(docs / "john.com" / "2.sav") == "ala 2");
+}
+
+TEST_CASE("6c-5: gdy zapisow nie da sie zabrac, zmieniony plik gry ma kopie", "[fast][client]") {
+    Game t(R"("<base>/data")");
+    put(t.g.game / "data" / "SLOT.DAT", "postep");
+    REQUIRE(app::set_aside_gog_saves(t.g).has_value());
+    int copies = 0;
+    for (const auto& e : fs::recursive_directory_iterator(t.g.root / "data" / "zapisy-gog" / "7" / "kopie")) {
+        copies += e.is_regular_file() && read_file(e.path()) == "postep" ? 1 : 0;
+    }
+    CHECK(copies == 1);
+}
+
 TEST_CASE("6c-5: zapis gry GOG idzie na serwer i wchodzi na drugim komputerze", "[fast][client]") {
     Fixture f;
     struct Client {
@@ -205,14 +287,14 @@ TEST_CASE("6c-5: zapis gry GOG idzie na serwer i wchodzi na drugim komputerze", 
     const app::LaunchTask task{"Gra", "bin/game.exe",
                                "\"" + (first.game() / "save" / "gracz.sav").string() + "\" \"a b\"", "",
                                true};
-    REQUIRE_OK(first.launcher.play("gog:7", "gog:7", task, "Gra"));
+    REQUIRE_OK(first.launcher.play("gog:7", "gog:7", task));
     put(first.game() / "save" / "slot.dat", "postep");
-    REQUIRE_OK(first.launcher.play("gog:7", "gog:7", task, "Gra"));
+    REQUIRE_OK(first.launcher.play("gog:7", "gog:7", task));
 
     Client second(f, f.dir.path / "dwa");
     const app::LaunchTask there{"Gra", "bin/game.exe", "\"" + (f.dir.path / "znacznik.txt").string() + "\" x",
                                 "", true};
-    const auto played = second.launcher.play("gog:7", "gog:7", there, "Gra");
+    const auto played = second.launcher.play("gog:7", "gog:7", there);
     REQUIRE_OK(played);
     CHECK_FALSE(played->save_conflict.has_value());  // sam plik instalatora nie jest konfliktem
     CHECK(read_file(second.game() / "save" / "gracz.sav") == "a b|");
@@ -220,12 +302,10 @@ TEST_CASE("6c-5: zapis gry GOG idzie na serwer i wchodzi na drugim komputerze", 
 
     // Bez reguły gra działa, a gracz dostaje wyjaśnienie.
     std::string said;
-    REQUIRE_OK(
-        second.launcher.play("gog:7", "gog:7", there, "Gra", {}, [&](const std::string& s) { said = s; }));
+    REQUIRE_OK(second.launcher.play("gog:7", "gog:7", there, {}, [&](const std::string& s) { said = s; }));
     CHECK(said.empty());
     second.launcher.set_gog_saves([] { return std::string("{}"); });
-    CHECK(second.launcher.gog_saves_unknown("gog:7", "Gra"));
-    REQUIRE_OK(
-        second.launcher.play("gog:7", "gog:7", there, "Gra", {}, [&](const std::string& s) { said = s; }));
+    CHECK(second.launcher.gog_saves_unknown("gog:7"));
+    REQUIRE_OK(second.launcher.play("gog:7", "gog:7", there, {}, [&](const std::string& s) { said = s; }));
     CHECK(said.contains("nie zna miejsca"));
 }

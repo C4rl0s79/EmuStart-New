@@ -18,7 +18,7 @@ namespace {
 #define ES_ACCOUNT_KEYS                                                                                    \
     "key NOT IN ('accounts.active', 'accounts.remove', 'updates.check_interval', 'updates.apply_policy', " \
     "'dir.games', "                                                                                        \
-    "'dir.roms', 'pads.order') AND key NOT LIKE 'offline_game:%'"
+    "'dir.roms', 'pads.order') AND key NOT LIKE 'offline_game:%' AND key NOT LIKE 'gogsaves.%'"
 
 // Tabele gracza. Wspólne zostają: gry, emulatory i zadania, `runtime_bindings` (co jest na dysku),
 // `art_image` (plik obrazka) oraz `save_sync` i `save_slot`, które mają konto w kluczu.

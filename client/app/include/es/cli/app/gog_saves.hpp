@@ -9,6 +9,7 @@
 
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -49,5 +50,11 @@ struct GogSaves {
 // Paczka gracza `account` na miejsce plików gry. To, co znika, zostaje w `data/zapisy-gog/<produkt>/kopie`.
 [[nodiscard]] std::expected<void, std::string> place_gog_saves(const GogSaves& game,
                                                                const std::string& account);
+
+// Czyje pliki leżą teraz u gry; brak = gra bez dziennika albo dziennik nieczytelny.
+[[nodiscard]] std::optional<std::string> gog_saves_owner(const GogSaves& game);
+// Zmienione pliki instalatora, które są zapisami, do `kopie`: gdy `collect_gog_saves` zawiódł, a pliki zaraz
+// znikną.
+[[nodiscard]] std::expected<void, std::string> set_aside_gog_saves(const GogSaves& game);
 
 }  // namespace es::cli::app
