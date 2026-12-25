@@ -132,7 +132,7 @@ Item {
             keyClick(Qt.Key_Left)                 // wiersz bez wartości: lewo wraca do działów
             verify(!page.inRows)
 
-            for (var i = 0; i < 4; ++i) keyClick(Qt.Key_PageDown)
+            for (var i = 0; i < 5; ++i) keyClick(Qt.Key_PageDown)
             keyClick(Qt.Key_Return)
             compare(page.option.key, "programVersion")
             keyClick(Qt.Key_Down)
