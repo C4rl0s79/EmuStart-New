@@ -34,7 +34,7 @@ Bezpieczeństwo:
 Poprzednie wersje (EmustartNXT `gogsaves.py`, `saverules.py`): przeniesione dopasowanie po numerze, rozwijanie symboli, ochrona folderów
 systemowych, limit rozmiaru, zasada pustego folderu i zwycięstwo serwera po świeżej instalacji. Inaczej: spis w kliencie zamiast
 pobierania co tydzień przez serwer, własne miejsce to wybór folderu zamiast wpisywania wzorca. Pominięte: synchronizacja ustawień gry
-(tam domyślnie włączona) i poprawki na serwerze. Tam zapisy nie były rozdzielone między graczy.
+(tam domyślnie włączona), poprawki na serwerze oraz ekran przywracania kopii; kopie i wersje na serwerze powstają, ale przywraca się je ręcznie. Tam zapisy nie były rozdzielone między graczy.
 
 Zakres systemowy: jedna reguła dla wszystkich gier GOG, ten sam mechanizm paczek co przy emulatorach. Steam ma własną chmurę.
 U innych użytkowników: bez ustawień, spis jest w programie. Foldery bierze z Windows, nie z założonych ścieżek.

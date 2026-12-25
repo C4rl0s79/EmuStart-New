@@ -29,9 +29,15 @@ i wartości należących do komputera ma `emu_profile.cpp`. Stan po ostatniej gr
 
 ## Gry GOG
 
-Zapisują tam, gdzie chce gra: w swoim folderze albo w folderach użytkownika Windows. Klient ich nie przenosi; odinstalowanie
-usuwa tylko pliki z manifestu. Synchronizacja wymaga reguł per gra: NXT brał je z ludusavi-manifest po numerze produktu, z
-poprawkami serwera i gracza, osobno dla zapisów i ustawień. Nigdy cały folder systemowy, bez dowiązań i wpisów rejestru.
+Zapisują tam, gdzie chce gra: w swoim folderze albo w folderach użytkownika Windows (6c-5).
+
+- Miejsca zna `client/ui/data/gog_saves.json` z ludusavi-manifest (MIT), po numerze produktu. Plik jest częścią klienta: serwer
+  nie wskazuje folderów. Odświeża go `tools/gen_gog_saves.py`. Grze spoza spisu gracz może wskazać folder.
+- Paczka: `<root>/saves/konto_<login>/gog/_/<produkt>/<skrót reguły>/<ścieżka>`. Pliki leżą też u gry, bo można ją uruchomić poza
+  programem. `data/zapisy-gog/<produkt>.json` pamięta, czyje są i jakie były po ostatnim wyrównaniu.
+- Plik o treści z manifestu instalacji nie jest postępem gracza, więc instalacja i naprawa nie nadpisują zapisów.
+- Zastąpione pliki: 5 ostatnich kopii w `data/zapisy-gog/<produkt>/kopie`.
+- Nigdy cały folder systemowy ani programy; bez dowiązań, wpisów rejestru i ustawień gry.
 
 ## Ograniczenia
 
