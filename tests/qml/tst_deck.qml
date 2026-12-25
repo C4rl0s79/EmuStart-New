@@ -276,7 +276,7 @@ TestCase {
         deck.select("sys:snes")
         compare(AppState.deck.count, 1)
         AppState.setSetting("library.hidden_series", "*")
-        compare(deck.allTabs.filter(function (t) { return t.series }).length, 0)
+        verify(deck.allTabs.some(function (t) { return t.key === "ser:Kraina" }))  // Deck ma własny wybór serii
         AppState.setSetting("library.hidden_series", "")
     }
 

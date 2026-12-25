@@ -257,7 +257,7 @@ std::vector<LibraryModel::SeriesTab> LibraryModel::seriesWith(const QSet<QString
                 games.insert(id);
             }
         }
-        if (!games.isEmpty() && !seriesHidden(t)) {
+        if (!games.isEmpty()) {
             out.push_back({qs(t.path.back()), std::move(games), seriesLogo(t), seriesPicture(t)});
         }
     }
