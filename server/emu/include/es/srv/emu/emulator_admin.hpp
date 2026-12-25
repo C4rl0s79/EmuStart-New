@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -42,6 +43,12 @@ public:
                                                 std::string_view actor);
     // Pobranie nowszej wersji rdzenia także wtedy, gdy ma politykę `manual` (FBNeo): zgoda administratora.
     [[nodiscard]] app::AdminResult<void> update_core(std::string_view core, std::string_view actor);
+
+    // Domyślne emulatory systemów (8-31); wybrany, a jeszcze niepobrany, pobiera `emu_check`.
+    [[nodiscard]] app::AdminResult<api::SystemEmulatorList> systems();
+    [[nodiscard]] app::AdminResult<void> set_default(std::string_view system_id,
+                                                     const std::optional<api::EmulatorChoice>& choice,
+                                                     std::string_view actor);
 
     // BIOS-y (6b-9b): folder na serwerze i lista potrzebnych plików ze stanem.
     [[nodiscard]] app::AdminResult<api::AdminBios> bios();

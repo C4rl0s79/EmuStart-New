@@ -36,6 +36,7 @@
     R(setGameVariantChoice, put, "/me/games/{id}/variant", bearer, any_role, any_network, 256) \
     R(getMyPreferences, get, "/me/preferences", bearer, any_role, any_network, 0) \
     R(putMyPreferences, put, "/me/preferences", bearer, any_role, any_network, 2048) \
+    R(listSystemEmulators, get, "/me/systems/emulators", bearer, any_role, any_network, 0) \
     R(setSystemEmulatorChoice, put, "/me/systems/{system_id}/emulator", bearer, any_role, any_network, 1024) \
     R(listRuntimePackages, get, "/runtime/packages", bearer, any_role, any_network, 0) \
     R(getArtChoices, get, "/me/art-choices", bearer, any_role, any_network, 0) \

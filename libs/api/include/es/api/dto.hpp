@@ -362,6 +362,20 @@ struct EmulatorOption {
 
     friend bool operator==(const EmulatorOption&, const EmulatorOption&) = default;
 };
+// Emulatory systemu i wybór gracza albo panelu (8-31); `choice` = null: domyślny.
+struct SystemEmulators {
+    std::string system_id;
+    std::string title;
+    std::optional<EmulatorChoice> choice;
+    std::vector<EmulatorOption> options;
+
+    friend bool operator==(const SystemEmulators&, const SystemEmulators&) = default;
+};
+struct SystemEmulatorList {
+    std::vector<SystemEmulators> items;
+
+    friend bool operator==(const SystemEmulatorList&, const SystemEmulatorList&) = default;
+};
 struct EmulatorSetting {
     std::string section;
     std::string key;
@@ -1374,6 +1388,7 @@ struct Problem {
 [[nodiscard]] ParseResult<LibraryPage> parse_library_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ReleasePage> parse_release_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<GameDetails> parse_game_details(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<SystemEmulatorList> parse_system_emulator_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EmulatorChoiceRequest> parse_emulator_choice_request(
     std::string_view body) noexcept;
 [[nodiscard]] ParseResult<RuntimeResolution> parse_runtime_resolution(std::string_view body) noexcept;
@@ -1405,6 +1420,7 @@ struct Problem {
 [[nodiscard]] std::string to_json(const ReleasePage& value);
 [[nodiscard]] std::string to_json(const GameDetails& value);
 [[nodiscard]] std::string to_json(const EmulatorChoiceRequest& value);
+[[nodiscard]] std::string to_json(const SystemEmulatorList& value);
 [[nodiscard]] std::string to_json(const RuntimeResolution& value);
 [[nodiscard]] std::string to_json(const RuntimeSet& value);
 [[nodiscard]] std::string to_json(const std::vector<DescriptionBlock>& blocks);

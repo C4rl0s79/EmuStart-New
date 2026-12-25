@@ -36,8 +36,12 @@ bool regex_search_icase(std::string_view text, std::string_view pattern) {
 std::expected<std::vector<NeededItem>, std::string> needed_items(db::Database& db,
                                                                  const EmulatorCatalog& catalog) {
     auto sys = db.prepare("SELECT DISTINCT system_id FROM rom_variants ORDER BY system_id");
-    auto top =
-        db.prepare("SELECT choice_key FROM system_defaults WHERE system_id = ?1 ORDER BY priority LIMIT 1");
+    // Domyślny z katalogu i wybrany w panelu (8-31).
+    auto top = db.prepare(
+        "SELECT choice_key FROM system_defaults d WHERE d.system_id = ?1 AND (d.priority = (SELECT "
+        "MIN(priority) "
+        "FROM system_defaults WHERE system_id = ?1) OR EXISTS (SELECT 1 FROM system_choice a "
+        "WHERE a.system_id = d.system_id AND a.choice_key = d.choice_key))");
     if (!sys || !top) {
         return std::unexpected("needed_items: prepare");
     }

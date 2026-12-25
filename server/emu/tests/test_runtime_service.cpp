@@ -128,6 +128,27 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     REQUIRE(set_system_emulator_choice(*db, 1, "nes", std::nullopt).has_value());
     CHECK(resolve_game_runtime(*db, 1, 10)->choice_source == RuntimeChoiceSource::default_);
 
+    // Domyślny z panelu (8-31): niepobrany nie blokuje gry, wybór gracza jest ważniejszy, null wraca do
+    // katalogu.
+    REQUIRE(set_default_emulator(*db, "nes", fceumm).has_value());
+    CHECK(resolve_game_runtime(*db, 1, 10)->core == "core:nestopia:nightly");
+    CHECK(resolve_game_runtime(*db, 1, 10)->choice_source == RuntimeChoiceSource::default_);
+    const auto panel = list_system_emulators(*db, std::nullopt);
+    REQUIRE(panel.has_value());
+    REQUIRE(panel->items.size() == 1);
+    CHECK(panel->items[0].system_id == "nes");
+    CHECK(panel->items[0].choice == fceumm);
+    REQUIRE(set_system_emulator_choice(*db, 1, "nes", nestopia).has_value());
+    const auto mine = list_system_emulators(*db, 1);
+    REQUIRE(mine.has_value());
+    CHECK(mine->items.at(0).choice == nestopia);
+    CHECK_FALSE(list_system_emulators(*db, 2)->items.at(0).choice.has_value());  // inny gracz: bez wyboru
+    CHECK(std::ranges::none_of(mine->items[0].options, [&](const auto& o) { return o.choice == fceumm; }));
+    CHECK(es::api::parse_system_emulator_list(es::api::to_json(*mine)) == *mine);
+    REQUIRE(set_system_emulator_choice(*db, 1, "nes", std::nullopt).has_value());
+    REQUIRE(set_default_emulator(*db, "nes", std::nullopt).has_value());
+    CHECK(set_default_emulator(*db, "brak", nestopia).error().code == es::api::ErrorCode::not_found);
+
     REQUIRE(set_game_variant_choice(*db, 1, 10, 102).has_value());
     const auto rt_acc = resolve_game_runtime(*db, 1, 10);
     REQUIRE(rt_acc.has_value());
