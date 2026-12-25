@@ -557,7 +557,7 @@ TestCase {
         compare(AdminState.emulatorText("", "", "", false), "jeszcze niepobrany")
         compare(AdminState.emulatorText("v1", "", "", false), "gotowy")
         verify(AdminState.emulatorText("v1", "v2", "savestate_incompatible", false).indexOf("UWAGA") > 0)
-        compare(AdminState.sectionsFor("emu_ingest"), ["emulators", "bios"])
+        compare(AdminState.sectionsFor("emu_ingest"), ["emulators", "platforms", "bios"])
         AdminState.setSection("emulators", [])
         win.section = 0
     }
@@ -684,7 +684,7 @@ TestCase {
         compare(AdminState.etaText(0, 0, 0, 125000), "trwa ok. 2 min, czas nieznany")
         compare(AdminState.etaText(0, 0, 0, 3000), "")
         compare(AdminState.sectionsFor("gog_verify"), ["gog", "goggames", "gogextras"])
-        compare(AdminState.sectionsFor("media_fetch"), ["roots"])
+        compare(AdminState.sectionsFor("media_fetch"), ["roots", "platforms"])
         compare(AdminState.sectionsFor("gc"), [])
     }
 
