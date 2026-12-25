@@ -1,6 +1,7 @@
 #include "server_fixture.hpp"
 
 #include "es/cli/app/found_games.hpp"
+#include "es/cli/app/package_installer.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -41,4 +42,11 @@ TEST_CASE("6b-18: gry GOG na dysku rozpoznane po goggame-*.info", "[fast][client
     CHECK(stara.product_id == "9");
     CHECK(stara.dlcs == std::vector<std::string>{"10"});
     CHECK(find_games(t.path, "brak").empty());
+}
+
+TEST_CASE("Folder gier: sama litera dysku to jego glowny folder", "[fast][client]") {
+    using es::cli::app::under;
+    CHECK(under("C:/EmuStart", "games") == std::filesystem::path("C:/EmuStart/games"));
+    CHECK(under("E:/EmuStart", "E:") == std::filesystem::path("E:/"));
+    CHECK(under("C:/EmuStart", "E:/Gry") == std::filesystem::path("E:/Gry"));
 }

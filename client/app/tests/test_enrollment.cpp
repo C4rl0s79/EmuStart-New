@@ -57,6 +57,13 @@ TEST_CASE("Klient: rejestracja kodem, device.bin, sesja i zadanie z tokenem", "[
     // Nowy kod bez loginu i hasła wystarcza (6b-16).
     target.code = f.code().code;
     CHECK(app::enroll(target, {"", "", "Trzeci"}, o).has_value());
+
+    // Rezygnacja przed wysłaniem: kod zostaje nieużyty.
+    target.code = f.code().code;
+    o.cancelled = [] { return true; };
+    CHECK(app::enroll(target, {"", "", "Czwarty"}, o).error().code == app::ClientErrc::cancelled);
+    o.cancelled = nullptr;
+    CHECK(app::enroll(target, {"", "", "Czwarty"}, o).has_value());
 }
 
 TEST_CASE("Klient: zgloszenie bez kodu zatwierdzone w panelu, odrzucone i zle haslo", "[fast][client]") {
@@ -95,6 +102,15 @@ TEST_CASE("Klient: zgloszenie bez kodu zatwierdzone w panelu, odrzucone i zle ha
         }
     };
     CHECK(app::enroll(target, {"alice", kHaslo, "Konsola"}, o).error().code == app::ClientErrc::denied);
+
+    // Rezygnacja w czasie czekania: nie ma już pytania, które odebrałoby zgodę.
+    bool stop = false;
+    app::EnrollOptions leaving;
+    leaving.http = quick();
+    leaving.cancelled = [&] { return stop; };
+    leaving.sleep = [&](std::chrono::seconds) { stop = true; };
+    CHECK(app::enroll(target, {"alice", kHaslo, "Tablet"}, leaving).error().code ==
+          app::ClientErrc::cancelled);
     CHECK(app::enroll(target, {"alice", "zle-haslo-zle-haslo", "X"}, o).error().code ==
           app::ClientErrc::rejected);
 

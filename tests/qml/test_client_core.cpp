@@ -646,3 +646,73 @@ TEST_CASE("8-36: wolny serwer nie zatrzymuje polecen, a stara sesja nie zmienia 
     core.cancelEnroll();
     CHECK(pump([&] { return phase == QStringLiteral("ready"); }));
 }
+
+TEST_CASE("Polaczenie od nowa: niewyslane ustawienia zostaja tylko przy tym samym koncie", "[fast][client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+    Fixture f;
+    const auto on_server = [&] {
+        auto db = open_server_db(f);
+        return db.query_text("SELECT value FROM user_settings WHERE key = 'library.sort'")
+            .value()
+            .value_or("");
+    };
+    struct Case {
+        const char* folder;
+        const char* player;
+        const char* sort;
+        const char* expected;
+    };
+    for (const Case& c : {Case{"ten sam", "alice", "old", "old"}, Case{"inny", "bob", "size", "old"}}) {
+        INFO(c.folder);
+        const auto root = f.dir.path / c.folder;
+        QString phase;
+        const auto watch = [&](es::ui::ClientCore& core) {
+            phase.clear();
+            QObject::connect(&core, &es::ui::ClientCore::phaseChanged,
+                             [&](const QString& p, const QString&) { phase = p; });
+            core.start(QString::fromStdWString(root.wstring()));
+        };
+        const auto id = enrolled(f);
+        {
+            const auto client = infra::ClientRoot::open(root).value();
+            REQUIRE(infra::save_device(client.device_file(), id).has_value());
+        }
+        {
+            es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
+            watch(core);
+            REQUIRE(pump([&] { return phase == QStringLiteral("ready"); }));
+        }
+        {
+            auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
+            auto rename = db.prepare("UPDATE accounts SET name = ?1");
+            REQUIRE(rename.has_value());
+            REQUIRE(rename->bind_text(1, std::string(c.player)).has_value());
+            REQUIRE(rename->step().has_value());
+        }
+        {
+            const auto client = infra::ClientRoot::open(root).value();
+            auto dead = id;
+            dead.endpoints.front().port = 1;  // serwer niedostępny: zmiana czeka
+            REQUIRE(infra::save_device(client.device_file(), dead).has_value());
+        }
+        es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
+        watch(core);
+        REQUIRE(pump([&] { return phase == QStringLiteral("offline"); }));
+        core.setSetting("library.sort", c.sort);
+        core.startEnroll();
+        REQUIRE(phase == QStringLiteral("enroll"));
+        core.enroll(QString::fromStdString("esn-enroll:?host=127.0.0.1&port=" + std::to_string(f.port()) +
+                                           "&code=" + f.code().code + "&fp=" + f.server->spki_sha256()),
+                    {}, {}, "Laptop");
+        REQUIRE(pump([&] { return phase == QStringLiteral("ready"); }));
+        const auto waiting = [&] {
+            auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
+            return db.query_text("SELECT count(*) FROM setting_pending").value();
+        };
+        REQUIRE(pump([&] { return waiting() == "0"; }));
+        CHECK(on_server() == c.expected);
+    }
+}

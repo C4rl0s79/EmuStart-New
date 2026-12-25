@@ -756,6 +756,10 @@ fs::path PackageInstaller::dir_of(const infra::InstalledPackage& package) const 
     return root_.root / common::path_of(package.rel_dir).make_preferred();
 }
 
+fs::path under(const fs::path& root, const std::string& dir) {
+    return root / common::path_of(dir.ends_with(':') ? dir + "/" : dir);
+}
+
 DiskPlace disk_place(fs::path dir) {
     std::error_code ec;
     while (!fs::exists(dir, ec) && dir.has_relative_path()) {

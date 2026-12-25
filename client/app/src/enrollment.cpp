@@ -133,6 +133,10 @@ std::optional<EnrollTarget> parse_enroll_uri(std::string_view uri) {
 
 ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Credentials& who,
                                            const EnrollOptions& options) {
+    const auto cancelled = [&options] { return options.cancelled && options.cancelled(); };
+    if (cancelled()) {  // rezygnacja, zanim cokolwiek trafiło na serwer
+        return fail(ClientErrc::cancelled, "przerwano łączenie");
+    }
     net::HttpsClient http = client_for(target.endpoints, target.spki_sha256, target.host, options.http);
     const auto res = http.send(
         post("/api/v1/devices/enroll",
@@ -164,13 +168,13 @@ ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Cre
     }
     const auto interval = std::chrono::seconds(state->poll_interval_s.value_or(5));
     for (int i = 0; i < kMaxPolls; ++i) {
-        if (options.cancelled && options.cancelled()) {
-            return fail(ClientErrc::cancelled, "przerwano oczekiwanie");
-        }
         if (options.sleep) {
             options.sleep(interval);
         } else {
             std::this_thread::sleep_for(interval);
+        }
+        if (cancelled()) {
+            return fail(ClientErrc::cancelled, "przerwano oczekiwanie");
         }
         const auto pr = http.send(post("/api/v1/devices/enroll/poll", api::to_json(poll)));
         if (!pr) {

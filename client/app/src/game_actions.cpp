@@ -263,9 +263,9 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
         for (const api::RomVariant& r : v.details.variants) {
             if (r.id == v.runtime->variant_id) {
                 const auto size = static_cast<std::uint64_t>(std::max<std::int64_t>(r.size, 0));
-                v.cost = {size, with_reserve(size),
-                          disk_place(installer_->root_dir() /
-                                     common::path_of(installer_->base_dir(kRomsDirKey, "roms")))};
+                v.cost = {
+                    size, with_reserve(size),
+                    disk_place(under(installer_->root_dir(), installer_->base_dir(kRomsDirKey, "roms")))};
             }
         }
     }
@@ -347,9 +347,8 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
 
 InstallCost GameActions::cost_of(const manifest::EsIndex& index, const manifest::Selection& selection,
                                  std::uint64_t extras_bytes) {
-    InstallCost c{
-        extras_bytes, extras_bytes,
-        disk_place(installer_->root_dir() / common::path_of(installer_->base_dir(kGamesDirKey, "games")))};
+    InstallCost c{extras_bytes, extras_bytes,
+                  disk_place(under(installer_->root_dir(), installer_->base_dir(kGamesDirKey, "games")))};
     for (const manifest::IndexUnit& u : manifest::select_units(index, selection)) {
         c.download += u.csize;
         c.disk += u.size;

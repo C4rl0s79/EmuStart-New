@@ -49,6 +49,8 @@ struct DiskPlace {
     std::optional<std::uint64_t> free;
 };
 [[nodiscard]] DiskPlace disk_place(std::filesystem::path dir);
+// Folder z ustawień. Sama litera dysku („E:”) to jego główny folder, a nie bieżący folder tego dysku.
+[[nodiscard]] std::filesystem::path under(const std::filesystem::path& root, const std::string& dir);
 // Miejsce potrzebne na pliki o tym rozmiarze: z zapasem 5% (T-44).
 [[nodiscard]] constexpr std::uint64_t with_reserve(std::uint64_t bytes) {
     return bytes + bytes / 20U;
