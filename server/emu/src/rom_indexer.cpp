@@ -212,7 +212,8 @@ std::optional<std::uint64_t> volume_serial(const fs::path& dir) {
 
 // Cały korzeń (głębokość do kMaxDepth): pliki i katalogi.
 bool walk_root(const fs::path& root, std::vector<Listed>& files, std::vector<DirNode>& all_dirs,
-               std::uint64_t& reparse, const std::function<void(std::uint64_t)>& on_progress) {
+               std::uint64_t& reparse, const std::function<void(std::uint64_t)>& on_progress,
+               const std::function<bool(const DirNode&)>& descend = {}) {
     const auto vol = volume_serial(root);
     if (!vol) {
         return false;
@@ -229,7 +230,7 @@ bool walk_root(const fs::path& root, std::vector<Listed>& files, std::vector<Dir
         }
         for (DirNode& d : sub) {
             all_dirs.push_back(d);
-            if (depth + 1 < kMaxDepth) {
+            if (depth + 1 < kMaxDepth && (!descend || descend(d))) {
                 stack.emplace_back(std::move(d), depth + 1);
             }
         }
@@ -710,7 +711,8 @@ bool update_hide_flags(db::Database& db, infra::LibraryStore& library) {
 
 std::expected<ScanStats, std::string> scan_rom_root(
     db::Database& db, std::int64_t root_id, const fs::path& root_path, const SystemsCatalog& systems,
-    std::int64_t now_ms, const std::function<void(std::uint64_t seen)>& on_progress, const Unlock& unlocked) {
+    std::int64_t now_ms, const std::function<void(std::uint64_t seen)>& on_progress, const Unlock& unlocked,
+    std::string_view only_system) {
     const auto run_unlocked = [&](const std::function<void()>& fn) {
         if (unlocked) {
             unlocked(fn);
@@ -725,11 +727,42 @@ std::expected<ScanStats, std::string> scan_rom_root(
     std::vector<std::pair<SystemDir, std::vector<FoundGame>>> found;
     bool walked = false;
     run_unlocked([&] {
-        walked = walk_root(root_path, files, dirs, stats.skipped_reparse, on_progress);
-        if (!walked) {
-            return;
+        if (only_system.empty()) {
+            walked = walk_root(root_path, files, dirs, stats.skipped_reparse, on_progress);
+            if (!walked) {
+                return;
+            }
+            sys_dirs = system_dirs(root_path, dirs, systems, stats.unknown);
+        } else {
+            // Najpierw same foldery platform (z pulą tłumaczeń poziom niżej), potem wejście tylko do
+            // wybranych.
+            walked = walk_root(root_path, files, dirs, stats.skipped_reparse, {}, [&](const DirNode& d) {
+                return d.rel.find('/') == std::string::npos && is_translation_pool(d.name) &&
+                       !match_folder(systems, strip_pool_tag(d.name));
+            });
+            if (!walked) {
+                return;
+            }
+            sys_dirs = system_dirs(root_path, dirs, systems, stats.unknown);
+            std::erase_if(sys_dirs, [&](const SystemDir& s) { return s.system_id != only_system; });
+            files.clear();
+            dirs.clear();
+            const auto inside = [&](const std::string& rel) {
+                return std::ranges::any_of(sys_dirs, [&](const SystemDir& s) {
+                    return s.rel.empty() || rel == s.rel || rel.starts_with(s.rel + "/");
+                });
+            };
+            walked =
+                walk_root(root_path, files, dirs, stats.skipped_reparse, on_progress, [&](const DirNode& d) {
+                    return inside(d.rel) || std::ranges::any_of(sys_dirs, [&](const SystemDir& s) {
+                               return s.rel.starts_with(d.rel + "/");
+                           });
+                });
+            if (!walked) {
+                return;
+            }
+            std::erase_if(files, [&](const Listed& f) { return !inside(f.rel); });
         }
-        sys_dirs = system_dirs(root_path, dirs, systems, stats.unknown);
         std::unordered_map<std::string, std::vector<const Listed*>> by_dir;
         for (const Listed& f : files) {
             for (const SystemDir& s : sys_dirs) {
@@ -1098,22 +1131,37 @@ std::expected<ScanStats, std::string> scan_rom_root(
         }
     }
 
+    const std::string only(only_system);  // pusty tekst, nie NULL: warunek `?3 IN ('', …)`
+    const auto forget_paths = [&] {
+        if (only_system.empty()) {
+            return exec(db, "DELETE FROM root_file_paths WHERE root_id = ?1 AND seen_at < ?2", root_id,
+                        now_ms);
+        }
+        return std::ranges::all_of(sys_dirs, [&](const SystemDir& s) {
+            const std::string prefix = s.rel.empty() ? std::string() : s.rel + "/";
+            return exec(db,
+                        "DELETE FROM root_file_paths WHERE root_id = ?1 AND seen_at < ?2 AND "
+                        "substr(rel_path, 1, length(?3)) = ?3",
+                        root_id, now_ms, prefix);
+        });
+    };
     // Zniknięte: ścieżki, wersje (z wyborami kont) i gry bez wersji; obiekty bez ścieżek → `missing`.
     // Pliki na dysku nie są nigdy zmieniane (serwer nie zapisuje w korzeniu ROM-ów).
     if (!exec(db,
               "DELETE FROM user_variant_choice WHERE variant_id IN "
-              "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2)",
-              root_id, now_ms) ||
+              "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id))",
+              root_id, now_ms, only) ||
         !exec(db,
               "DELETE FROM variant_overrides WHERE variant_id IN "
-              "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2)",
-              root_id, now_ms) ||
+              "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id))",
+              root_id, now_ms, only) ||
         !exec(db,
               "DELETE FROM rom_identity WHERE variant_id IN "
-              "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2)",
-              root_id, now_ms) ||
-        !exec(db, "DELETE FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2", root_id, now_ms) ||
-        !exec(db, "DELETE FROM root_file_paths WHERE root_id = ?1 AND seen_at < ?2", root_id, now_ms) ||
+              "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id))",
+              root_id, now_ms, only) ||
+        !exec(db, "DELETE FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id)",
+              root_id, now_ms, only) ||
+        !forget_paths() ||
         !db.execute("UPDATE file_objects SET state = 'missing' WHERE state <> 'missing' AND NOT EXISTS "
                     "(SELECT 1 FROM root_file_paths r WHERE r.object_id = file_objects.id)")) {
         return std::unexpected("skan ROM-ów: sprzątanie zniknętych");
@@ -1147,7 +1195,8 @@ std::expected<ScanStats, std::string> scan_rom_root(
     if (!group_releases(db, library, systems)) {
         return std::unexpected("skan ROM-ów: wydania gier");
     }
-    if (!exec(db, "UPDATE library_roots SET last_scan_at = ?1, unknown_json = ?2 WHERE id = ?3", now_ms,
+    if (only_system.empty() &&
+        !exec(db, "UPDATE library_roots SET last_scan_at = ?1, unknown_json = ?2 WHERE id = ?3", now_ms,
               json_strings(stats.unknown), root_id)) {
         return std::unexpected("skan ROM-ów: zapis korzenia");
     }

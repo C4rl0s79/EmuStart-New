@@ -110,6 +110,11 @@ public:
     [[nodiscard]] AdminResult<void> emulator_action(const std::string& id, std::int64_t release_id,
                                                     std::string_view action);
     [[nodiscard]] AdminResult<void> update_core(const std::string& core);
+    // Platformy (8-31): domyślny emulator (nullopt = kolejność z katalogu) i skan samych jej folderów.
+    [[nodiscard]] AdminResult<api::SystemEmulatorList> platforms();
+    [[nodiscard]] AdminResult<void> set_platform_emulator(const std::string& system_id,
+                                                          const std::optional<api::EmulatorChoice>& choice);
+    [[nodiscard]] AdminResult<void> scan_platform(const std::string& system_id);
 
     // Kopie zapasowe bazy serwera (6b-17).
     [[nodiscard]] AdminResult<api::AdminBackup> backup();

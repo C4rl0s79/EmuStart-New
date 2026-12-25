@@ -515,6 +515,32 @@ AdminResult<void> AdminClient::emulator_action(const std::string& id, std::int64
     return {};
 }
 
+AdminResult<api::SystemEmulatorList> AdminClient::platforms() {
+    auto body = call(bhttp::verb::get, "systems/emulators", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_system_emulator_list(*body), "lista platform");
+}
+
+AdminResult<void> AdminClient::set_platform_emulator(const std::string& system_id,
+                                                     const std::optional<api::EmulatorChoice>& choice) {
+    auto body = call(bhttp::verb::put, "systems/" + system_id + "/emulator",
+                     api::to_json(api::EmulatorChoiceRequest{choice}), 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
+AdminResult<void> AdminClient::scan_platform(const std::string& system_id) {
+    auto body = call(bhttp::verb::post, "systems/" + system_id + "/scan", {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<void> AdminClient::update_core(const std::string& core) {
     auto body = call(bhttp::verb::post, "emulators/cores/" + core + "/update", {}, 204);
     if (!body) {

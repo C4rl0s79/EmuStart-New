@@ -467,3 +467,34 @@ TEST_CASE("6b-20: oznaczenie dostaje tylko gra, ktorej wszystkie wersje je maja"
     REQUIRE(scan_rom_root(db, 1, t.dir, systems, 3000).has_value());
     CHECK(flags("SELECT flags FROM games WHERE title = 'Alfa'") == 0U);
 }
+
+TEST_CASE("8-31: skan jednej platformy nie rusza pozostalych", "[fast][server][emu]") {
+    const Tree t("es-rom-scan-one");
+    t.file("gba/Stara (USA).gba");
+    t.file("gba/Zostaje (USA).gba");
+    t.file("nes/Zniknie (USA).nes");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'test')").has_value());
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 1000).has_value());
+    REQUIRE(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0") == 3);
+
+    fs::remove(t.dir / "gba" / "Stara (USA).gba");
+    fs::remove(t.dir / "nes" / "Zniknie (USA).nes");
+    t.file("gba/Nowa (USA).gba");
+    t.file("nes/Nowa NES (USA).nes");
+    const auto one = scan_rom_root(db, 1, t.dir, systems, 2000, {}, {}, "gba");
+    REQUIRE(one.has_value());
+    CHECK(one->paths_seen == 2);  // tylko pliki GBA
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0 AND system_id = 'gba'") == 2);
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0 AND title LIKE 'Stara%'") == 0);
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0 AND title LIKE 'Zniknie%'") == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE title LIKE 'Nowa NES%'") == 0);
+    CHECK(count(db, "SELECT COUNT(*) FROM root_file_paths") == 3);
+    CHECK(count(db, "SELECT last_scan_at FROM library_roots WHERE id = 1") == 1000);
+
+    // Pełny skan nadal sprząta wszystko.
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 3000).has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0 AND title LIKE 'Zniknie%'") == 0);
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0") == 3);
+}

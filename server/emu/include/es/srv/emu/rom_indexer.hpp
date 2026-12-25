@@ -59,12 +59,17 @@ struct ScanStats {
 // data, 128-bitowy FileId), bez czytania plików poza arkuszami `.m3u`/`.cue`/`.gdi`. Zapisuje `file_objects`
 // (hardlinki = jeden obiekt), `root_file_paths`, gry `emu` z wersjami (`rom_variants`, `rom_files`) i foldery
 // nierozpoznane. Sumy kontrolne nie są liczone (6b-5): plik dostaje je przy pierwszym pobraniu przez klienta.
+// `only_system` (8-31): czyta i sprząta wyłącznie foldery tej platformy; reszta korzenia bez zmian.
 // `unlocked`: bramka zwalniająca blokadę bazy na czas listingu katalogów.
 [[nodiscard]] std::expected<ScanStats, std::string> scan_rom_root(
     db::Database& db, std::int64_t root_id, const std::filesystem::path& root_path,
     const SystemsCatalog& systems, std::int64_t now_ms,
     const std::function<void(std::uint64_t seen)>& on_progress = {},
-    const std::function<void(const std::function<void()>&)>& unlocked = {});
+    const std::function<void(const std::function<void()>&)>& unlocked = {},
+    std::string_view only_system = {});
+
+// Cel zadania `rom_index` dla jednej platformy: `system:<id>`.
+inline constexpr std::string_view kSystemScanTarget = "system:";
 
 // Gry i systemy korzenia (panel): liczba gier na system, w kolejności id systemu.
 [[nodiscard]] std::expected<std::vector<RootSystemCount>, std::string> root_systems(db::Database& db,

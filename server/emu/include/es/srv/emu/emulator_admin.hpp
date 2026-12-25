@@ -50,6 +50,9 @@ public:
                                                      const std::optional<api::EmulatorChoice>& choice,
                                                      std::string_view actor);
 
+    // Skan ROM-ów jednej platformy we wszystkich folderach biblioteki.
+    [[nodiscard]] app::AdminResult<void> scan(std::string_view system_id, std::string_view actor);
+
     // BIOS-y (6b-9b): folder na serwerze i lista potrzebnych plików ze stanem.
     [[nodiscard]] app::AdminResult<api::AdminBios> bios();
     // Zapis folderu (`path` = null → brak) i zadanie `emu_ingest`, które odświeża pakiet `bios:all`.
