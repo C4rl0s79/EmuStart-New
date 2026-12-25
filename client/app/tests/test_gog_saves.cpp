@@ -330,8 +330,10 @@ TEST_CASE("6c-5: zapis gry GOG idzie na serwer i wchodzi na drugim komputerze", 
     std::string said;
     REQUIRE_OK(second.launcher.play("gog:7", "gog:7", there, {}, [&](const std::string& s) { said = s; }));
     CHECK(said.empty());
+    CHECK(second.launcher.gog_saves_place("gog:7").value().synced);
+    CHECK_FALSE(second.launcher.gog_saves_place("steam:7").has_value());
     second.launcher.set_gog_saves([] { return std::string("{}"); });
-    CHECK(second.launcher.gog_saves_unknown("gog:7"));
+    CHECK_FALSE(second.launcher.gog_saves_place("gog:7").value().synced);
     REQUIRE_OK(second.launcher.play("gog:7", "gog:7", there, {}, [&](const std::string& s) { said = s; }));
     CHECK(said.contains("nie zna miejsca"));
 }

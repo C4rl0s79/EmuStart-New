@@ -13,6 +13,11 @@ Rectangle {
     property real size: 24
     readonly property bool hovering: mouse.containsMouse
     signal activated()
+    Accessible.role: Accessible.ListItem
+    Accessible.name: value === "" ? label : label + ", " + value
+    Accessible.selectable: true
+    Accessible.selected: selected || focused
+    Accessible.onPressAction: row.activated()
 
     implicitHeight: size * 2.5
     radius: size * 0.4

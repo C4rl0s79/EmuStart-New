@@ -104,8 +104,13 @@ public:
                                                 SaveChoice saves = SaveChoice::ask);
     // Treść `gog_saves.json`; bez niej zapisy gier GOG zostają na komputerze.
     void set_gog_saves(std::function<std::string()> catalog) { gog_catalog_ = std::move(catalog); }
-    // Zainstalowana gra GOG, której miejsca zapisów program nie zna: gracz może wskazać folder.
-    [[nodiscard]] bool gog_saves_unknown(const std::string& package_id);
+    // Co się dzieje z zapisami zainstalowanej gry GOG; `nullopt` = nie dotyczy albo nie da się sprawdzić.
+    struct GogSavesPlace {
+        bool synced = false;    // program zna miejsce i wymienia zapisy z serwerem
+        bool registry = false;  // gra trzyma je w rejestrze Windows
+        bool own = false;       // folder wskazany przez gracza
+    };
+    [[nodiscard]] std::optional<GogSavesPlace> gog_saves_place(const std::string& package_id);
     // Przed odinstalowaniem i aktualizacją: zapisy z folderu gry do paczki gracza, a gdy się nie da, do
     // kopii.
     [[nodiscard]] ClientResult<void> keep_gog_saves(const std::string& package_id);

@@ -244,6 +244,7 @@ Item {
         }
     }
 
+    function notice(text) { desktop.notice(text) }
     DeckDesktop {
         id: desktop
         topmost: deck.topmost

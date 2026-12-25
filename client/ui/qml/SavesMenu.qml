@@ -30,7 +30,7 @@ FocusScope {
         if (!loaded)
             return [{key: "", label: saves.gameId === gameId && saves.message ? saves.message : "Wczytywanie…"}]
         if (level === "slots" || level === "copy" || level === "move") {
-            return saves.slots.map(function (s, i) { return {key: String(i + 1), label: "Slot " + (i + 1), value: (level === "slots" && i + 1 === saves.slot ? "✓ " : "") + slotRow(s)} })
+            return saves.slots.map(function (s, i) { return {key: String(i + 1), label: "Miejsce " + (i + 1), value: (level === "slots" && i + 1 === saves.slot ? "✓ " : "") + slotRow(s)} })
                               .filter(function (r) { return level !== "move" || Number(r.key) !== saves.slot })
         }
         if (level === "number")
@@ -38,23 +38,23 @@ FocusScope {
         if (level === "trash")
             return saves.trash.map(function (t) { return {key: t.name, label: stateLabel(t), value: when(t.at)} })
         if (level === "versions")
-            return saves.versions.map(function (v) { return {key: v.id, label: when(v.at), value: v.device, group: v.kind === "saves" ? "Zapisy z gry" : "Szybkie zapisy"} })
+            return saves.versions.map(function (v) { return {key: v.id, label: when(v.at), value: v.device, group: v.kind === "saves" ? "Zapisy w grze" : "Szybkie zapisy"} })
         if (level === "state") {
             var numbered = state && state.number >= 0
             return [{key: "play", label: "Graj od tego zapisu"}]
-                .concat(numbered ? [{key: "number", label: "Zmień numer", opens: true}, {key: "copy", label: "Kopiuj do slotu", opens: true},
-                                    {key: "move", label: "Przenieś do slotu", opens: true}] : [])
+                .concat(numbered ? [{key: "number", label: "Zmień numer", opens: true}, {key: "copy", label: "Kopiuj do innego miejsca", opens: true},
+                                    {key: "move", label: "Przenieś do innego miejsca", opens: true}] : [])
                 .concat([{key: "remove", label: "Przenieś do kosza"}])
         }
         var out = saves.message ? [{key: "", label: saves.message}] : []
-        out.push({key: "slots", label: "Slot " + saves.slot, value: slotRow(saves.slots[saves.slot - 1]), opens: true, group: "Miejsce na zapisy"})
+        out.push({key: "slots", label: "Miejsce " + saves.slot, value: slotRow(saves.slots[saves.slot - 1]), opens: true, group: "Miejsce na zapisy"})
         for (const s of saves.states) out.push({key: "state:" + s.name, label: stateLabel(s), value: when(s.at), opens: true, group: "Szybkie zapisy"})
-        if (saves.states.length === 0) out.push({key: "", label: "Brak w tym slocie", group: "Szybkie zapisy"})
+        if (saves.states.length === 0) out.push({key: "", label: "Brak w tym miejscu", group: "Szybkie zapisy"})
         if (saves.trash.length > 0) out.push({key: "trash", label: "Kosz", value: count(saves.trash.length), opens: true, group: "Odzyskiwanie"})
         if (saves.versions.length > 0) out.push({key: "versions", label: "Poprzednie wersje", value: String(saves.versions.length), opens: true, group: "Odzyskiwanie"})
         return out
     }
-    readonly property string title: level === "slots" ? "WYBIERZ SLOT" : level === "copy" ? "KOPIUJ DO SLOTU" : level === "move" ? "PRZENIEŚ DO SLOTU"
+    readonly property string title: level === "slots" ? "WYBIERZ MIEJSCE" : level === "copy" ? "KOPIUJ DO MIEJSCA" : level === "move" ? "PRZENIEŚ DO MIEJSCA"
                                     : level === "number" ? "NOWY NUMER" : level === "trash" ? "PRZYWRÓĆ Z KOSZA" : level === "versions" ? "PRZYWRÓĆ WERSJĘ"
                                     : level === "state" && state ? stateLabel(state).toUpperCase() : "ZAPISY"
     // Miniatura zapisu pod kursorem albo otwartego.
@@ -112,6 +112,10 @@ FocusScope {
         anchors.fill: parent
         focus: true
         title: screen.title
+        note: screen.level === "slots" ? "Każde miejsce ma osobne zapisy tej gry, na przykład dla drugiej osoby albo nowej rozgrywki."
+            : screen.level !== "main" ? ""
+            : "Szybki zapis zatrzymuje grę w dowolnym momencie. Zwykłe zapisy robisz w samej grze i wracają same."
+              + (AppState.settings.hardcore === "1" && AppState.achievements.user ? " Masz włączony tryb osiągnięć bez szybkich zapisów, więc gra ich nie wczyta. Zmienisz to w Ustawieniach, w dziale „Osiągnięcia”." : "")
         size: screen.size
         items: screen.rows
         onChosen: (key) => screen.choose(key)
@@ -126,7 +130,7 @@ FocusScope {
             objectName: "restoreDialog"
             size: screen.size
             title: version.kind === "saves" ? "Przywrócić zapisy tej gry?" : "Przywrócić szybkie zapisy tej gry?"
-            note: "Wersja z " + screen.when(version.at) + (version.device ? ", " + version.device : "") + ", slot " + screen.saves.slot + ". "
+            note: "Wersja z " + screen.when(version.at) + (version.device ? ", " + version.device : "") + ", miejsce " + screen.saves.slot + ". "
                   + (version.kind === "saves" ? "Obecne zapisy trafią najpierw do poprzednich wersji." : "Brakujące zapisy wrócą, obecne zostaną.")
             allowEmpty: true
             careful: true

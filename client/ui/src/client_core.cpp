@@ -778,6 +778,7 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("seriesDesktop"), get("look.series_desktop", "picture"));
     m.insert(QStringLiteral("seriesTv"), get("look.series_tv", "picture"));
     m.insert(QStringLiteral("deck"), get("deck.enabled", "0"));
+    m.insert(QStringLiteral("deckTold"), get("deck.told", "0"));
     m.insert(QStringLiteral("deckLayout"), get("deck.layout", ""));
     m.insert(QStringLiteral("artSize"), get("look.art_size", "1"));
     m.insert(QStringLiteral("show"), get("library.show", "all"));
@@ -1029,7 +1030,7 @@ namespace {
 
 // Poza folderami, które mają własne sprawdzenie. Ta sama reguła dla wyboru gracza i wartości z serwera.
 bool valid_setting(const std::string& k, const std::string& v) {
-    static const std::array<std::pair<const char*, std::array<std::string_view, 6>>, 12> kAllowed{{
+    static const std::array<std::pair<const char*, std::array<std::string_view, 6>>, 13> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
         {"updates.apply_policy", {"ask", "auto", "ask"}},
@@ -1043,6 +1044,7 @@ bool valid_setting(const std::string& k, const std::string& v) {
         {"library.sort", {"title", "new", "old", "recent", "time", "size"}},
         {"achievements.hardcore", {"0", "1", "0"}},
         {"deck.enabled", {"0", "1", "0"}},
+        {"deck.told", {"0", "1", "0"}},
         {"xenia.full_version", {"0", "1", "0"}},
     }};
     const auto number = [&v] { return QString::fromStdString(v).toDouble(); };
@@ -2341,7 +2343,7 @@ void ClientCore::openGame(const QString& gameId) {
     }
     struct Page {
         app::ClientResult<app::GameView> view;
-        bool saves_unknown = false;
+        std::optional<app::Launcher::GogSavesPlace> saves;
     };
     ask(
         player_net_,
@@ -2351,8 +2353,9 @@ void ClientCore::openGame(const QString& gameId) {
             }
             l.player.actions->set_languages(languages);
             Page p{viewOf(l.player_db, l.player, game)};
-            p.saves_unknown = p.view && p.view->package && p.view->state == app::PackageState::installed &&
-                              l.player.launcher->gog_saves_unknown(*p.view->package);
+            if (p.view && p.view->package && p.view->state == app::PackageState::installed) {
+                p.saves = l.player.launcher->gog_saves_place(*p.view->package);
+            }
             return p;
         },
         [this, turn, gameId](const std::optional<Page>& p) {
@@ -2363,7 +2366,7 @@ void ClientCore::openGame(const QString& gameId) {
                 emit gameFailed(gameId, describe(p->view.error()));
                 return;
             }
-            publishGame(gameId, *p->view, p->saves_unknown);
+            publishGame(gameId, *p->view, p->saves);
         });
 }
 
@@ -2396,7 +2399,8 @@ void ClientCore::measureInstall(const QString& package, const QStringList& langu
         });
 }
 
-void ClientCore::publishGame(const QString& gameId, const app::GameView& v, bool savesUnknown) {
+void ClientCore::publishGame(const QString& gameId, const app::GameView& v,
+                             const std::optional<app::Launcher::GogSavesPlace>& saves) {
     QVariantMap m;
     m.insert(QStringLiteral("asked"), gameId);
     m.insert(QStringLiteral("gameId"), qs(v.details.id));
@@ -2440,7 +2444,12 @@ void ClientCore::publishGame(const QString& gameId, const app::GameView& v, bool
         languages.append(qs(l));
     }
     m.insert(QStringLiteral("languages"), languages);
-    m.insert(QStringLiteral("savesUnknown"), savesUnknown);
+    if (saves) {
+        m.insert(QStringLiteral("savesFolder"), saves->own || !saves->synced);
+        m.insert(QStringLiteral("savesPlace"), saves->synced     ? QStringLiteral("synced")
+                                               : saves->registry ? QStringLiteral("registry")
+                                                                 : QStringLiteral("unknown"));
+    }
     m.insert(QStringLiteral("singleLanguage"), v.single_language);
     // Extras: "" = brak, "available" = na serwerze, "installed" = na dysku (`extrasUrl` otwiera folder).
     m.insert(QStringLiteral("extras"), !v.extras            ? QString()

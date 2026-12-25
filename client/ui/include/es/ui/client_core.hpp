@@ -317,7 +317,8 @@ private:
                                                                            const std::string& game);
     // Zapis wyboru gracza na serwerze; po nim strona gry od nowa.
     void change(const QString& gameId, std::function<cli::app::ClientResult<void>(Link&)> op);
-    void publishGame(const QString& gameId, const cli::app::GameView& v, bool savesUnknown);
+    void publishGame(const QString& gameId, const cli::app::GameView& v,
+                     const std::optional<cli::app::Launcher::GogSavesPlace>& saves);
     void publishSystemEmulators(const cli::app::ClientResult<api::SystemEmulatorList>& list);
     void planMedia(bool first);
     void mediaStep(const cli::app::ClientResult<cli::app::MediaSync::Batch>& batch);

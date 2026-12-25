@@ -83,7 +83,7 @@ FocusScope {
         return extrasFiles.filter(function (f) { return f.selected }).map(function (f) { return f.path })
     }
     function dlcSection() {
-        return {id: "dlc", title: "DLC (" + dlcs.length + ")",
+        return {id: "dlc", title: "Dodatki do gry, DLC (" + dlcs.length + ")",
                 items: dlcs.map(function (d) { return {key: d.id, label: d.title, bytes: d.bytes} })}
     }
     function dlcDefault() {
@@ -103,22 +103,22 @@ FocusScope {
             if (dlcs.length > 0)
                 s.push(dlcSection())
             if (extras === "available" && extrasFiles.length > 0)
-                s.push({id: "extras", title: "Extras (podręczniki, muzyka, grafiki)", items: extrasItems(false)})
+                s.push({id: "extras", title: "Materiały dodatkowe (podręczniki, muzyka, grafiki)", items: extrasItems(false)})
             return s
         }
         if (dialogKind === "dlc")
             return [dlcSection()]
         if (dialogKind === "variant")
-            return [{id: "variant", single: true, atLeastOne: true, title: "Wariant uruchomienia",
+            return [{id: "variant", single: true, atLeastOne: true, title: "Jak uruchamiać grę",
                      items: launchTasks.map(function (t) { return {key: t.key, label: t.label} })}]
         if (dialogKind === "extras")
-            return [{id: "extras", title: "Pliki extras", items: extrasItems(false)}]
+            return [{id: "extras", title: "Pliki do wyboru", items: extrasItems(false)}]
         if (dialogKind === "remove") {
             var r = []
             if (pkgState !== "none")
                 r.push({id: "game", title: "Gra", items: [{key: "game", label: "GRA"}]})
             if (extras === "installed" && extrasFiles.length > 0)
-                r.push({id: "extras", title: "Extras na dysku", items: extrasItems(true)})
+                r.push({id: "extras", title: "Materiały dodatkowe na dysku", items: extrasItems(true)})
             return r
         }
         return []
@@ -205,27 +205,27 @@ FocusScope {
         add("series", "Seria")
         add("art", "Grafiki")
         if (!jobActive && versions.length > 1)
-            add("version", "Wersja")
+            add("version", "Wydanie gry")
         if (idle && installed && launchTasks.length > 1)
-            add("variant", "Wariant")
+            add("variant", "Sposób uruchomienia")
         if (!jobActive && view.emulated === true) {
             add("saves", "Zapisy")
             add("emulator", "Emulator")
         }
         if (idle && installed && dlcs.length > 0)
-            add("dlc", "DLC " + dlcDefault().length + "/" + dlcs.length)
+            add("dlc", "Dodatki (DLC) " + dlcDefault().length + "/" + dlcs.length)
         if (idle && pkgState !== "installing" && extrasFiles.length > 0 && extras !== "")
-            add("extras", "Extras")
+            add("extras", "Materiały dodatkowe")
         if (idle && pkgState !== "installing" && extras === "installed")
-            add("extras_open", "Folder extras")
+            add("extras_open", "Folder materiałów")
         if (idle && installed && view.package.indexOf("gog:") === 0)
             add("repair", view.unfinished === true ? "Dokończ przygotowanie" : "Sprawdź i napraw")
-        if (idle && installed && view.savesUnknown === true)
+        if (idle && installed && view.savesFolder === true)
             add("saves_folder", "Folder zapisów")
         if (idle && installed && view.package.indexOf("steam:") !== 0)  // to robi sam Steam
             add("uninstall", "Odinstaluj")
         else if (idle && pkgState === "none" && !view.found && extras === "installed")
-            add("remove_extras", "Usuń extras")
+            add("remove_extras", "Usuń materiały dodatkowe")
         return out
     }
     function runOption(key) {
@@ -344,10 +344,13 @@ FocusScope {
                     if (!page.loaded)
                         return out
                     var v = page.view
-                    add("Wersja", v.version)
+                    add("Wydanie", v.version)
                     if (page.launchTasks.length > 1)
-                        add("Wariant", (page.launchTasks.find(function (t) { return t.key === page.selectedTask }) || page.launchTasks[0]).label)
+                        add("Sposób uruchomienia", (page.launchTasks.find(function (t) { return t.key === page.selectedTask }) || page.launchTasks[0]).label)
                     add("Emulator", v.emulator)
+                    add("Zapisy", v.savesPlace === "synced" ? (AppState.phase !== "offline" ? "Synchronizowane z serwerem" : "Na tym komputerze; wyślę je po połączeniu z serwerem")
+                                  : v.savesPlace === "registry" ? "Tylko na tym komputerze: gra trzyma je w rejestrze Windows"
+                                  : v.savesPlace === "unknown" ? "Tylko na tym komputerze: program nie zna ich miejsca. Możesz je wskazać przyciskiem „Folder zapisów”." : "")
                     add("Gatunki", v.genres ? v.genres.join(", ") : "")
                     var d = v.releaseDate ? Date.fromLocaleString(Qt.locale("C"), v.releaseDate, "yyyy-MM-dd") : null
                     add("Data wydania", !d ? "" : isNaN(d.getTime()) ? v.releaseDate : d.toLocaleDateString(Qt.locale("pl_PL"), "d MMMM yyyy"))
@@ -640,7 +643,7 @@ FocusScope {
             readonly property string mark: version ? "wybrana" : "wybrany"
             readonly property string choice: version ? page.view.versionChoice || "" : chosenHere ? page.view.emulatorKey || "" : ""
             objectName: "versionMenu"
-            title: version ? "WERSJA GRY" : "EMULATOR TEJ GRY"
+            title: version ? "WYDANIE GRY" : "EMULATOR TEJ GRY"
             size: page.bodySize
             items: [{key: "", label: "Automatycznie", value: choice === "" ? mark : ""}].concat((version ? page.versions : page.view.emulators || []).map(function (v) {
                 return {key: v.key, label: v.label, value: v.key === choice ? mark : ""} }))
@@ -689,10 +692,10 @@ FocusScope {
             size: page.bodySize
             title: page.dialogKind === "adopt" ? "Wykorzystaj grę z dysku: " + (page.game ? page.game.title : "")
                    : page.dialogKind === "install" ? "Instalacja: " + (page.game ? page.game.title : "")
-                   : page.dialogKind === "dlc" ? "DLC: " + (page.game ? page.game.title : "")
-                   : page.dialogKind === "extras" ? "Extras: " + (page.game ? page.game.title : "")
-                   : page.dialogKind === "variant" ? "Wariant: " + (page.game ? page.game.title : "")
-                   : page.pkgState === "none" ? "Usunięcie extras: " + (page.game ? page.game.title : "")
+                   : page.dialogKind === "dlc" ? "Dodatki do gry: " + (page.game ? page.game.title : "")
+                   : page.dialogKind === "extras" ? "Materiały dodatkowe: " + (page.game ? page.game.title : "")
+                   : page.dialogKind === "variant" ? "Sposób uruchomienia: " + (page.game ? page.game.title : "")
+                   : page.pkgState === "none" ? "Usunięcie materiałów dodatkowych: " + (page.game ? page.game.title : "")
                    : "Odinstalowanie: " + (page.game ? page.game.title : "")
             // Instalacja bez DLC i extras albo usunięcie wszystkich DLC to też wybór.
             allowEmpty: page.dialogKind === "install" || page.dialogKind === "dlc" || page.dialogKind === "adopt"
@@ -707,12 +710,14 @@ FocusScope {
             note: page.dialogKind === "adopt"
                     ? "Folder: " + (page.view.foundDir || "") + ". Program sprawdzi pliki w tym folderze i pobierze z serwera brakujące albo inne. "
                       + "Pliki zmienione ręcznie (np. mody) wrócą do oryginału. " + page.askNote
-                  : page.dialogKind === "install" ? page.costText(AppState.installCost.package === page.view.package ? AppState.installCost : page.view.cost) + "\n" + page.askNote
+                  : page.dialogKind === "install" ? (installNote !== "" ? installNote + "\n" : "") + page.askNote
                   : page.dialogKind === "remove" ? "Odznaczone extras zostają na dysku. " + (page.pkgState !== "none" ? page.askNote : "")
                   : page.dialogKind === "dlc" ? "Odznaczone DLC zostaną usunięte z dysku."
                   : page.dialogKind === "extras" && page.extras === "installed"
                     ? "Odznaczone pliki zostaną usunięte z dysku." : ""
-            showTotal: page.dialogKind !== "install"
+            readonly property string installNote: page.dialogKind !== "install" ? ""
+                : page.costText(AppState.installCost.package === page.view.package ? AppState.installCost : page.view.cost)
+            showTotal: installNote === ""
             onChosenChanged: if (page.dialogKind === "install" && sections.length > 0)
                 AppState.measureInstall(page.view.package, chosen.lang || [], page.dlcs.length > 0 ? chosen.dlc || [] : undefined,
                                         page.extrasFiles.reduce(function (sum, f) { return sum + ((chosen.extras || []).indexOf(f.path) >= 0 ? f.bytes : 0) }, 0))

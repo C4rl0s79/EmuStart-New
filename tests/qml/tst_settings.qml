@@ -68,6 +68,21 @@ Item {
             tryVerify(function () { return page.activeFocus })
             AppState.setPlayers([])
         }
+        function test_sections_scroll_in_low_window() {  // 8-39
+            var low = host.height
+            host.height = 420
+            var page = createTemporaryObject(settingsC, host)
+            var tabs = findChild(page, "sectionTabs")
+            tryVerify(function () { return tabs.contentHeight > tabs.height && tabs.height > 0 })
+            page.show(page.sections.length - 1)
+            var last = findChild(page, "section_exit")
+            verify(last.mapToItem(tabs, 0, last.height).y <= tabs.height + 1)
+            compare(last.Accessible.name, last.label)
+            page.show(0)
+            compare(tabs.contentY, 0)
+            host.height = low
+        }
+
         function test_player_section() {
             AppState.setPlayer({name: "ala", pin: false, others: 0})
             var page = open("player")

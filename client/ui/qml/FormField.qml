@@ -65,6 +65,9 @@ FocusScope {
             anchors.rightMargin: field.size * 0.7
             verticalAlignment: TextInput.AlignVCenter
             focus: true
+            Accessible.role: Accessible.EditableText
+            Accessible.name: field.label || field.placeholder
+            Accessible.passwordEdit: field.password
             Keys.onPressed: (event) => {
                 event.accepted = AppState.tv && event.nativeScanCode === 0 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                 if (event.accepted) field.openKeyboard()

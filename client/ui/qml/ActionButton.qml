@@ -23,6 +23,10 @@ Rectangle {
     scale: activeFocus ? 1.05 : 1
     Behavior on scale { NumberAnimation { duration: 120 } }
     activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    Accessible.focusable: true
+    Accessible.onPressAction: button.activated()
 
     Keys.onPressed: (event) => {
         if (Input.action(event) === "accept") {
