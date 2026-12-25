@@ -53,6 +53,7 @@ es_add_library(es_srv_infra
     src/schema_0030.cpp
     src/schema_0031.cpp
     src/schema_0032.cpp
+    src/schema_0033.cpp
     src/web_store.cpp
     src/settings_store.cpp
   PUBLIC_LINK

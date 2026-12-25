@@ -180,6 +180,9 @@ struct EnrollDecision {
 // klienta.
 inline constexpr std::size_t kMaxGameKey = 64;
 [[nodiscard]] bool valid_game_key(std::string_view key) noexcept;
+// Tekst z zewnątrz bez znaków, które odrzuca parser (sterujące, niewidoczne, zły UTF-8), ucięty do `max`
+// znaków. Jedna zła nazwa nie może zatrzymać całej strony biblioteki u klienta.
+[[nodiscard]] std::string clean_text(std::string_view s, std::size_t max = 256);
 
 // Pozycja biblioteki (wspólnej dla wszystkich kont, C-22): to, co widać na liście gier.
 struct LibraryItem {

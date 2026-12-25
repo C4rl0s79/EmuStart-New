@@ -16,6 +16,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 - Poprzednie wersje: `options.js` starego EmuStartu. Przeniesione: region, producent, grane i niegrane, sortowanie według ostatniej gry, czasu i rozmiaru, pamięć osobno dla platformy, liczby przy wartościach. Pominięte: „tylko przypięte”, bo są ulubione i kolekcje.
 - U innych użytkowników: filtr bez żadnej wartości na danej platformie nie jest pokazywany, więc biblioteka bez opisów nie ma pustych list.
 - Po wybraniu wartości podświetlenie zostaje na zmienionym filtrze, zamiast wracać na górę listy.
+- Rozmiar gry GOG to obecna wersja pakietu na serwerze, liczona jak w panelu. Zmiana albo wycofanie wersji odświeża grę na liście.
+- Teksty z zewnętrznych opisów (tytuł, producent, wydawca, gatunki) są przed wysłaniem czyszczone ze znaków, których klient nie przyjmuje. Jedna taka nazwa zatrzymałaby całą listę.
+- Po aktualizacji serwera każdy klient raz pobiera listę gier od nowa. Serwer i klienty trzeba zaktualizować razem: starszy klient nie przyjmie nowej listy.
+- Gry ze Steama uruchomione z EmuStartu też liczą się jako grane, z czasem gry.
 - Nie wchodzi: czas gry z innych komputerów gracza, rozmiar instalatorów GOG, których serwer jeszcze nie pobrał.
 
 ### Plan: 8-31 — ustawienia platformy

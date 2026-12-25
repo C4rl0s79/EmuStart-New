@@ -31,7 +31,9 @@ struct SteamHost {
 [[nodiscard]] SteamHost steam_host();
 
 // Uruchamia grę i czeka na jej koniec. Steam może najpierw pytać albo aktualizować, stąd długi czas na start.
-[[nodiscard]] ClientResult<void> play_steam(const std::string& game_id, const SteamHost& host,
-                                            const std::function<bool()>& cancelled);
+// Zwraca czas gry (zero = gracz przestał czekać, zanim ruszyła).
+[[nodiscard]] ClientResult<std::chrono::milliseconds> play_steam(const std::string& game_id,
+                                                                 const SteamHost& host,
+                                                                 const std::function<bool()>& cancelled);
 
 }  // namespace es::cli::app

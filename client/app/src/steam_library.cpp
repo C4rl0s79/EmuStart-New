@@ -194,8 +194,8 @@ SteamHost steam_host() {
             .pause = [](std::chrono::milliseconds time) { std::this_thread::sleep_for(time); }};
 }
 
-ClientResult<void> play_steam(const std::string& game_id, const SteamHost& host,
-                              const std::function<bool()>& cancelled) {
+ClientResult<std::chrono::milliseconds> play_steam(const std::string& game_id, const SteamHost& host,
+                                                   const std::function<bool()>& cancelled) {
     const auto fail = [](std::string text) {
         return std::unexpected(ClientError{ClientErrc::protocol, std::move(text)});
     };
@@ -210,17 +210,19 @@ ClientResult<void> play_steam(const std::string& game_id, const SteamHost& host,
     constexpr int kStart = 360;  // 3 minuty
     constexpr int kGone = 4;     // program startowy gry bywa zastępowany właściwą grą
     bool started = false;
+    std::chrono::milliseconds played{0};
     for (int quiet = 0; quiet < (started ? kGone : kStart); ++quiet) {
         if (cancelled && cancelled()) {
-            return {};  // koniec czekania; samą grą zajmuje się Steam
+            return played;  // koniec czekania; samą grą zajmuje się Steam
         }
         if (host.running() == app) {
             started = true;
             quiet = -1;
+            played += kStep;
         }
         host.pause(kStep);
     }
-    return started ? ClientResult<void>{}
+    return started ? ClientResult<std::chrono::milliseconds>(played)
                    : fail("gra jeszcze się nie uruchomiła; sprawdź okno Steama, może ją aktualizuje");
 }
 

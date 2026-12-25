@@ -26,17 +26,18 @@ constexpr std::string_view kEntityGame = "game";
     "(SELECT g.source || ':' || e.ext_id FROM game_ext_ids e WHERE e.game_id = g.id AND e.source = " \
     "g.source)"
 // Dane do filtrów i sortowania listy, z wydaniami dołączonymi do gry; stoją zaraz po kluczu gry.
-#define ES_GAME_FACETS                                                                                  \
-    ", (SELECT m.genres_json FROM game_meta m WHERE m.game_id = g.id)"                                  \
-    ", (SELECT m.players FROM game_meta m WHERE m.game_id = g.id)"                                      \
-    ", (SELECT m.developer FROM game_meta m WHERE m.game_id = g.id)"                                    \
-    ", (SELECT json_group_array(DISTINCT r.value) FROM rom_variants v, json_each(v.regions_json) r "    \
-    "WHERE v.game_id IN (SELECT x.id FROM games x WHERE x.id = g.id OR x.main_id = g.id))"              \
-    ", COALESCE((SELECT MAX(v.size) FROM rom_variants v "                                               \
-    "WHERE v.game_id IN (SELECT x.id FROM games x WHERE x.id = g.id OR x.main_id = g.id)), "            \
-    "(SELECT SUM(m.size) FROM packages p JOIN package_versions pv ON pv.package_id = p.id AND "         \
-    "pv.state = 'current' JOIN version_units u ON u.version_id = pv.id JOIN manifests m ON m.sha256 = " \
-    "u.manifest_sha256 WHERE p.game_id = g.id AND p.kind = 'gog_game'))"
+#define ES_GAME_FACETS                                                                           \
+    ", (SELECT m.genres_json FROM game_meta m WHERE m.game_id = g.id)"                           \
+    ", (SELECT m.players FROM game_meta m WHERE m.game_id = g.id)"                               \
+    ", (SELECT m.developer FROM game_meta m WHERE m.game_id = g.id)"                             \
+    ", (SELECT json_group_array(DISTINCT r.value) FROM rom_variants v, json_each(CASE WHEN "     \
+    "json_valid(v.regions_json) THEN v.regions_json ELSE '[]' END) r "                           \
+    "WHERE v.game_id IN (SELECT x.id FROM games x WHERE x.id = g.id OR x.main_id = g.id))"       \
+    ", COALESCE((SELECT MAX(v.size) FROM rom_variants v "                                        \
+    "WHERE v.game_id IN (SELECT x.id FROM games x WHERE x.id = g.id OR x.main_id = g.id)), "     \
+    "(SELECT SUM(m.size) FROM game_ext_ids e JOIN packages p ON p.id = 'gog:' || e.ext_id JOIN " \
+    "version_units u ON u.version_id = p.current_version_id JOIN manifests m ON m.sha256 = "     \
+    "u.manifest_sha256 WHERE e.game_id = g.id AND e.source = 'gog' AND g.source = 'gog'))"
 constexpr std::string_view kOpUpsert = "upsert";
 constexpr std::string_view kOpDelete = "delete";
 
@@ -50,8 +51,13 @@ Game read_game(const Statement& s, int first) {
     if (!s.column_is_null(first + 2)) {
         g.system_id = s.column_text(first + 2);
     }
-    g.title = s.column_text(first + 3);
-    g.sort_title = s.column_text(first + 4);
+    // Teksty z zewnątrz: znak, którego klient nie przyjmie, nie może zatrzymać całej strony biblioteki.
+    const auto shown = [&](int column) {
+        std::string text = api::clean_text(s.column_text(first + column));
+        return text.empty() ? std::string("?") : text;
+    };
+    g.title = shown(3);
+    g.sort_title = shown(4);
     if (const auto year = opt_int(s, first + 5)) {
         g.year = static_cast<int>(*year);
     }
@@ -68,20 +74,16 @@ Game read_game(const Statement& s, int first) {
     g.deleted = s.column_int(first + 9) != 0;
     g.key = s.column_is_null(first + 10) ? std::string() : s.column_text(first + 10);
     if (!s.column_is_null(first + 11)) {
-        g.genres = detail::parse_genres(s.column_text(first + 11)).value_or(std::vector<std::string>{});
+        g.genres = detail::shown_list(s.column_text(first + 11));
     }
     if (const auto players = opt_int(s, first + 12)) {
         g.players = static_cast<int>(*players);
     }
-    // Opis z zewnątrz: tekst, którego klient by nie przyjął, nie może zatrzymać całej strony biblioteki.
-    if (std::string dev = s.column_text(first + 13);
-        !dev.empty() && dev.size() <= 256 &&
-        std::ranges::none_of(dev, [](unsigned char c) { return c < 0x20U || c == 0x7FU; })) {
+    if (std::string dev = api::clean_text(s.column_text(first + 13)); !dev.empty()) {
         g.developer = std::move(dev);
     }
     if (!s.column_is_null(first + 14)) {
-        g.regions = detail::parse_genres(s.column_text(first + 14)).value_or(std::vector<std::string>{});
-        g.regions.resize(std::min<std::size_t>(g.regions.size(), 16));
+        g.regions = detail::shown_list(s.column_text(first + 14));
     }
     if (const auto size = opt_int(s, first + 15); size && *size > 0) {
         g.size = *size;

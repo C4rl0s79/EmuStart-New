@@ -83,7 +83,7 @@ TEST_CASE("8-22: start gry Steam czeka na jej koniec", "[fast][client]") {
                         .pause = [](auto) {}};
     // Przerwa krótsza niż 2 s (program startowy zamienia się w grę) to jeszcze nie koniec.
     seen = {0, 0, 620, 620, 0, 0, 620, 620};
-    CHECK(app::play_steam("steam:620", host, {}).has_value());
+    CHECK(app::play_steam("steam:620", host, {}).value() == std::chrono::milliseconds(2000));
     CHECK(opened == 620);
     CHECK(at == seen.size() + 4);
 

@@ -2299,7 +2299,19 @@ void ClientCore::play(const QString& gameId, const QString& saves, const QString
                    auto played = app::play_steam(v.details.id, app::steam_host(),
                                                  [this] { return cancel_ || stopping_; });
                    ok = played.has_value();
-                   return played;
+                   if (!played) {
+                       return app::ClientResult<void>(std::unexpected(played.error()));
+                   }
+                   if (played->count() > 0) {
+                       const std::int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                    std::chrono::system_clock::now().time_since_epoch())
+                                                    .count();
+                       if (auto r = infra::PlayLog(*db_).add(v.details.id, now - played->count(), now); !r) {
+                           return app::ClientResult<void>(std::unexpected(app::ClientError{
+                               app::ClientErrc::storage, "zapis sesji gry: " + r.error().message}));
+                       }
+                   }
+                   return app::ClientResult<void>{};
                }
                auto r = actions_->play(v, o, choice, utf8(state));
                if (r) {

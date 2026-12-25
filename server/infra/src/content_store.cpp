@@ -385,6 +385,23 @@ ContentResult<Id> ContentStore::stage_version(std::string_view canonical_index, 
     return stage();
 }
 
+namespace {
+
+// Rozmiar gry GOG jest na liście klientów, więc zmiana obecnej wersji pakietu to zmiana gry.
+DbResult<void> touch_package(Database& db, std::string_view package_id) {
+    if (!package_id.starts_with("gog:")) {
+        return {};
+    }
+    auto game = db.prepare("SELECT game_id FROM game_ext_ids WHERE source = 'gog' AND ext_id = ?1");
+    ES_TRY(game);
+    ES_TRY(game->bind_text(1, package_id.substr(4)));
+    auto found = first_row(game);
+    ES_TRY(found);
+    return *found ? LibraryStore(db).touch_game(game->column_int(0)) : DbResult<void>{};
+}
+
+}  // namespace
+
 ContentResult<void> ContentStore::commit_version(Id version_id, UnixMs now, UnixMs grace_ms) {
     auto tx = db_->begin();
     if (!tx) {
@@ -429,14 +446,7 @@ ContentResult<void> ContentStore::commit_version(Id version_id, UnixMs now, Unix
         ES_TRY(pkg->bind_text(1, package_id));
         ES_TRY(pkg->bind_int(2, version_id));
         ES_TRY(run(pkg));
-        // Rozmiar gry jest na liście klientów.
-        auto game = db_->prepare(
-            "SELECT game_id FROM packages WHERE id = ?1 AND kind = 'gog_game' AND game_id IS NOT NULL");
-        ES_TRY(game);
-        ES_TRY(game->bind_text(1, package_id));
-        auto found = first_row(game);
-        ES_TRY(found);
-        return *found ? LibraryStore(*db_).touch_game(game->column_int(0)) : DbResult<void>{};
+        return touch_package(*db_, package_id);
     };
     ES_TRY(apply().transform_error(from_db));
     return tx->commit().transform_error(from_db);
@@ -1224,6 +1234,7 @@ ContentResult<void> ContentStore::retire_package(std::string_view package_id, Un
         ES_TRY(pkg);
         ES_TRY(pkg->bind_text(1, package_id));
         ES_TRY(run(pkg));
+        ES_TRY(touch_package(*db_, package_id));
         return tx->commit();
     };
     return apply().transform_error(from_db);
@@ -1281,6 +1292,7 @@ ContentResult<void> ContentStore::revoke_now(Id version_id, UnixMs now) {
         ES_TRY(pkg->bind_text(1, package_id));
         ES_TRY(restored ? pkg->bind_int(2, *restored) : pkg->bind_null(2));
         ES_TRY(run(pkg));
+        ES_TRY(touch_package(*db_, package_id));
         return true;
     }();
     if (!apply) {
