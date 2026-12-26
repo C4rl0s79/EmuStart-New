@@ -125,7 +125,7 @@ TEST_CASE("8-34: xemu dostaje pliki, pusty dysk gracza i nie pyta o nic", "[fast
     CHECK(toml.contains("show_welcome = false"));
     CHECK(toml.contains("[general.updates]"));
     const auto& files = spec->session.at(emu / "xemu.toml");
-    CHECK(files.at("sys.files|bootrom_path").ends_with("bios/xemu/mcpx_1.0.bin\""));
-    CHECK(files.at("sys.files|flashrom_path").ends_with("bios/xemu/Complex_4627.bin\""));
-    CHECK(files.at("sys.files|hdd_path").ends_with("zapisy/ala/dysk.qcow2\""));
+    CHECK(files.at("sys.files|bootrom_path").value_or("").ends_with("bios/xemu/mcpx_1.0.bin\""));
+    CHECK(files.at("sys.files|flashrom_path").value_or("").ends_with("bios/xemu/Complex_4627.bin\""));
+    CHECK(files.at("sys.files|hdd_path").value_or("").ends_with("zapisy/ala/dysk.qcow2\""));
 }
