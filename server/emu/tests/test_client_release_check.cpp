@@ -183,6 +183,12 @@ TEST_CASE("8-3: nowsza wersja serwera czeka na zgode, starsza i obca nie", "[fas
     CHECK_FALSE(r.downloaded());
     REQUIRE(check("0.1.9").has_value());
     CHECK(waiting("0.1.9") == "0.1.10");
+    // Paczka położona ręcznie, nowsza niż wydanie w sieci: codzienne sprawdzenie jej nie kasuje.
+    const auto published = r.version;
+    r.version = "0.1.8";
+    REQUIRE(check("0.1.9").has_value());
+    CHECK(waiting("0.1.9") == "0.1.10");
+    r.version = published;
     CHECK(waiting("0.1.10").empty());                                      // już zainstalowana
     CHECK_FALSE(emu::waiting_server_release(r.dir, "0.1.9").has_value());  // podpis nie naszym kluczem
 
