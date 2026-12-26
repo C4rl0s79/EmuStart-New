@@ -35,6 +35,7 @@ Przyczyna: serwer dobiera pliki systemowe tylko dla rdzeni RetroArcha, DuckStati
 - Pliki, które emulator musi sam zainstalować (oprogramowanie PS3 i PS Vita), klient instaluje przed pierwszą grą, z widocznym postępem.
 - Każdy emulator samodzielny z własną listą dostaje osobny pakiet, który powstaje tylko wtedy, gdy na serwerze są gry z tej konsoli. Bez nich duże oprogramowanie PS3 i PS Vita nie jest pobierane.
 - Eden i Citron (Switch): plik kluczy z folderu BIOS-ów trafia do emulatora przed pierwszą grą.
+- Poprawka po przeglądzie kodu: przerwana instalacja oprogramowania konsoli zaczyna się od nowa przy następnej grze, zamiast uchodzić za gotową.
 - Brak pliku: gra się nie uruchamia, a strona gry mówi zwykłym językiem, czego brakuje i że dodaje to administrator serwera. Panel pokazuje brakujące pliki z nazwą i platformą.
 - Testy: każdy emulator z katalogu ma opis potrzeb albo jawny wpis, że niczego nie potrzebuje; zła suma jest odrzucana; ustawienia xemu po przygotowaniu; komunikat przy braku.
 - Nie wchodzi: pobieranie BIOS-ów z internetu. Są objęte prawami autorskimi i dostarcza je administrator.
