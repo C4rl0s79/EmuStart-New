@@ -45,6 +45,7 @@ TEST_CASE("8-34: oprogramowanie konsoli instaluje sie raz, a brak pliku ma zrozu
           "[fast][client]") {
     const Folder d;
     const fs::path emu = d.path / "emu";
+    put(emu / "rpcs3.exe", "x");
     std::vector<std::wstring> runs;
     bool works = true;
     const app::RunIn run = [&](const fs::path&, const std::wstring& args, const fs::path& cwd) {
