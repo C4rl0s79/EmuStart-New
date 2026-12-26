@@ -303,9 +303,11 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
             }
         });
     }
-    std::map<std::string, BiosItem> items;
-    const auto add = [&items](Firmware f, const std::string& user) {
-        BiosItem& x = items[f.path];
+    std::map<std::pair<std::string, std::string>, BiosItem> items;  // pakiet i ścieżka
+    const auto add = [&items](Firmware f, const std::string& user,
+                              const std::string& package = std::string(kBiosPackage)) {
+        BiosItem& x = items[{package, f.path}];
+        x.package = package;
         f.required = f.required || x.file.required;
         if (!f.md5) {
             f.md5 = x.file.md5;
@@ -319,6 +321,12 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
         if (core.empty()) {
             const auto def = std::ranges::find(catalog.emulators, n.emulator_id, &EmulatorDef::id);
             user = def == catalog.emulators.end() ? n.emulator_id : def->display;
+            if (def != catalog.emulators.end() && !def->firmware.empty()) {
+                for (const Firmware& f : def->firmware) {
+                    add(f, user, "bios:" + def->id);
+                }
+                continue;
+            }
             if (n.emulator_id == "duckstation") {
                 core = "swanstation";  // te same pliki co rdzeń (NXT)
             } else if (n.emulator_id == "pcsx2") {
@@ -327,7 +335,7 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
                 }
                 for (const BiosItem& x : ps2) {
                     add(x.file, user);
-                    items[x.file.path].source = x.source;
+                    items[{std::string(kBiosPackage), x.file.path}].source = x.source;
                 }
                 continue;
             }
@@ -350,19 +358,26 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
     std::vector<BiosItem> out;
     out.reserve(items.size());
     app::DbLock::unlocked([&] {
-        for (auto& [path, x] : items) {
+        for (auto& [key, x] : items) {
+            const std::string& path = key.second;
             if (*folder && !path.contains('*')) {
                 if (x.source.empty()) {
                     x.source = common::path_of(path);
                 }
                 Probe p = probe(**folder / x.source, x.file.md5.has_value());
-                if (!p.size && x.file.md5) {  // w innym podfolderze: ta sama nazwa i zgodna suma
+                // W innym podfolderze: ta sama nazwa i zgodna suma. Plik z katalogu, którego suma jest
+                // nieznana, wystarczy z nazwy, a przy znanym rozmiarze i sumie nazwa może być dowolna.
+                const bool own = x.package != kBiosPackage;
+                const bool wrong = p.md5 && p.md5 != x.file.md5;
+                if ((!p.size && (x.file.md5 || own)) || (own && wrong)) {
                     const std::string name = lower_name(x.source.filename());
                     for (const fs::path& f : all) {
-                        if (lower_name(f.filename()) != name) {
+                        const bool same = lower_name(f.filename()) == name;
+                        if (!same && (!x.file.size || probe(f, false).size != x.file.size)) {
                             continue;
                         }
-                        if (Probe other = probe(f, true); other.md5 == x.file.md5) {
+                        if (Probe other = probe(f, x.file.md5.has_value());
+                            other.size && other.md5 == x.file.md5) {
                             p = other;
                             x.source = f.lexically_relative(**folder);
                             break;

@@ -1,6 +1,7 @@
 #include "es/srv/emu/catalogs.hpp"
 
 #include "es/common/path.hpp"
+#include "es/crypto/hex.hpp"
 
 #include <boost/json.hpp>
 
@@ -230,6 +231,34 @@ std::expected<EmulatorCatalog, std::string> load_emulators_json(std::string_view
                 if (p.is_string()) {
                     e.plats.emplace_back(p.as_string());
                 }
+            }
+        }
+        if (const auto* list = o.if_contains("firmware"); list != nullptr && list->is_array()) {
+            for (const json::value& v : list->as_array()) {
+                if (!v.is_object()) {
+                    return std::unexpected("emulators.json: plik systemowy dla " + e.id);
+                }
+                const auto& f = v.as_object();
+                Firmware x;
+                x.path = str_field(f, "path");
+                const auto* required = f.if_contains("required");
+                x.required = required != nullptr && required->is_bool() && required->as_bool();
+                if (const auto* size = f.if_contains("size"); size != nullptr && size->is_int64()) {
+                    x.size = static_cast<std::uint64_t>(size->as_int64());
+                }
+                if (const std::string hex = str_field(f, "md5"); !hex.empty()) {
+                    const auto bytes = crypto::from_hex(hex);
+                    crypto::Md5Digest md5{};
+                    if (!bytes || bytes->size() != md5.size()) {
+                        return std::unexpected("emulators.json: suma pliku " + x.path);
+                    }
+                    std::ranges::copy(*bytes, md5.begin());
+                    x.md5 = md5;
+                }
+                if (x.path.empty()) {
+                    return std::unexpected("emulators.json: plik systemowy bez nazwy dla " + e.id);
+                }
+                e.firmware.push_back(std::move(x));
             }
         }
         out.emulators.push_back(std::move(e));

@@ -624,11 +624,13 @@ std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
 
     auto bios = db.prepare(
         "SELECT p.id FROM packages p JOIN package_versions v ON v.package_id = p.id AND v.state = 'current' "
-        "WHERE p.kind = 'bios_set' ORDER BY p.id LIMIT 8");
+        "WHERE p.kind = 'bios_set' AND (p.id = 'bios:' || ?1 OR p.id NOT IN (SELECT 'bios:' || id FROM "
+        "emulators)) ORDER BY p.id LIMIT 8");
     auto policy = db.prepare(
         "SELECT section, key, COALESCE(value, '') FROM emulator_policy WHERE emulator_id = ?1 "
         "ORDER BY section, key LIMIT 64");
-    if (!bios || !policy || !policy->bind_text(1, emulator.emulator)) {
+    if (!bios || !bios->bind_text(1, emulator.emulator) || !policy ||
+        !policy->bind_text(1, emulator.emulator)) {
         return db_error("ustawienia emulatora");
     }
     while (true) {

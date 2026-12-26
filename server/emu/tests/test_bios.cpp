@@ -4,8 +4,11 @@
 #include "es/crypto/hex.hpp"
 #include "es/srv/emu/bios_store.hpp"
 
+#include <boost/json.hpp>
+
 #include <algorithm>
 #include <fstream>
+#include <iterator>
 
 using namespace es::srv::emu;
 using es::srv::emu::test::Fixture;
@@ -136,4 +139,57 @@ TEST_CASE("6b-9b: folder BIOS-ow, stan plikow i pakiet bios:all", "[fast][server
     CHECK(f.package_files("bios:all").size() == 4);
     REQUIRE(set_bios_folder(f.db, std::nullopt).has_value());
     CHECK_FALSE(bios_folder(f.db).value().has_value());
+}
+
+TEST_CASE("8-34: pliki systemowe emulatora samodzielnego maja wlasny pakiet", "[fast][server][emu]") {
+    Fixture f;
+    REQUIRE(
+        f.db.execute("INSERT INTO games(id, source, system_id, title, sort_title, rev, updated_at) VALUES "
+                     "(1, 'emu', 'xbox', 'A', 'a', 1, 1), (2, 'emu', 'ps3', 'B', 'b', 1, 1)")
+            .has_value());
+    REQUIRE(f.db.execute("INSERT INTO rom_variants(id, game_id, system_id, name) VALUES (1, 1, 'xbox', 'A'), "
+                         "(2, 2, 'ps3', 'B')")
+                .has_value());
+    auto catalog = f.catalog;
+    const auto xemu = std::ranges::find(catalog.emulators, "xemu", &EmulatorDef::id);
+    REQUIRE(xemu != catalog.emulators.end());
+    REQUIRE(xemu->firmware.size() == 2);
+    xemu->firmware = {{"start.bin", true, es::crypto::md5("start"), 5},
+                      {"flash.bin", true, es::crypto::md5("flash!"), 6}};
+    const auto items = [&] { return bios_items(f.db, f.store, catalog).value(); };
+    REQUIRE(find(items(), "start.bin") != nullptr);  // brak widoczny w panelu bez pakietu RetroArcha
+    CHECK(find(items(), "start.bin")->used_by == std::vector<std::string>{"xemu"});
+    CHECK(find(items(), "PS3UPDAT.PUP")->file.required);
+
+    const fs::path dir = f.dir / "bios";
+    write(dir / "xbox/inna nazwa.rom", "start");
+    write(dir / "zly.rom", "zlyyy");
+    write(dir / "flash.bin", "zly plik");
+    write(dir / "ps3/ps3updat.pup", "dowolna wersja");
+    REQUIRE(set_bios_folder(f.db, es::common::utf8_of(dir)).has_value());
+    CHECK(find(items(), "start.bin")->source == fs::path("xbox/inna nazwa.rom").make_preferred());
+    CHECK(find(items(), "flash.bin")->md5_ok == false);
+
+    REQUIRE(package_bios(f.db, f.store, catalog, 10).value() == "spakowane pliki: 2");
+    CHECK(f.package_files("bios:xemu").size() == 1);  // zła suma odrzucona
+    CHECK(f.package_files("bios:xemu").contains("start.bin"));
+    CHECK(f.package_files("bios:rpcs3").contains("PS3UPDAT.PUP"));
+    CHECK(package_bios(f.db, f.store, catalog, 20).value() == "bez zmian");
+
+    write(dir / "kopia/dobry.rom", "flash!");  // dobry zrzut pod inną nazwą wygrywa ze złym
+    CHECK(find(items(), "flash.bin")->md5_ok == true);
+    REQUIRE(package_bios(f.db, f.store, catalog, 30).has_value());
+    CHECK(f.package_files("bios:xemu").size() == 2);
+}
+
+TEST_CASE("8-34: kazdy emulator z katalogu mowi, jakich plikow potrzebuje", "[fast][server][emu]") {
+    std::ifstream in(fs::path(ES_SERVER_DATA_DIR) / "emulators.json", std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    const auto doc = boost::json::parse(text);
+    for (const auto& e : doc.at("emulators").as_array()) {
+        INFO(e.at("id").as_string());
+        const auto* files = e.as_object().if_contains("firmware");
+        REQUIRE(files != nullptr);
+        CHECK((files->is_array() || files->as_string() == "core_info" || files->as_string() == "ps2"));
+    }
 }

@@ -26,7 +26,8 @@ struct EmuLaunchRequest {
     std::filesystem::path save_dir;
     std::filesystem::path state_dir;
     std::filesystem::path bios_dir;
-    std::filesystem::path config_dir;  // katalog na appendconfig / tymczasowe .m3u
+    std::filesystem::path console_disk;  // xemu: dysk konsoli tego gracza
+    std::filesystem::path config_dir;    // katalog na appendconfig / tymczasowe .m3u
     std::map<std::string, std::string> policy_overrides;
     bool keyboard = false;                  // system komputerowy: klawiatura należy do gry
     bool full_version = false;              // Xenia: gra ze sklepu jako pełna wersja

@@ -13,6 +13,7 @@ es_add_library(es_cli_app
     src/client_update.cpp
     src/account_settings.cpp
     src/collections.cpp
+  src/console_files.cpp
     src/save_states.cpp
     src/save_sync.cpp
     src/series_art.cpp
@@ -69,6 +70,7 @@ es_add_library(es_cli_app
     tests/test_client_update.cpp
     tests/test_account_settings.cpp
     tests/test_collections.cpp
+    tests/test_console_files.cpp
     tests/test_save_states.cpp
     tests/test_save_sync.cpp
     tests/test_series_art.cpp
@@ -121,6 +123,7 @@ if(TARGET es_cli_app_tests)
   add_dependencies(es_cli_app_tests es_launch_probe es-extract)
   target_compile_definitions(es_cli_app_tests PRIVATE ES_LAUNCH_PROBE="$<TARGET_FILE:es_launch_probe>"
     ES_EXTRACT_EXE="$<TARGET_FILE:es-extract>"
+    ES_XBOX_DISK="${PROJECT_SOURCE_DIR}/client/data/xbox_hdd.qcow2.zip"
     ES_SERVER_DATA_DIR="${CMAKE_SOURCE_DIR}/server/data")
   target_link_libraries(es_cli_app_tests PRIVATE shell32 ole32 psapi)  # SHGetKnownFolderPath, GetProcessMemoryInfo
 endif()

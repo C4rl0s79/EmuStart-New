@@ -1,8 +1,8 @@
 {
-  "rev": 3,
+  "rev": 4,
   "emulators": [
     {
-      "id": "retroarch",
+      "id": "retroarch", "firmware": "core_info",
       "family": "retroarch",
       "display": "RetroArch",
       "source_type": "buildbot_nightly",
@@ -15,7 +15,7 @@
       "keep": ["retroarch.cfg", "retroarch-core-options.cfg", "config/*", "saves/*", "states/*", "playlists/*", "thumbnails/*", "system/*", "cores/*", "screenshots/*"]
     },
     {
-      "id": "duckstation",
+      "id": "duckstation", "firmware": "core_info",
       "family": "duckstation",
       "plats": ["PS1"],
       "display": "DuckStation",
@@ -29,7 +29,7 @@
       "keep": ["portable.txt", "settings.ini", "memcards/*", "cache/*"]
     },
     {
-      "id": "pcsx2",
+      "id": "pcsx2", "firmware": "ps2",
       "family": "pcsx2",
       "plats": ["PS2"],
       "display": "PCSX2",
@@ -43,7 +43,7 @@
       "keep": ["portable.ini", "inis/*", "memcards/*", "sstates/*", "cache/*"]
     },
     {
-      "id": "ppsspp",
+      "id": "ppsspp", "firmware": [],
       "family": "ppsspp",
       "plats": ["PSP"],
       "display": "PPSSPP",
@@ -57,7 +57,7 @@
       "keep": ["memstick/*"]
     },
     {
-      "id": "dolphin",
+      "id": "dolphin", "firmware": [],
       "family": "dolphin",
       "plats": ["GCN", "WII"],
       "display": "Dolphin",
@@ -71,7 +71,7 @@
       "keep": ["portable.txt", "User/*"]
     },
     {
-      "id": "cemu",
+      "id": "cemu", "firmware": [],
       "family": "cemu",
       "plats": ["WIIU"],
       "display": "Cemu",
@@ -85,7 +85,7 @@
       "keep": ["settings.xml", "mlc01/*", "keys.txt"]
     },
     {
-      "id": "melonds",
+      "id": "melonds", "firmware": [],
       "family": "melonds",
       "plats": ["NDS"],
       "display": "melonDS",
@@ -99,7 +99,7 @@
       "keep": ["melonDS.toml"]
     },
     {
-      "id": "ares",
+      "id": "ares", "firmware": [],
       "family": "ares",
       "plats": ["N64"],
       "display": "ares",
@@ -113,7 +113,7 @@
       "keep": ["settings.bml"]
     },
     {
-      "id": "snes9x",
+      "id": "snes9x", "firmware": [],
       "family": "snes9x",
       "plats": ["SNES", "SNESMSU1"],
       "display": "Snes9x",
@@ -127,7 +127,7 @@
       "keep": ["snes9x.conf"]
     },
     {
-      "id": "mgba",
+      "id": "mgba", "firmware": [],
       "family": "mgba",
       "plats": ["GBA", "GB", "GBC"],
       "display": "mGBA",
@@ -141,7 +141,7 @@
       "keep": ["config.ini"]
     },
     {
-      "id": "flycast",
+      "id": "flycast", "firmware": [],
       "family": "flycast",
       "plats": ["DC"],
       "display": "Flycast",
@@ -155,7 +155,7 @@
       "keep": ["emu.cfg", "data/*"]
     },
     {
-      "id": "xemu",
+      "id": "xemu", "firmware": [{"path": "mcpx_1.0.bin", "required": true, "size": 512, "md5": "d49c52a4102f6df7bcf8d0617ac475ed"}, {"path": "Complex_4627.bin", "required": true, "size": 1048576, "md5": "39cee882148a87f93cb440b99dde3ceb"}],
       "family": "xemu",
       "plats": ["XBOX"],
       "display": "xemu",
@@ -169,7 +169,7 @@
       "keep": ["xemu.toml"]
     },
     {
-      "id": "mame",
+      "id": "mame", "firmware": [],
       "family": "mame",
       "plats": ["MAME"],
       "display": "MAME",
@@ -183,7 +183,7 @@
       "keep": ["mame.ini", "ui.ini", "cfg/*", "nvram/*", "ini/*", "roms/*"]
     },
     {
-      "id": "rpcs3",
+      "id": "rpcs3", "firmware": [{"path": "PS3UPDAT.PUP", "required": true}],
       "family": "rpcs3",
       "plats": ["PS3"],
       "display": "RPCS3",
@@ -197,7 +197,7 @@
       "keep": ["config/*", "dev_hdd0/*", "dev_hdd1/*", "GuiConfigs/*", "cache/*"]
     },
     {
-      "id": "vita3k",
+      "id": "vita3k", "firmware": [{"path": "PSVUPDAT.PUP", "required": true}, {"path": "PSP2UPDAT.PUP", "required": false}],
       "family": "vita3k",
       "plats": ["PSVITA"],
       "display": "Vita3K",
@@ -211,7 +211,7 @@
       "keep": ["config.yml", "ux0/*"]
     },
     {
-      "id": "eden",
+      "id": "eden", "firmware": [{"path": "prod.keys", "required": true}],
       "family": "eden",
       "plats": ["NSW"],
       "display": "Eden",
@@ -225,7 +225,7 @@
       "keep": ["user/*"]
     },
     {
-      "id": "citron",
+      "id": "citron", "firmware": [{"path": "prod.keys", "required": true}],
       "family": "citron",
       "plats": ["NSW"],
       "display": "Citron",
@@ -239,7 +239,7 @@
       "keep": ["user/*"]
     },
     {
-      "id": "azahar",
+      "id": "azahar", "firmware": [],
       "family": "azahar",
       "plats": ["3DS"],
       "display": "Azahar",
@@ -253,7 +253,7 @@
       "keep": ["user/*"]
     },
     {
-      "id": "xenia",
+      "id": "xenia", "firmware": [],
       "family": "xenia",
       "plats": ["X360"],
       "display": "Xenia Canary",
@@ -267,7 +267,7 @@
       "keep": ["xenia-canary.config.toml", "content/*", "cache/*"]
     },
     {
-      "id": "shadps4",
+      "id": "shadps4", "firmware": [],
       "family": "shadps4",
       "plats": ["PS4"],
       "display": "shadPS4",

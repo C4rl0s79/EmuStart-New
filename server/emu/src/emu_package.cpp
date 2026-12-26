@@ -14,6 +14,7 @@
 #include <cctype>
 #include <chrono>
 #include <fstream>
+#include <map>
 #include <span>
 #include <system_error>
 #include <utility>
@@ -432,37 +433,44 @@ std::expected<std::string, std::string> package_bios(db::Database& db, infra::Co
     if (!items) {
         return std::unexpected(items.error());
     }
-    std::vector<manifest::File> files;
+    std::map<std::string, std::vector<manifest::File>> packages;
+    std::size_t count = 0;
     for (const BiosItem& x : *items) {
-        if (!x.size) {
+        // Zły zrzut wymaganego pliku emulatora samodzielnego: gracz ma dostać wyjaśnienie, nie czarny ekran.
+        if (!x.size || (x.package != kBiosPackage && x.md5_ok == false)) {
             continue;
         }
         auto f = store_file(store, **folder / x.source, x.file.path);
         if (!f) {
             return std::unexpected(f.error());
         }
-        files.push_back(std::move(*f));
+        packages[x.package].push_back(std::move(*f));
+        ++count;
     }
-    if (files.empty()) {
+    if (packages.empty()) {
         return "brak plików, pakiet bez zmian";  // odłączony dysk nie zabiera BIOS-ów klientom
     }
-    const std::size_t count = files.size();
-    const auto before = store.current_index(kBiosPackage);
-    auto version = publish(store,
-                           {api::PackageKind::bios_set,
-                            std::string(kBiosPackage),
-                            "BIOS",
-                            "bios",
-                            {},
-                            api::ReleaseSourceType::admin_upload,
-                            {},
-                            {}},
-                           std::move(files), now_ms);
-    if (!version) {
-        return std::unexpected(version.error());
+    bool changed = false;
+    for (auto& [id, files] : packages) {
+        const bool common = id == kBiosPackage;
+        const auto before = store.current_index(id);
+        auto version = publish(store,
+                               {api::PackageKind::bios_set,
+                                id,
+                                common ? "BIOS" : "BIOS " + id.substr(id.find(':') + 1),
+                                common ? "bios" : "bios-" + id.substr(id.find(':') + 1),
+                                {},
+                                api::ReleaseSourceType::admin_upload,
+                                {},
+                                {}},
+                               std::move(files), now_ms);
+        if (!version) {
+            return std::unexpected(version.error());
+        }
+        const auto after = store.current_index(id);
+        changed = changed || !before || !after || *before != *after;
     }
-    const auto after = store.current_index(kBiosPackage);
-    if (before && after && *before == *after) {
+    if (!changed) {
         return "bez zmian";
     }
     return "spakowane pliki: " + std::to_string(count);

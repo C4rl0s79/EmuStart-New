@@ -21,6 +21,7 @@ install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION serwer COMPONE
 
 if(TARGET es-client)
   install(TARGETS es-client es-padtest es-launcher es-elevate es-extract es-imgdec RUNTIME DESTINATION klient COMPONENT klient)
+  install(FILES "${PROJECT_SOURCE_DIR}/client/data/xbox_hdd.qcow2.zip" DESTINATION klient COMPONENT klient)
   install(TARGETS es-admin RUNTIME DESTINATION serwer COMPONENT serwer)
   install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION klient COMPONENT klient)
 
