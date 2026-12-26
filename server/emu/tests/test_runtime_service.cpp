@@ -90,10 +90,10 @@ TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_gam
     CHECK(rt_def->bios == std::vector<std::string>{"bios:amiga"});
     // Pliki systemowe innego emulatora samodzielnego nie idą z tą grą (8-34).
     REQUIRE(db->execute("INSERT INTO packages(id, kind) VALUES ('bios:xemu', 'bios_set')").has_value());
-    std::string other(32, 'x');
+    std::string xemu_hash(32, 'x');
     REQUIRE(ins_v->reset().has_value());
     REQUIRE(ins_v->bind_text(1, "bios:xemu").has_value());
-    REQUIRE(ins_v->bind_blob(2, std::as_bytes(std::span(other))).has_value());
+    REQUIRE(ins_v->bind_blob(2, std::as_bytes(std::span(xemu_hash))).has_value());
     REQUIRE(ins_v->step().has_value());
     CHECK(resolve_game_runtime(*db, 1, 10)->bios == std::vector<std::string>{"bios:amiga"});
     CHECK(rt_def->launch_profile.entry == "Mario.nes");
