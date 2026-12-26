@@ -2,8 +2,10 @@
 // Katalogi systemów, emulatorów i rdzeni (Etap 6b-1, ADR 0004/0017).
 
 #include "es/api/enums.hpp"
+#include "es/crypto/hash.hpp"
 #include "es/db/sqlite.hpp"
 
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <optional>
@@ -38,6 +40,14 @@ struct SystemsCatalog {
     [[nodiscard]] std::string family_of(std::string_view key) const;
 };
 
+// Plik systemowy konsoli potrzebny rdzeniowi albo emulatorowi.
+struct Firmware {
+    std::string path;  // względem folderu pakietu, z `/`
+    bool required = false;
+    std::optional<crypto::Md5Digest> md5;  // brak = suma nieznana albo różna w wydaniach
+    std::optional<std::uint64_t> size;     // tylko z katalogu: pozwala szukać pliku pod inną nazwą
+};
+
 struct EmulatorDef {
     std::string id;
     api::EmulatorFamily family = api::EmulatorFamily::retroarch;
@@ -54,6 +64,9 @@ struct EmulatorDef {
     // Kody platform (`systems.json` `plat`), dla których ten emulator samodzielny ma pierwszeństwo przed
     // RetroArchem (EmustartNXT `STANDALONE_PREF`, 6b-8b); kolejność w katalogu = kolejność preferencji.
     std::vector<std::string> plats;
+    // Pliki systemowe emulatora samodzielnego (8-34); pusto = niepotrzebne albo z innego źródła (`.info`,
+    // PS2).
+    std::vector<Firmware> firmware;
 };
 
 struct CoreDef {

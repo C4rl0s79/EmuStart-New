@@ -194,6 +194,15 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
             return std::unexpected(r.error());
         }
     }
+    if (fam == "xemu") {
+        ini = emu_dir / "xemu.toml";
+        policy["general|show_welcome"] = "false";
+        policy["general.updates|check"] = "false";
+        const auto quoted = [](const std::filesystem::path& p) { return "\"" + slashed(p) + "\""; };
+        spec.session[ini] = {{"sys.files|bootrom_path", quoted(req.bios_dir / "mcpx_1.0.bin")},
+                             {"sys.files|flashrom_path", quoted(req.bios_dir / "Complex_4627.bin")},
+                             {"sys.files|hdd_path", quoted(req.console_disk)}};
+    }
     if (!ini.empty()) {
         if (const auto r = apply_ini_overrides(ini, policy); !r) {
             return std::unexpected(r.error());

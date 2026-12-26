@@ -33,6 +33,8 @@ Przyczyna: serwer dobiera pliki systemowe tylko dla rdzeni RetroArcha, DuckStati
 - Serwer szuka ich w folderze BIOS-ów po sumie, także pod inną nazwą, i wysyła razem z resztą.
 - xemu: ustawienia w folderze EmuStartu zamiast w profilu Windows, wpisane trzy pliki, bez ekranu powitalnego. Pusty dysk konsoli z oficjalnego wydania projektu xemu, osobny dla każdego gracza, bo są na nim zapisy gier.
 - Pliki, które emulator musi sam zainstalować (oprogramowanie PS3 i PS Vita), klient instaluje przed pierwszą grą, z widocznym postępem.
+- Każdy emulator samodzielny z własną listą dostaje osobny pakiet, więc duże oprogramowanie PS3 i PS Vita pobierają tylko urządzenia, na których gra się w gry z tych konsol.
+- Eden i Citron (Switch): plik kluczy z folderu BIOS-ów trafia do emulatora przed pierwszą grą.
 - Brak pliku: gra się nie uruchamia, a strona gry mówi zwykłym językiem, czego brakuje i że dodaje to administrator serwera. Panel pokazuje brakujące pliki z nazwą i platformą.
 - Testy: każdy emulator z katalogu ma opis potrzeb albo jawny wpis, że niczego nie potrzebuje; zła suma jest odrzucana; ustawienia xemu po przygotowaniu; komunikat przy braku.
 - Nie wchodzi: pobieranie BIOS-ów z internetu. Są objęte prawami autorskimi i dostarcza je administrator.

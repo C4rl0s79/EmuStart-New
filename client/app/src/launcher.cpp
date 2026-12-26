@@ -1,5 +1,6 @@
 #include "es/cli/app/launcher.hpp"
 
+#include "es/cli/app/console_files.hpp"
 #include "es/cli/app/emu_launcher.hpp"
 #include "es/cli/app/emu_session.hpp"
 #include "es/cli/app/gog_finalizer.hpp"
@@ -756,7 +757,10 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     const fs::path saves = SaveSync::dir_of(root, played_saves);
     req.save_dir = saves;
     req.state_dir = saves / "states";
-    req.bios_dir = root / "bios" / "all";
+    req.bios_dir = root / "bios" / console_files_dir(family);
+    SaveGame disk = played_saves;
+    disk.key = "dysk konsoli";
+    req.console_disk = SaveSync::dir_of(root, disk) / "xbox_hdd.qcow2";
     req.config_dir = work;
     req.keyboard = runtime.launch_profile.keyboard;
     if (achievements_) {
@@ -845,6 +849,11 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         discard_retroarch_session(*dir);
     };
     const std::unique_ptr<const fs::path, decltype(clean)> cleanup(&work, clean);
+    if (auto r = prepare_console({family, req.emulator_exe, req.bios_dir, req.console_disk, source.extractor},
+                                 run_hidden, stage);
+        !r) {
+        return std::unexpected(std::move(r.error()));
+    }
     const auto spec = prepare_emu_launch(req);
     if (!spec) {
         return fail(ClientErrc::disk, "ustawienia emulatora: " + spec.error());
@@ -919,7 +928,9 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         return played;
     }
     if (!SaveSync::synced(family)) {
-        told("Zapisy tego emulatora zostają tylko na tym komputerze i są wspólne dla graczy.");
+        told(family == "xemu"
+                 ? "Zapisy tego emulatora zostają tylko na tym komputerze."
+                 : "Zapisy tego emulatora zostają tylko na tym komputerze i są wspólne dla graczy.");
         return played;
     }
     if (stage) {
