@@ -23,7 +23,7 @@ Wszystko, co klient instaluje, jest **pakietem** (ADR 0003):
 | `rom` | `rom:<variant_id>` | pliki jednego **wariantu** gry emulowanej (region, rewizja, tłumaczenie; wszystkie płyty), serwowane z plików na dysku serwera (zakresy, bez kopii; ADR 0021) |
 | `emulator` | `emu:duckstation:stable` | binaria emulatora w kanale |
 | `emu_core` | `core:mesen:stable` | jeden rdzeń libretro |
-| `bios_set` | `bios:psx` | BIOS-y lub Kickstarty dla systemu |
+| `bios_set` | `bios:all`, `bios:xemu` | pliki systemowe dla rdzeni; osobny pakiet dla emulatora z listą `firmware` w `emulators.json` |
 | `client_app` | `client:windows` | program klienta, podpisany Ed25519 (ADR 0015) |
 
 Pakiet ma dokładnie jedną **bieżącą wersję** na serwerze. Wersję opisuje **EsIndex**, czyli listę jednostek z hashami manifestów. Jednostkę opisuje **EsManifest**: pliki, SHA-256 i chunki. Chunk jest adresowany SHA-256 treści po dekompresji. Łańcuch zaufania: przypięty SPKI TLS → `index_sha256` → `manifest_sha256` → `chunk.sha256` → `file.sha256`. EsIndex ma zarezerwowane pole `signature`, w 1.0 niewypełniane i ignorowane (O-3). Format: `docs/spec/es-manifest-v1.md`.
