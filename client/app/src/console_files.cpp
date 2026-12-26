@@ -2,6 +2,9 @@
 
 #include "es/archive/archive_extractor.hpp"
 #include "es/cli/app/emu_config.hpp"
+#include "es/common/path.hpp"
+
+#include <boost/json.hpp>
 
 #include <algorithm>
 #include <array>
@@ -66,6 +69,27 @@ ClientResult<void> make_disk(const ConsoleSetup& s) {
 }
 
 }  // namespace
+
+std::string xemu_disc(const fs::path& image) {
+    constexpr std::string_view kMark = "MICROSOFT*XBOX*MEDIA";
+    constexpr std::streamoff kMarkAt = 0x10000;     // w obrazie samej gry
+    constexpr std::streamoff kGameAt = 0x18300000;  // początek gry na całej płycie
+    std::ifstream in(image, std::ios::binary);
+    const auto marked = [&](std::streamoff at) {
+        std::string text(kMark.size(), '\0');
+        in.clear();
+        in.seekg(at);
+        return in.read(text.data(), static_cast<std::streamsize>(text.size())) && text == kMark;
+    };
+    const std::string path = common::utf8_of(image);
+    if (marked(kMarkAt) || !marked(kGameAt + kMarkAt)) {
+        return path;
+    }
+    return "json:" + boost::json::serialize(boost::json::object{
+                         {"driver", "raw"},
+                         {"offset", static_cast<std::int64_t>(kGameAt)},
+                         {"file", boost::json::object{{"driver", "file"}, {"filename", path}}}});
+}
 
 std::string console_files_dir(std::string_view family) {
     return std::ranges::contains(kFiles, family, &ConsoleFile::family) ? std::string(family) : "all";
