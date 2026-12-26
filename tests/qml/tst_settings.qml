@@ -440,9 +440,12 @@ Item {
         function test_hover_describes_only() {
             var page = open("look")
             keyClick(Qt.Key_Right)
-            var row = findChild(page, "row_look.animations")
-            mouseMove(row, 20, 10)
-            tryVerify(function () { return page.described && page.described.key === "look.animations" })
+            // Wiersze listy powstają przy rysowaniu, a wolniejszy komputer rysuje dopiero po chwili.
+            tryVerify(function () {
+                var row = findChild(page, "row_look.animations")
+                if (row) mouseMove(row, 20, 10)
+                return page.described && page.described.key === "look.animations"
+            })
             compare(page.option.key, "profile")
             mouseMove(page, 5, 5)
             tryVerify(function () { return page.described.key === "profile" })
