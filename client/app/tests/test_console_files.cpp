@@ -2,7 +2,10 @@
 #include "es/cli/app/emu_launcher.hpp"
 #include "es/common/path.hpp"
 
+#include <boost/json.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <windows.h>
+#include <winioctl.h>
 
 #include <filesystem>
 #include <fstream>
@@ -39,7 +42,50 @@ std::string text(const fs::path& p) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
+// Obraz z samym znacznikiem gry pod wskazanym adresem; rzadki, żeby nie zajmował setek megabajtów.
+void disc(const fs::path& p, LONGLONG at) {
+    HANDLE h =
+        CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    DWORD n = 0;
+    DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &n, nullptr);
+    LARGE_INTEGER to{};
+    to.QuadPart = at;
+    CHECK(SetFilePointerEx(h, to, nullptr, FILE_BEGIN) != 0);
+    CHECK(WriteFile(h, "MICROSOFT*XBOX*MEDIA", 20, &n, nullptr) != 0);
+    CloseHandle(h);
+}
+
 }  // namespace
+
+TEST_CASE("8-40: kopia calej plyty z Xboxa wskazuje emulatorowi poczatek gry", "[fast][client]") {
+    const Folder d;
+    const fs::path game = d.path / "gra, sama.iso";
+    const fs::path full = d.path / "gra (USA).iso";
+    const fs::path other = d.path / "inny.iso";
+    disc(game, 0x10000);
+    disc(full, 0x18310000);
+    put(other, "x");
+    CHECK(app::xemu_disc(game) == es::common::utf8_of(game));
+    CHECK(app::xemu_disc(other) ==
+          es::common::utf8_of(other));  // nieznany: emulator sam powie, co jest nie tak
+    const std::string option = app::xemu_disc(full);
+    REQUIRE(option.starts_with("json:"));
+    const auto json = boost::json::parse(option.substr(5));
+    CHECK(json.at("driver") == "raw");
+    CHECK(json.at("offset") == 405798912);
+    CHECK(json.at("file").at("filename").as_string() == es::common::utf8_of(full));
+
+    app::EmuLaunchRequest req;
+    req.game_id = "emu:xbox:1";
+    req.emulator_exe = d.path / "emu/xemu.exe";
+    put(req.emulator_exe, "x");
+    req.rom_path = full;
+    req.save_dir = req.state_dir = req.config_dir = req.bios_dir = d.path / "z";
+    const auto spec = app::prepare_emu_launch(req);
+    REQUIRE(spec.has_value());
+    CHECK(spec->args == std::vector<std::string>{"-full-screen", "-dvd_path", option});
+}
 
 TEST_CASE("8-34: oprogramowanie konsoli instaluje sie raz, a brak pliku ma zrozumialy opis",
           "[fast][client]") {

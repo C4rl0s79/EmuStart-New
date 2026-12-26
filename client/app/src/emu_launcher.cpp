@@ -1,5 +1,6 @@
 #include "es/cli/app/emu_launcher.hpp"
 
+#include "es/cli/app/console_files.hpp"
 #include "es/cli/app/emu_config.hpp"
 #include "es/cli/app/emu_input.hpp"
 #include "es/cli/app/emu_session.hpp"
@@ -239,6 +240,9 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
         spec.args.emplace_back("--license_mask=1");
     }
     spec.args.append_range(expand_emu_args(default_emu_args_template(fam), target_rom));
+    if (fam == "xemu") {
+        spec.args.back() = xemu_disc(target_rom);
+    }
     return spec;
 }
 

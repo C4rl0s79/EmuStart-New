@@ -23,6 +23,22 @@ Poprzednie wersje: `web/app.js`, `web/options.js` i `launcher.py` starego EmuSta
 
 U innych użytkowników: wolne łącze, mały dysk, brak pada i brak kont w serwisach grafik to zwykłe warunki, dla których te punkty powstały. Nic nie zależy od konkretnego komputera ani serwera.
 
+### Plan: 8-40 — gry z Xboxa z kopii całej płyty
+
+Zgłoszenie użytkownika 2026-12-26: gry z Xboxa nadal nie działają. Komunikat o brakującym pliku usuwa 8-34, ale próba na żywo pokazała drugą przyczynę: konsola startuje i prosi o włożenie płyty.
+
+Przyczyna: kopia całej płyty (tak zapisuje je Redump) ma przed grą część wideo. xemu szuka gry na początku pliku i jej nie znajduje.
+
+- Przed startem program sprawdza zawartość obrazu. Przy kopii całej płyty podaje emulatorowi miejsce, w którym zaczyna się gra. Obraz samej gry działa jak dotąd.
+- Plik gry zostaje bez zmian: bez przerabiania i bez drugiej kopii na dysku.
+- Test: oba rodzaje obrazu, nieznany plik i gotowe polecenie startu.
+
+Zakres systemowy: wszystkie gry z pierwszego Xboxa, niezależnie od nazwy pliku i sposobu pobrania. Xenia (Xbox 360) sama rozpoznaje oba rodzaje obrazu.
+
+Poprzednie wersje: `emulators.py` starego EmuStartu podawał xemu samą ścieżkę, więc takie obrazy też tam nie ruszały. Pominięte: nie ma czego przenosić.
+
+U innych użytkowników: decyduje zawartość pliku, a nie nazwa ani folder.
+
 ### Plan: 8-34 — emulatory gotowe do gry bez ustawiania plików systemowych
 
 Zgłoszenie użytkownika 2026-12-25: gra z pierwszego Xboxa otwiera xemu z pustą listą plików systemowych. Program ma być dla osób, które nie wiedzą, czym jest BIOS.

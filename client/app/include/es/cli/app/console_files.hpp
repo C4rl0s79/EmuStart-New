@@ -20,6 +20,10 @@ struct ConsoleSetup {
     std::filesystem::path extractor;  // es-extract; obok niego leży pusty dysk
 };
 
+// Obraz płyty dla xemu. Kopia całej płyty (Redump) ma przed grą część wideo, której xemu nie pomija, więc
+// dostaje opis pliku z początkiem gry zamiast ścieżki.
+[[nodiscard]] std::string xemu_disc(const std::filesystem::path& image);
+
 // Nazwa folderu w `bios/` z plikami dla tej rodziny.
 [[nodiscard]] std::string console_files_dir(std::string_view family);
 
