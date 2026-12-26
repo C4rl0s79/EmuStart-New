@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <fstream>
 #include <system_error>
 #include <utility>
 
@@ -80,7 +81,9 @@ ClientResult<void> prepare_console(const ConsoleSetup& setup, const RunIn& run,
         }
         const fs::path target = emulator / f.installed;
         const bool from_package = f.argument != nullptr && *f.argument == L'\0';
-        if (!from_package && fs::exists(target, ec)) {
+        // Znacznik zostaje po przerwanej instalacji: część plików już jest, a gry by nie ruszyły.
+        const fs::path unfinished = emulator / (std::string(f.file) + ".instalacja");
+        if (!from_package && fs::exists(target, ec) && !fs::exists(unfinished, ec)) {
             continue;
         }
         const fs::path file = setup.files / f.file;
@@ -113,15 +116,20 @@ ClientResult<void> prepare_console(const ConsoleSetup& setup, const RunIn& run,
         if (const auto r = ensure_portable_mode(emulator, setup.family); !r) {
             return fail(ClientErrc::disk, "folder emulatora: " + r.error());
         }
-        // Kod wyjścia nic nie mówi: RPCS3 kończy udaną instalację kodem 127. Liczy się to, co powstało.
+        fs::remove_all(target, ec);
+        if (!std::ofstream(unfinished)) {
+            return fail(ClientErrc::disk, std::string("folder emulatora: nie można zapisać ") + f.file);
+        }
+        // RPCS3 kończy udaną instalację kodem 127, a 1 to instalacja przerwana po limicie czasu.
         const auto ran =
             run(setup.emulator_exe, std::wstring(f.argument) + L" \"" + file.wstring() + L"\"", emulator);
-        if (!ran.launched || !fs::exists(target, ec)) {
+        if (!ran.launched || ran.exit_code == 1 || !fs::exists(target, ec)) {
             return fail(
                 ClientErrc::protocol,
                 std::string("Nie udało się przygotować oprogramowania konsoli z pliku ") + f.file +
                     ". Plik na serwerze może być uszkodzony. Powiedz o tym administratorowi serwera.");
         }
+        fs::remove(unfinished, ec);
     }
     return setup.family == "xemu" ? make_disk(setup) : ClientResult<void>{};
 }

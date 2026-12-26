@@ -72,11 +72,23 @@ TEST_CASE("8-34: oprogramowanie konsoli instaluje sie raz, a brak pliku ma zrozu
     REQUIRE(runs.size() == 2);
     CHECK(runs.back().starts_with(L"--headless --installfw \""));
 
+    // Przerwana w połowie: pliki są, ale instalacja idzie od nowa.
+    const app::RunIn cut = [&](const fs::path&, const std::wstring&, const fs::path& cwd) {
+        put(cwd / "dev_flash/vsh/etc/version.txt", "niepelna");
+        return app::ElevatedRun{true, 1, 0};
+    };
+    fs::remove_all(emu / "dev_flash");
+    CHECK_FALSE(app::prepare_console(ps3, cut, {}).has_value());
+    CHECK(app::prepare_console(ps3, run, {}).has_value());
+    CHECK(text(emu / "dev_flash/vsh/etc/version.txt") == "4.92");
+    CHECK(app::prepare_console(ps3, run, {}).has_value());
+    REQUIRE(runs.size() == 3);
+
     const app::ConsoleSetup nsw{"eden", emu / "eden.exe", d.path / "bios/eden", {}, {}};
     put(nsw.files / "prod.keys", "klucze");
     REQUIRE(app::prepare_console(nsw, run, {}).has_value());
     CHECK(text(emu / "user/keys/prod.keys") == "klucze");
-    CHECK(runs.size() == 2);
+    CHECK(runs.size() == 3);
 
     CHECK(app::prepare_console({"dolphin", emu / "Dolphin.exe", d.path / "bios/all", {}, {}}, run, {})
               .has_value());
