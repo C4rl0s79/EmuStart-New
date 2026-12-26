@@ -88,7 +88,10 @@ std::expected<std::string, std::string> check_release(const EmuNet& net, const f
     }
     const auto digest = crypto::sha256_from_hex(release->sha256);
     if (own && manifest::parse_version(release->version) <= manifest::parse_version(server)) {
-        remove_old(dir, {});  // paczka już zainstalowanej wersji
+        // Paczki już zainstalowanych wersji. Nowsza, położona tu ręcznie, czeka na zgodę administratora.
+        const auto have = offered(dir, kind, key);
+        const bool newer = have && manifest::parse_version(have->version) > manifest::parse_version(server);
+        remove_old(dir, newer ? have->file : std::string{});
         return "aktualny, wersja " + std::string(server);
     }
     // Wersja z opisu, także gdy brak ZIP-a: inaczej usunięty plik otwierałby drogę starszemu wydaniu.
