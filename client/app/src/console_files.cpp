@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
+#include <format>
 #include <fstream>
 #include <system_error>
 #include <utility>
@@ -81,14 +83,14 @@ std::string xemu_disc(const fs::path& image) {
         in.seekg(at);
         return in.read(text.data(), static_cast<std::streamsize>(text.size())) && text == kMark;
     };
-    const std::string path = common::utf8_of(image);
+    std::string path = common::utf8_of(image);
     if (marked(kMarkAt) || !marked(kGameAt + kMarkAt)) {
         return path;
     }
-    return "json:" + boost::json::serialize(boost::json::object{
-                         {"driver", "raw"},
-                         {"offset", static_cast<std::int64_t>(kGameAt)},
-                         {"file", boost::json::object{{"driver", "file"}, {"filename", path}}}});
+    const boost::json::object disc{{"driver", "raw"},
+                                   {"offset", static_cast<std::int64_t>(kGameAt)},
+                                   {"file", boost::json::object{{"driver", "file"}, {"filename", path}}}};
+    return std::format("json:{}", boost::json::serialize(disc));
 }
 
 std::string console_files_dir(std::string_view family) {
