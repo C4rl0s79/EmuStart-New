@@ -17,6 +17,7 @@
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <future>
@@ -173,8 +174,10 @@ signals:
     void grouped();
     // Lista przeładowana przez pracę w tle, nie przez gracza: widok wraca na swoje miejsce (8-25).
     void refreshed();
+    void catalogChanged();
 
 private:
+    friend class LibraryNavigation;
     // `keep` = praca w tle: przy tych samych wierszach odświeżają się tylko ich dane.
     void rebuild(bool keep = false, bool resetting = false);
     void buildTrees();
@@ -198,6 +201,12 @@ private:
     [[nodiscard]] qint64 played(int item, int what) const;  // 0 = kiedy, 1 = jak długo
     // `skip` = filtr, którego wartości właśnie są liczone.
     [[nodiscard]] bool passes(std::size_t i, const QString& skip = {}) const;
+    [[nodiscard]] bool shown(const api::LibraryItem& g) const;
+    struct Facets {
+        QString genre, decade, players, region, developer;
+    };
+    [[nodiscard]] bool matches(std::size_t i, const Facets& facets, const QString& skip = {}) const;
+    QHash<QString, QStringList> collections_by_game_;
 
     std::vector<api::LibraryItem> items_;
     std::vector<QStringList> genres_;  // klucze gatunków, równolegle do `items_`
@@ -270,15 +279,53 @@ public:
 signals:
     void countChanged();
 
-private:
+protected:
     struct Entry {
         QString key;
         QString label;
         int count = 0;
         bool operator==(const Entry&) const = default;
     };
+    void replace(std::vector<Entry> next);
     std::vector<Entry> entries_;
+
+private:
     QHash<QString, QString> logos_;
+};
+
+// Osobna lista dla dwóch poziomów panelu. SourcesModel w AppState nadal zawiera pełny katalog.
+class LibraryNavigation : public SourcesModel {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("dostępny przez AppState.navigation")
+    Q_PROPERTY(int depth READ depth NOTIFY moved)
+    Q_PROPERTY(int position READ position NOTIFY moved)
+    Q_PROPERTY(QString heading READ heading NOTIFY moved)
+public:
+    explicit LibraryNavigation(LibraryModel& library, SourcesModel& sources);
+    [[nodiscard]] int depth() const { return depth_; }
+    [[nodiscard]] int position() const { return std::max(0, rowOf(selected_)); }
+    [[nodiscard]] QString heading() const;
+    Q_INVOKABLE void highlight(int row);
+    Q_INVOKABLE void choose(int row);
+    Q_INVOKABLE bool back();
+    Q_INVOKABLE void reset();
+    Q_INVOKABLE void showAll();
+    [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
+signals:
+    void moved();
+
+private:
+    void refresh();
+    void display();
+    void followFilter();
+    LibraryModel& library_;
+    SourcesModel& sources_;
+    std::vector<Entry> root_;
+    QHash<QString, std::vector<Entry>> children_;
+    int depth_ = 0;
+    QString category_;
+    QString selected_;
 };
 
 }  // namespace es::ui

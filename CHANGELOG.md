@@ -5,6 +5,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-46 — biblioteka w dwóch poziomach
+
+Dalszy ciąg pracy z Codeksem według planu użytkownika `plan-library-navigation.md`. Dziś kategorie, sklepy i wszystkie systemy są na jednej długiej liście.
+
+- Najpierw sześć pozycji: Wszystkie, PC, Konsole, Komputery, Arcade i Kolekcje. Dopiero w środku konkretne listy: „Wszystkie”, „Ulubione”, a dalej Serie, Steam, GOG, FBNeo, MAME, dostępne systemy albo kolekcje gracza.
+- „Wstecz” cofa o jeden poziom i wraca na tę samą pozycję. Powrót z gry i z ustawień zachowuje kategorię, filtr i zaznaczenie.
+- Liczby przy pozycjach liczą się tymi samymi warunkami co lista gier.
+- Gry Neo Geo zostają w Arcade bez osobnej pozycji; gry bez rozpoznanego systemu są w „Wszystkie”.
+- Zmiana gracza zaczyna od pierwszego poziomu.
+- Przy wyborze emulatora jest napisane, że wybór w grze ma pierwszeństwo przed platformą i że stany zapisu mogą nie pasować do innego rdzenia.
+- Bez zmian: Deck i jego zakładki, dane konta, ulubione i kolekcje.
+
+Zakres systemowy: ekran na komputerze i na TV ze wspólnym modelem, wszystkie źródła gier i wszystkie platformy.
+
+Poprzednie wersje: `web/app.js` starego EmuStartu (`refreshState`, `groupCards`, `openSystem`, `openGroup`), `deck/profiles.py` z PyLinksDeck i `pylinks/api.py` z PyLinksWeb.
+
+- Zaznaczenie po odświeżeniu wraca po identyfikatorze, nie po numerze: przeniesione.
+- Powrót z gier na tę samą platformę i z gier grupy na listę grup: przeniesione, także poziom wyżej.
+- Gdy otwarta pozycja zniknie, program nie otwiera przypadkowego sąsiada: przeniesione, wraca do „Wszystkie” tej samej kategorii.
+- Karty serii i kolekcji na końcu listy, tylko na telefonie i ukryte, gdy puste: pominięte. Według planu użytkownika serie są pod „Wszystkie”, a kolekcje są osobną kategorią widoczną zawsze.
+- Jedna lista wszystkich platform: pominięta, zastępuje ją podział na kategorie.
+- Zakładki PyLinksDeck (najpierw kolekcje, potem platformy według liczby gier): dotyczą Decka, który zostaje bez zmian.
+- PyLinksWeb: brak odpowiednika. Kolekcje i lista platform w `pylinks/api.py` służą tam do tworzenia skrótów, nie do przeglądania gier.
+
+U innych użytkowników: pokazują się tylko systemy, które są w ich bibliotece.
+
 ### Plan: 8-45 — cofnięcie aktualizacji emulatora działa zawsze, nie tylko przez dobę
 
 Nowa wersja emulatora może nie wczytać starych szybkich zapisów. Dziś da się ją cofnąć tylko przez 24 godziny, a później wycofanie zostawia serwer bez tego emulatora.

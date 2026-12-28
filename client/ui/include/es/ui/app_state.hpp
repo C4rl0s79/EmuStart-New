@@ -33,6 +33,7 @@ class AppState : public QObject {
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(es::ui::LibraryModel* library READ library CONSTANT)
+    Q_PROPERTY(es::ui::LibraryNavigation* navigation READ navigation CONSTANT)
     Q_PROPERTY(es::ui::SourcesModel* sources READ sources CONSTANT)
     // Deck (8-14): gry zainstalowane na tym komputerze w otwartej zakładce i zakładki: key, label, games,
     // logo, series, picture. Puste przy wyłączonym Decku.
@@ -117,6 +118,7 @@ public:
     ~AppState() override;
 
     [[nodiscard]] LibraryModel* library() noexcept { return &library_; }
+    [[nodiscard]] LibraryNavigation* navigation() noexcept { return &navigation_; }
     [[nodiscard]] SourcesModel* sources() noexcept { return &sources_; }
     [[nodiscard]] LibraryModel* deck() noexcept { return &deck_; }
     [[nodiscard]] QVariantList deckTabs() const { return deck_tabs_; }
@@ -341,6 +343,7 @@ private:
 
     LibraryModel library_;
     SourcesModel sources_;
+    LibraryNavigation navigation_{library_, sources_};
     LibraryModel deck_;
     std::unique_ptr<LibraryModel> whole_;  // bez serwera: cała biblioteka do serii Decka; brak = `library_`
     QVariantList deck_tabs_;

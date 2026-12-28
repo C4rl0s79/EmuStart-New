@@ -48,6 +48,7 @@ FocusScope {
         MoreMenu {
             objectName: "platformEmulators"
             title: "EMULATOR: " + page.label.toUpperCase()
+            note: "Wybór gry ma pierwszeństwo. Brakujący rdzeń pobierze serwer."
             size: page.size
             items: !page.entry ? [{key: "-", label: page.waiting}]
                 : [{key: "", label: "Automatycznie", value: page.entry.choice === "" ? "wybrany" : ""}].concat(page.entry.options.map(function (o) {
