@@ -152,3 +152,4 @@ Zmienia zasadę „klucze API są tylko u klienta” dla jednego dostawcy, decyz
 - Reguły dopasowania są jedne: `libs/catalog`. Limit 4 zapytania na sekundę obejmuje cały proces.
 - Do IGDB idą tytuły i numery sklepów, do Wikidaty identyfikatory gier z IGDB. Nigdy ścieżki ani nazwy kont.
 - Gry ze Steama (8-58): serwer nie zna biblioteki Steam gracza, więc klient podaje numery i tytuły zainstalowanych gier. Serwer pamięta je bez nazwy konta, a wynik oddaje tylko w odpowiedzi na pytanie o te gry.
+- Opisy (8-59): gra bez opisu z innego źródła dostaje angielski opis z IGDB, z podpisem „Dane: IGDB.com”. Opis GOG, Steam i LaunchBox ma pierwszeństwo, także gdy pojawi się później.

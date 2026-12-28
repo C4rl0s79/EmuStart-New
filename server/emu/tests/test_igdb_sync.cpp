@@ -40,6 +40,8 @@ struct Igdb {
             "(3, 'emu', 'snes:000000000000000b'), (4, 'emu', 'snes:000000000000000c'), (5, 'emu', "
             "'snes:000000000000000d')");
         client("emu:snes:000000000000000d", {"Seria klienta"});
+        run("INSERT INTO descriptions(game_id, source, lang, blocks_json, ref_state) SELECT id, 'launchbox', "
+            "'en', '[{}]', 'none' FROM games");
     }
     void run(es::db::Sql sql) {
         const auto r = db.execute(sql);
@@ -77,6 +79,9 @@ struct Igdb {
                 return has("(1)")
                            ? rows(R"([{"child_collection":1,"parent_collection":{"id":8,"name":"Swiat"}}])")
                            : json::array{};
+            }
+            if (has("where slug = (")) {
+                return rows(R"([{"slug":"alfa","summary":"Opis <b>alfy</b>","storyline":"Fabula"}])");
             }
             if (has("where id = (20")) {
                 return rows(
@@ -206,4 +211,31 @@ TEST_CASE("8-58: tytuly Steam od klientow, limit i usuwanie", "[fast][igdb]") {
     REQUIRE(media.lookup_series({{{"steam:5", "Nowa"}}}, 6000));
     CHECK(f.db.query_text("SELECT count(*) FROM igdb_titles").value() == "20000");
     CHECK(f.row("steam:77") == "brak");
+}
+
+TEST_CASE("8-59: opis z IGDB tylko dla gry bez opisu", "[fast][igdb]") {
+    Igdb f;
+    f.run("DELETE FROM descriptions WHERE game_id IN (1, 5)");
+    f.client("emu:snes:000000000000000a", {"Seria klienta"});  // znana seria nie zwalnia z pytania o opis
+    CHECK(f.step(1000).outcome == app::JobOutcome::more);
+    CHECK(f.asked.contains("Znana"));
+    CHECK(f.row("emu:snes:000000000000000a") == R"(["Seria klienta"]5)");
+    const auto igdb = [&] {
+        return f.db
+            .query_text(
+                "SELECT group_concat(game_id || ' ' || lang || ' ' || blocks_json) FROM descriptions "
+                "WHERE source = 'igdb'")
+            .value()
+            .value_or("");
+    };
+    const std::string text = igdb();
+    CHECK(text.starts_with("1 en "));
+    CHECK(text.contains("Opis <b>alfy</b>"));  // znaczniki z IGDB to zwykły tekst
+    CHECK(text.contains("Fabula"));
+    f.asked.clear();
+    CHECK(f.step(2000).outcome == app::JobOutcome::done);
+    // Gra, której opisu IGDB nie ma, wraca po 30 dniach.
+    CHECK(f.step(1000 + (30 * kDay)).outcome == app::JobOutcome::more);
+    CHECK(f.asked.contains("Znana"));
+    CHECK_FALSE(f.asked.contains("Alfa Japan"));
 }

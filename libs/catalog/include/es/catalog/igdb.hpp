@@ -75,6 +75,10 @@ void drop_ancestors(std::vector<std::string>& names, const std::vector<std::stri
 [[nodiscard]] std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
                                                               const std::vector<SeriesGame>& games);
 
+// Opisy gier po `slug`: streszczenie i fabuła, po angielsku. Gry bez tekstu w wyniku nie ma.
+[[nodiscard]] std::expected<std::map<std::string, std::string>, ArtFail> igdb_texts(
+    const IgdbQuery& query, const std::vector<std::string>& slugs);
+
 // Serwis pytany przez `recognise_series` obok IGDB.
 inline constexpr std::string_view kWikidataHost = "query-next.wikidata.org";
 

@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-59 — opisy z IGDB dla gier bez opisu
+
+- Serwer przy rozpoznawaniu gier pobiera z IGDB streszczenie i fabułę dla gier, które nie mają opisu z GOG ani LaunchBox. Jedno dodatkowe zapytanie na paczkę.
+- Gra ze znaną serią, ale bez opisu, też trafia do kolejki. Gdy IGDB opisu nie ma, pytanie wraca po 30 dniach.
+- Opis z innego źródła wygrywa zawsze, także dodany później.
+- Tekst jest po angielsku; strona gry pokazuje pod nim „Dane: IGDB.com”.
+
+Zakres systemowy: ta sama kolejka i limity co serie (8-56), to samo czyszczenie tekstu co LaunchBox (`text_as_html` wspólne). Dema WHDLoad i gry Steam bez zmian.
+
+Poprzednie wersje: `emustart/metadata.py` (`from_igdb`) z EmustartNXT.
+
+- Opis = streszczenie i fabuła, bez powtórzeń: przeniesione.
+- Producent, wydawca, rok i gatunki z IGDB: pominięte, decyzja dotyczyła opisów i grafik.
+- Wikipedia jako kolejne źródło: pominięte.
+
+U innych użytkowników: działa po wpisaniu klucza IGDB na serwerze; bez niego nic się nie zmienia.
+
 ### Plan: 8-58 — serie i daty gier ze Steama z serwera
 
 Decyzja użytkownika: klient może podać serwerowi numer i tytuł gry ze Steama, a serwer odsyła serię i datę, jeśli ma je z IGDB.

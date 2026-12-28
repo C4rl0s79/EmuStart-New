@@ -2725,6 +2725,8 @@ void ClientCore::publishGame(const QString& gameId, const app::GameView& v,
     QString description = qs(v.description);
     if (v.details.description && v.details.description->source == api::DescriptionSource::launchbox) {
         description += QStringLiteral("\n\nOpis: LaunchBox Games Database");
+    } else if (v.details.description && v.details.description->source == api::DescriptionSource::igdb) {
+        description += QStringLiteral("\n\nDane: IGDB.com");
     }
     m.insert(QStringLiteral("description"), description);
     // Szczegóły pod okładką (5c-17): studio, wydawca, data wydania, gatunki z metadanych serwera; brak =

@@ -917,4 +917,42 @@ std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
     return out;
 }
 
+std::expected<std::map<std::string, std::string>, ArtFail> igdb_texts(const IgdbQuery& query,
+                                                                      const std::vector<std::string>& slugs) {
+    std::map<std::string, std::string> out;
+    std::set<std::string> ask;
+    for (const std::string& slug : slugs) {
+        if (!slug.empty() && std::ranges::all_of(slug, [](char c) {
+                return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+            })) {
+            ask.insert(slug);
+        }
+    }
+    if (ask.empty()) {
+        return out;
+    }
+    std::string list;
+    for (const std::string& slug : ask) {
+        list += concat({list.empty() ? "\"" : ",\"", slug, "\""});
+    }
+    const auto rows =
+        query("games", concat({"fields slug,summary,storyline; where slug = (", list, "); limit 500;"}));
+    if (!rows) {
+        return std::unexpected(rows.error());
+    }
+    for (const json::value& r : *rows) {
+        if (const auto* o = r.if_object()) {
+            std::string summary = text(*o, "summary");
+            const std::string story = text(*o, "storyline");
+            if (!story.empty() && !summary.contains(story)) {
+                summary += (summary.empty() ? "" : "\n\n") + story;
+            }
+            if (!summary.empty()) {
+                out.emplace(text(*o, "slug"), std::move(summary));
+            }
+        }
+    }
+    return out;
+}
+
 }  // namespace es::catalog
