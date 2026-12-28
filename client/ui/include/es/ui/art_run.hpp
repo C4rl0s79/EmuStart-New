@@ -24,7 +24,8 @@ class ArtRun {
 public:
     // `keys` czytane tylko tutaj: runda trzyma kopie kluczy.
     ArtRun(cli::app::Session& session, db::Database& db, const storage::SecretStore* keys,
-           const std::filesystem::path& data, const std::filesystem::path& decoder);
+           const std::filesystem::path& data, const std::filesystem::path& decoder,
+           cli::app::ArtSync::Pauses pauses);
     ArtRun(const ArtRun&) = delete;
     ArtRun& operator=(const ArtRun&) = delete;
     ArtRun(ArtRun&&) = delete;
@@ -34,6 +35,7 @@ public:
     struct Step {
         std::string error;
         std::optional<api::ArtProvider> rejected;
+        cli::app::ArtSync::Pauses pauses;
         std::chrono::seconds wait{0};
         bool changed = false;
         bool nothing = false;  // nie było czego szukać

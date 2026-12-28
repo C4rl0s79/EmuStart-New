@@ -275,7 +275,7 @@ private:
     void syncSettings();
     void setPreference(const std::string& key, const QString& value);
     void applyLanguages();
-    void restartArt();
+    void restartArt(bool new_key = true);
     void artFailed(const std::string& message);
     void artSlice();
     void stopArt();
@@ -453,7 +453,8 @@ private:
     bool art_busy_ = false;          // krok w wątku sieci
     bool art_due_ = false;           // zlecone w czasie kroku
     bool series_due_ = false;
-    std::chrono::steady_clock::time_point art_resume_;  // przerwa po limicie dostawcy, gdy trwają serie
+    std::chrono::steady_clock::time_point art_resume_;  // przerwa po limicie dostawcy
+    cli::app::ArtSync::Pauses art_pauses_;              // dla następnej rundy
     bool art_over_ = false;                             // grafiki skończone, trwają jeszcze serie
     bool art_chosen_ = false;  // gracz czeka na swoją grafikę: pokazać ją zaraz po pobraniu
     // Logo platform z biblioteki, po jednym na przebieg pętli zdarzeń; błąd kończy do następnej biblioteki.

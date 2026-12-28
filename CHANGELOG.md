@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-81 — Przerwa jednego serwisu z grafikami nie zatrzymuje pozostałych
+
+Zgłoszenie użytkownika: prośba iiDB o przerwę nie może wstrzymywać szukania grafik w innych serwisach. Samo szukanie ma osobną przerwę dla każdego serwisu od 7-36, ale inne części programu nadal czekały.
+
+- Pobieranie plików: odmowa albo awaria jednego serwisu odkłada tylko jego pliki. Dotąd stawały pliki ze wszystkich serwisów do końca rundy.
+- Nowe gry i nowe poprawki: gdy runda czeka już tylko na przerwę albo pyta tylko serwis dodatkowy, zaczyna się nowa runda i pyta pozostałe serwisy od razu. Dotąd czekała na koniec starej.
+- Serie gier: rozpoznawanie rusza także w czasie przerwy serwisu z grafikami.
+- Przerwa jest pamiętana między rundami i osobno dla każdego serwisu. Koniec krótszej przerwy nie kasuje dłuższej. Nowy klucz kasuje wszystkie.
+- Wybór grafiki dla gry: gdy jeden serwis prosi o przerwę, a pozostałe nie rozpoznały gry, program szuka najbliższego tytułu w pozostałych. Dotąd kończył na komunikacie o przerwie.
+
+Zakres systemowy: sprawdzone wszystkie miejsca, które obsługują odmowę serwisu: runda grafik, pobieranie plików, wybór grafiki, animowane tła, serie gier, sklep Steam. Animowane tła i sklep Steam mają już osobne przerwy i zostają bez zmian.
+
+Poprzednie wersje: `emustart/art_sources.py`, `emustart/consoles.py` i `emustart/logos.py` starego EmuStartu.
+
+- Ponowienie po odmowie: przeniesione wcześniej, z czasem podanym przez serwis zamiast stałych 10 minut.
+- Przerwa osobna dla każdego serwisu: brak odpowiednika. Stary program odkładał całą konsolę.
+
+U innych użytkowników: działa tak samo przy każdym zestawie kluczy, także z jednym serwisem.
+
 ### Plan: 8-80 — poprawki po przeglądzie kroków 8-64…8-79
 
 Przegląd całości przed wydaniem. Usterki powstały w tych krokach, więc nie ma ich w żadnym wydaniu. Wyjątkiem jest liczenie miejsca przy wznowionej instalacji, które było błędne już wcześniej.

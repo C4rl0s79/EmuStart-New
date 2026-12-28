@@ -369,6 +369,17 @@ Item {
         }
 
         // 7-39: jedna lista ze wszystkich serwisów; wskazany tytuł obowiązuje w każdym z nich.
+        // 8-81: prośba jednego serwisu o przerwę nie kończy szukania w drugim.
+        function test_limited_source_does_not_stop_others() {
+            var p = picker("Przerwa", "gog:781")
+            AppState.art.useSource("all")
+            tryCompare(AppState.art, "count", 1)
+            compare(AppState.art.refAt(0), "t_1080p/7.jpg")
+            AppState.art.useSource("steamgriddb")
+            tryVerify(function () { return AppState.art.message.indexOf("prosi o przerwę") > 0 })
+            compare(AppState.art.count, 0)
+        }
+
         function test_all_sources_together() {
             var p = picker("Gra", "gog:739")  // wskazany tytuł zostaje w pamięci tej gry
             AppState.art.useSource("all")

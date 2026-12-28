@@ -13,7 +13,8 @@ namespace es::ui {
 namespace app = cli::app;
 
 ArtRun::ArtRun(app::Session& session, db::Database& db, const storage::SecretStore* keys,
-               const std::filesystem::path& data, const std::filesystem::path& decoder) {
+               const std::filesystem::path& data, const std::filesystem::path& decoder,
+               app::ArtSync::Pauses pauses) {
     constexpr std::size_t kSearches = 12;
     constexpr std::size_t kDownloads = 6;
     const auto client = [](std::vector<std::string> hosts, std::chrono::seconds timeout, std::size_t max,
@@ -40,6 +41,7 @@ ArtRun::ArtRun(app::Session& session, db::Database& db, const storage::SecretSto
     app::ArtSync::Options o;
     o.searches = kSearches;
     o.downloads = kDownloads;
+    o.pauses = std::move(pauses);
     o.providers = app::art_providers(
         keys, [this, send](const net::PublicRequest& q) { return send(*api_, q); }, data / "libretro", 100);
     o.download = app::art_files(
@@ -86,6 +88,7 @@ ArtRun::Step ArtRun::step() {
     }
     s.over = !p || p->done;
     s.settled = art_->files_settled();
+    s.pauses = art_->pauses();
     s.extras = art_->extras();
     s.downloaded = art_->downloaded();
     s.position = art_->position();
