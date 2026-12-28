@@ -6,6 +6,7 @@
 
 #include "es/ui/pad_mapping.hpp"
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
@@ -29,6 +30,7 @@ public:
 signals:
     void padsChanged(const QVariantList& pads);  // podłączone pady: `id`, `name`
     void padUsed(const QString& kind);           // `xbox`, `ps` albo `nintendo`
+    void scrolled(double amount);                // prawy drążek: wychylenie (−1…1) razy czas w sekundach
 
 private:
     void poll();
@@ -44,6 +46,8 @@ private:
     TriggerPress rt_;
     std::int16_t x_ = 0;
     std::int16_t y_ = 0;
+    std::int16_t scroll_ = 0;
+    QElapsedTimer scroll_clock_;
     std::int16_t pad_x_ = 0;  // krzyżak jako pełne wychylenie; ma pierwszeństwo przed drążkiem
     std::int16_t pad_y_ = 0;
     bool started_ = false;

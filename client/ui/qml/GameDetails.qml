@@ -266,8 +266,10 @@ FocusScope {
     }
     // Fokus wraca na przycisk, który otworzył okno; gdy go już nie ma, na główną akcję.
     property string focusKey: ""
+    // Funkcja, nie właściwość: `onDialogKindChanged` czytałoby jeszcze starą wartość.
+    function covered() { return dialogKind !== "" || artOpen || savesOpen || picking !== "" || grouping !== "" || askTranslation }
     function restoreFocus() {
-        if (dialogKind !== "" || artOpen || savesOpen || picking !== "" || grouping !== "" || askTranslation)
+        if (covered())
             return
         var all = buttons()
         var last = all.find(function (b) { return b.visible && b.objectName === focusKey })
@@ -282,15 +284,17 @@ FocusScope {
         var a = Input.action(event)
         var items = buttons()
         var from = Input.focused(items)
-        // Przewinięty opis najpierw wraca na początek, dopiero potem „w górę” zmienia linię przycisków.
-        var next = from && (a === "down" || (a === "up" && descFlick.contentY <= 0)) ? Input.vertical(items, from, a === "down") : null
+        // Na pulpicie strzałki przewijają też opis: przewinięty najpierw wraca na początek, dopiero potem „w górę”
+        // zmienia linię przycisków. W TV wybierają tylko przyciski, a opis ma prawą gałkę (8-67).
+        var scrolls = !AppState.tv && descFlick.scrollable
+        var next = from && (a === "down" || (a === "up" && (!scrolls || descFlick.contentY <= 0))) ? Input.vertical(items, from, a === "down") : null
         if (a === "back") {
             page.closed()
         } else if (next) {
             next.forceActiveFocus()
         } else if (a === "options") {
             toggleFavorite()
-        } else if ((a === "up" || a === "down") && descFlick.scrollable) {
+        } else if ((a === "up" || a === "down") && scrolls) {
             descFlick.scrollBy((a === "down" ? 1 : -1) * Math.round(page.bodySize * 1.25 * 5))  // 5 linii; całe piksele (contentY się zaokrągla)
         } else if ((a === "left" || a === "right") && from) {
             items[Math.max(0, Math.min(items.length - 1, items.indexOf(from) + (a === "right" ? 1 : -1)))].forceActiveFocus()
@@ -298,6 +302,19 @@ FocusScope {
             return
         }
         event.accepted = true
+    }
+
+    Connections {
+        target: AppState
+        property real rest: 0  // `contentY` ma całe piksele, a powolny ruch to ułamki
+        function onScrolled(amount) {
+            if (page.covered() || !descFlick.scrollable) return
+            var lines = ({slow: 10, fast: 40})[AppState.settings.scrollSpeed] || 20  // na sekundę przy pełnym wychyleniu
+            rest += amount * lines * page.bodySize * 1.25
+            var step = Math.trunc(rest)
+            rest -= step
+            descFlick.scrollBy(step)
+        }
     }
 
     Backdrop {
@@ -553,7 +570,7 @@ FocusScope {
             anchors.bottom: parent.bottom
             textSize: page.bodySize
             hints: descFlick.scrollable
-                   ? [{button: "A", label: "Wybierz"}, {button: "X", label: page.favorite ? "Usuń z ulubionych" : "Do ulubionych"}, {button: "↕", label: "Przewiń opis"}, {button: "B", label: "Wróć"}]
+                   ? [{button: "A", label: "Wybierz"}, {button: "X", label: page.favorite ? "Usuń z ulubionych" : "Do ulubionych"}, {button: "PRAWA GAŁKA", label: "Przewiń opis"}, {button: "B", label: "Wróć"}]
                    : [{button: "A", label: "Wybierz"}, {button: "X", label: page.favorite ? "Usuń z ulubionych" : "Do ulubionych"}, {button: "B", label: "Wróć"}]
         }
 

@@ -244,8 +244,12 @@ Item {
             verify(AppState.settings.seriesDesktop !== "logo")
             keyClick(Qt.Key_Left)
             compare(AppState.settings.seriesTv, "picture")
+            keyClick(Qt.Key_Down)                 // 8-67
+            compare(AppState.settings.scrollSpeed || "normal", "normal")
+            keyClick(Qt.Key_Right)
+            verify((AppState.settings.scrollSpeed || "") !== "")
             keyClick(Qt.Key_Down)                 // koniec listy: bez wyjścia poza nią
-            compare(page.option.key, "look.series_tv")
+            compare(page.option.key, "look.scroll_speed")
 
             keyClick(Qt.Key_PageDown)             // RB: następny dział, fokus zostaje w opcjach
             verify(page.inRows)

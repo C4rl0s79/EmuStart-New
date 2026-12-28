@@ -114,6 +114,7 @@ int main(int argc, char* argv[]) {
 
     es::ui::GamepadInput pad;
     QObject::connect(&pad, &es::ui::GamepadInput::padsChanged, state, &es::ui::AppState::setPads);
+    QObject::connect(&pad, &es::ui::GamepadInput::scrolled, state, &es::ui::AppState::scrolled);
     QObject::connect(&pad, &es::ui::GamepadInput::padUsed, state,
                      [state](const QString& kind) { state->setProperty("padKind", kind); });
     QQmlApplicationEngine engine;
