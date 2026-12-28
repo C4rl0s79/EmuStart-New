@@ -44,6 +44,7 @@ inline constexpr std::string_view kCapsimgRepo = "FrodeSolheim/capsimg";
 // 7-21: klucz ustawienia z nowszą wersją rdzenia `manual`, która czeka na zgodę (rdzenie nie mają wydań w
 // bazie).
 [[nodiscard]] std::string core_waiting_key(std::string_view core);
+[[nodiscard]] api::UpdatePolicy core_policy(const EmulatorCatalog& bootstrap, const std::string& name);
 // `<dir>/<pozycja>[/<wersja>]` z nazwami bezpiecznymi dla dysku.
 [[nodiscard]] std::filesystem::path download_dir(const std::filesystem::path& dir, std::string_view item,
                                                  std::string_view version);

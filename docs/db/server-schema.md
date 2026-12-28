@@ -229,7 +229,7 @@ arcade_sets(name TEXT PK,                              -- gry z automatów: nazw
 emulators(id TEXT PK, family TEXT,                     -- EmulatorFamily
           display, source_type TEXT,                   -- ReleaseSourceType (github_release | buildbot_stable)
           source_ref TEXT, asset_regex TEXT,           -- tylko z pliku danych wydania (T-29), regex RE2
-          update_policy TEXT,                          -- UpdatePolicy; MAME, FBNeo: CHECK manual
+          update_policy TEXT,                          -- UpdatePolicy; MAME: CHECK manual
           savestate_rule_json TEXT,                    -- reguła SavestateRuleKind z emulators.json (ADR 0017)
           keep_globs TEXT) WITHOUT ROWID
 emulator_releases(id PK, emulator_id → emulators, channel TEXT,       -- ReleaseChannel
@@ -241,6 +241,8 @@ emulator_releases(id PK, emulator_id → emulators, channel TEXT,       -- Relea
                   package_version_id NULL → package_versions,
                   fetched_at, UNIQUE(emulator_id, channel, version))   IDX(state)
 cores(name TEXT PK, display, systems_json, info_display_version TEXT NULL) WITHOUT ROWID
+libretro_snapshot(name TEXT PK → cores, snapshot TEXT, info TEXT, license TEXT,
+                  experimental INTEGER, active INTEGER) WITHOUT ROWID
 system_defaults(system_id → systems, choice_key TEXT, priority INTEGER, PK(system_id, choice_key)) WITHOUT ROWID
 system_choice(system_id PK → systems ON DELETE CASCADE, choice_key TEXT) WITHOUT ROWID  -- domyślny z panelu, przed `system_defaults`
 user_system_choice(user_id → users ON DELETE CASCADE, system_id, choice_key, PK(user_id, system_id)) WITHOUT ROWID

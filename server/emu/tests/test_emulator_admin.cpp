@@ -77,13 +77,15 @@ TEST_CASE("6b-9a: lista, zgoda ze skrotem, odrzucenie, wycofanie", "[fast][serve
     CHECK_FALSE(std::filesystem::exists(download_dir(f.dir / "dl", "duckstation", "v3")));
     CHECK(f.check(f.duck) == "wersja odrzucona, czekam na następną");
 
-    // FBNeo: nowsza wersja dopiero po decyzji administratora.
+    // Rdzeń z polityką `manual`: nowsza wersja dopiero po decyzji administratora.
+    std::ranges::find(f.catalog.cores, "fbneo", &CoreDef::name)->update_policy =
+        es::api::UpdatePolicy::manual;
     REQUIRE(item(admin.list().value(), "fbneo", true) != nullptr);
     CHECK(admin.update_core("nieznany", "t").error() == ErrorCode::not_found);
     REQUIRE(admin.update_core("fbneo", "t").has_value());
     CHECK(jobs.active(es::api::ServerJobKind::emu_check, "core:fbneo").value().has_value());
     const NeededItem fbneo{{}, "fbneo", {"fbneo"}};
-    write_zip(f.dir / "fb.zip", {{"fbneo_libretro.dll", "d"}});
+    write_zip(f.dir / "fb.zip", {{"fbneo_libretro.dll", test::core_dll()}});
     f.files["fbneo_libretro"] = f.dir / "fb.zip";
     REQUIRE(f.check(fbneo) == "pobrany");
     REQUIRE(f.pack(fbneo).starts_with("spakowany"));

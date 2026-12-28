@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,6 +23,7 @@ inline constexpr std::string_view kBiosPackage = "bios:all";
 inline constexpr std::uint64_t kBiosMaxFile = std::uint64_t{512} << 20U;  // oprogramowanie PS3: 206 MB
 
 struct CoreInfoMeta {
+    std::map<std::string, std::string, std::less<>> fields;
     std::string display_version;
     std::vector<Firmware> firmware;
 };

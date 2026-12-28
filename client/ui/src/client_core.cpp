@@ -2781,6 +2781,12 @@ void ClientCore::publishGame(const QString& gameId, const app::GameView& v,
             m.insert(QStringLiteral("emulatorSource"),
                      qs(std::string(api::to_string(v.runtime->choice_source))));
         }
+        // Serwer dopiero przygotowuje wybrany rdzeń: inny da się wybrać już teraz.
+        for (const api::EmulatorOption& o : v.pending_options) {
+            emulators.append(
+                QVariantMap{{QStringLiteral("key"), qs(app::GameActions::emulator_key(o.choice))},
+                            {QStringLiteral("label"), qs(o.display)}});
+        }
         m.insert(QStringLiteral("emulators"), emulators);
         m.insert(QStringLiteral("emulated"), true);
     }

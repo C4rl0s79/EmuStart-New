@@ -8,6 +8,7 @@
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <windows.h>
 
 #include <filesystem>
 #include <map>
@@ -18,6 +19,20 @@ namespace es::srv::emu::test {
 
 namespace fs = std::filesystem;
 namespace mf = es::manifest;
+
+inline std::string core_dll(WORD machine = IMAGE_FILE_MACHINE_AMD64) {
+    IMAGE_DOS_HEADER dos{};
+    dos.e_magic = IMAGE_DOS_SIGNATURE;
+    dos.e_lfanew = sizeof(dos);
+    IMAGE_NT_HEADERS64 nt{};
+    nt.Signature = IMAGE_NT_SIGNATURE;
+    nt.FileHeader.Machine = machine;
+    nt.FileHeader.Characteristics = IMAGE_FILE_DLL;
+    nt.FileHeader.SizeOfOptionalHeader = sizeof(IMAGE_OPTIONAL_HEADER64);
+    nt.OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+    return std::string(reinterpret_cast<const char*>(&dos), sizeof(dos)) +
+           std::string(reinterpret_cast<const char*>(&nt), sizeof(nt));
+}
 
 struct Fixture {
     fs::path dir = fs::temp_directory_path() / ("es_emu_pkg_" + std::to_string(std::random_device{}()));

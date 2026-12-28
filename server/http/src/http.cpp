@@ -8,6 +8,7 @@
 #include "es/srv/http/admin.hpp"
 #include "es/srv/http/web_portal.hpp"
 #include "es/srv/infra/client_release.hpp"
+#include "es/srv/infra/job_store.hpp"
 
 #include <boost/beast/http/field.hpp>
 #include <boost/json.hpp>
@@ -1262,10 +1263,35 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             if (!body) {
                 return from_parse(body);
             }
+            // Wybrany rdzeń, którego serwer jeszcze nie ma: pobranie od razu, przed zwykłą kolejką.
+            const auto provision = [&] {
+                if (!body->choice || !body->choice->core) {
+                    return true;
+                }
+                const std::string& core = *body->choice->core;
+                auto missing = emu_db_->prepare(
+                    "SELECT 1 FROM libretro_snapshot WHERE name = ?1 AND active = 1 AND "
+                    "(SELECT count(*) FROM package_versions WHERE state = 'current' AND package_id IN "
+                    "('emu:retroarch:nightly', 'core:' || ?1 || ':nightly')) < 2");
+                if (!missing || !missing->bind_text(1, core)) {
+                    return false;
+                }
+                const auto row = missing->step();
+                if (!row || !*row) {
+                    return row.has_value();
+                }
+                const auto now = now_();
+                return infra::JobStore(*emu_db_)
+                    .enqueue(api::ServerJobKind::emu_check, "want:" + core, 1, now, now)
+                    .has_value();
+            };
             if (m->id == api::RouteId::setSystemEmulatorChoice) {
                 const auto system = m->param("system_id");
                 const auto saved = emu::set_system_emulator_choice(
                     *emu_db_, principal->user.id, system ? *system : std::string_view{}, body->choice);
+                if (saved && !provision()) {
+                    return problem(ErrorCode::internal);
+                }
                 return saved ? no_content() : problem(saved.error().code, saved.error().detail);
             }
             const auto key = m->param("id");
@@ -1280,6 +1306,9 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
                     emu::set_game_emulator_choice(*emu_db_, principal->user.id, **gid, body->choice);
                 !saved) {
                 return problem(saved.error().code, saved.error().detail);
+            }
+            if (!provision()) {
+                return problem(ErrorCode::internal);
             }
             return runtime_response(*emu_db_, principal->user.id, **gid, *key, std::nullopt);
         }

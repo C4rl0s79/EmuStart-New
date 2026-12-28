@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-44 — wszystkie pasujące rdzenie RetroArcha do wyboru, pobierane dopiero po wybraniu
+
+Dalszy ciąg pracy z Codeksem z 2026-12-27. Dziś lista rdzeni jest wpisana w program, a serwer pobiera także te, których nikt nie używa.
+
+- Serwer raz dziennie bierze listę rdzeni i ich opisy od twórców RetroArcha i dopasowuje je do platform. Bez sieci zostaje poprzednia lista.
+- Rdzeń, którego serwer nie ma, widać z dopiskiem „do pobrania”. Wybranie go w grze albo na platformie zleca pobranie od razu; stan i błąd widać na liście.
+- Dopóki rdzeń się pobiera, w grze da się wybrać inny.
+- Serwer pobiera sam tylko rdzenie domyślne, wybrane przez kogoś i już zainstalowane.
+- Nowe wersje wszystkich rdzeni, także FBNeo i eksperymentalnych, wchodzą same. MAME i pozostałe emulatory samodzielne ze stanami zapisu dalej czekają na zgodę w panelu; pierwsza wersja nigdy nie czeka.
+- W grze widać wszystkie rdzenie jej platformy, także te, które według opisu nie znają rozszerzenia pliku gry.
+- Ucięta lista (o ponad jedną piątą krótsza) jest odrzucana, a nowy rdzeń nie zmienia domyślnego.
+- Baza serwera: migracja 34.
+
+Zakres systemowy: wszystkie platformy, do których pasuje rdzeń RetroArcha, także te z własnym emulatorem; tam rdzenie są do wyboru, a domyślny zostaje emulator. Arcade, MSU-1, 64DD i WHDLoad zachowują ręcznie sprawdzoną listę.
+
+Poprzednie wersje: `emustart/emucatalog.py` i `emustart/emuchoice.py` (EmustartNXT). Przeniesione: kolejność domyślnych rdzeni i wybór na platformę oraz grę. Pominięte: stała lista rdzeni jako jedyne źródło.
+
+U innych użytkowników: lista zależy tylko od platform danego serwera; pierwszy start bez internetu używa listy wbudowanej.
+
 ### Plan: 8-43 — pobrane gry i wybrane grafiki zostają po ponownym połączeniu z serwerem
 
 Dalszy ciąg pracy z Codeksem z 2026-12-27. Dziś ponowna rejestracja komputera kasuje wiedzę o tym, które gry z ROM-ów są pobrane, choć pliki dalej leżą na dysku.

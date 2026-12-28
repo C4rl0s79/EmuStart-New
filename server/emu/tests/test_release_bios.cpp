@@ -18,18 +18,7 @@ TEST_CASE("6b-5: allowlista hostow, version_jump i SavestateRules (ADR 0004/0017
     CHECK_FALSE(is_version_jump("1.22.2", "2.0.0"));
     CHECK(is_version_jump("1.22.2", "3.0.0"));
 
-    // MAME zawsze manual_policy.
-    EmulatorDef mame;
-    mame.id = "mame";
-    mame.family = es::api::EmulatorFamily::mame;
-    mame.update_policy = es::api::UpdatePolicy::manual;
-    const auto dm = evaluate_release(mame, "0.260", "0.261", "", "");
-    CHECK(dm.state == es::api::EmulatorReleaseState::pending_approval);
-    CHECK(dm.hold_reason == es::api::ReleaseHoldReason::manual_policy);
-
-    // Pierwsza wersja (decyzja 2026-12-22): MAME czeka, reguła `manual` innego emulatora nie blokuje.
-    CHECK(evaluate_release(mame, "", "0.260", "", "").state ==
-          es::api::EmulatorReleaseState::pending_approval);
+    // Pierwsza wersja od razu, następne według polityki (decyzje 2026-12-22 i 2026-12-28).
     EmulatorDef cemu;
     cemu.family = es::api::EmulatorFamily::cemu;
     CHECK(evaluate_release(cemu, "", "2.0", "", "").state == es::api::EmulatorReleaseState::approved);

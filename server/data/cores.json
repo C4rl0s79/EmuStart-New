@@ -30,7 +30,7 @@
     {"name": "gw", "display": "GW", "systems": ["gameandwatch"]},
     {"name": "quasi88", "display": "QUASI88", "systems": ["pc88"]},
     {"name": "np2kai", "display": "Neko Project II Kai", "systems": ["pc98"]},
-    {"name": "fbneo", "display": "FinalBurn Neo", "systems": ["fbneo", "neogeo"], "update_policy": "manual"},
+    {"name": "fbneo", "display": "FinalBurn Neo", "systems": ["fbneo", "neogeo"], "update_policy": "auto"},
     {"name": "atari800", "display": "Atari800", "systems": ["atari800"]},
     {"name": "hatari", "display": "Hatari", "systems": ["atarist"]},
     {"name": "gearcoleco", "display": "Gearcoleco", "systems": ["colecovision"]},

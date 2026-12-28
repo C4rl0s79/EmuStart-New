@@ -1,8 +1,10 @@
 #include "es/srv/emu/catalogs.hpp"
+#include "es/srv/emu/release_verifier.hpp"
 #include "es/srv/infra/migrations.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
 
 using namespace es::srv::emu;
@@ -45,19 +47,17 @@ TEST_CASE("6b-1: ladowanie prawdziwych katalogow server/data/*.json, aliasy i se
     REQUIRE(seed_catalogs(*db, *systems, *emus).has_value());
 }
 
-TEST_CASE("6b-1: walidacja odrzuca MAME/FBNeo z update_policy != manual", "[fast][server][emu]") {
-    const auto systems = load_systems_json(
-        R"({"rev":1,"systems":[{"id":"mame","name":"MAME","plat":"MAME","family":"arcade","kind":"arcade","exts":"zip"}]})");
+TEST_CASE("8-44: rdzenie aktualizuja sie same, MAME po pierwszej wersji czeka na zgode",
+          "[fast][server][emu]") {
+    const auto systems = load_systems_file(std::filesystem::path(ES_SERVER_DATA_DIR) / "systems.json");
     REQUIRE(systems.has_value());
-
-    const auto bad_mame = load_emulators_json(
-        R"({"rev":1,"emulators":[{"id":"mame","family":"mame","display":"MAME","source_type":"github_release","source_ref":"mamedev/mame","asset_regex":"x","update_policy":"auto","savestate":{"kind":"manual"}}]})",
-        R"({"rev":1,"cores":[]})", *systems);
-    CHECK_FALSE(bad_mame.has_value());
-
-    const auto bad_fbneo = load_emulators_json(
-        R"({"rev":1,"emulators":[]})",
-        R"({"rev":1,"cores":[{"name":"fbneo","display":"FBNeo","systems":["mame"],"update_policy":"auto"}]})",
-        *systems);
-    CHECK_FALSE(bad_fbneo.has_value());
+    const auto emus = load_emulators_dir(std::filesystem::path(ES_SERVER_DATA_DIR), *systems);
+    REQUIRE(emus.has_value());
+    CHECK(std::ranges::all_of(emus->cores,
+                              [](const auto& x) { return x.update_policy == es::api::UpdatePolicy::auto_; }));
+    const auto mame = std::ranges::find(emus->emulators, "mame", &EmulatorDef::id);
+    REQUIRE(mame != emus->emulators.end());
+    CHECK(evaluate_release(*mame, "", "mame0288", "", "").state == es::api::EmulatorReleaseState::approved);
+    CHECK(evaluate_release(*mame, "mame0288", "mame0289", "", "").state ==
+          es::api::EmulatorReleaseState::pending_approval);
 }

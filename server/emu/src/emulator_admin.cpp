@@ -83,7 +83,11 @@ app::AdminResult<api::AdminEmulatorList> EmulatorAdmin::list() {
             x.core = true;
             x.title = def == catalog_->cores.end() ? item.core : def->display;
             x.source = item.core == kCapsimg ? std::string(kCapsimgRepo) : "buildbot.libretro.com";
-            x.update_policy = def == catalog_->cores.end() ? api::UpdatePolicy::auto_ : def->update_policy;
+            auto display = db_->prepare("SELECT display FROM cores WHERE name=?1");
+            if (display && display->bind_text(1, item.core) && display->step().value_or(false)) {
+                x.title = display->column_text(0);
+            }
+            x.update_policy = core_policy(*catalog_, item.core);
             package_id = core_package_id(item.core);
         }
         if (!package->reset() || !package->bind_text(1, package_id)) {

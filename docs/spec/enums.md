@@ -21,7 +21,7 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `EmulatorReleaseState` | `pending_approval`, `approved`, `current`, `retired`, `rejected` | `emulator_releases.state` |
 | `ReleaseHoldReason` | `manual_policy`, `savestate_incompatible`, `savestate_unknown`, `version_jump` | `emulator_releases.hold_reason` (ADR 0017) |
 | `SavestateRuleKind` | `none`, `source_constant`, `core_info_version`, `manual` | reguła rodziny w `emulators.json` (ADR 0017) |
-| `UpdatePolicy` (emulator) | `auto`, `manual` | `emulators.update_policy`; MAME i FBNeo zawsze `manual` |
+| `UpdatePolicy` (emulator) | `auto`, `manual` | `emulators.update_policy`; MAME zawsze `manual` |
 | `VersionState` | `staging`, `current`, `retiring`, `retired` | `package_versions.state` |
 | `InstallState` | `not_installed`, `queued`, `downloading`, `paused`, `verifying`, `finalizing`, `installed`, `update_available`, `updating`, `repair_needed`, `uninstalling`, `failed` | klient, `device_installs.state` |
 | `JobKind` (klient) | `install`, `update`, `repair`, `verify`, `uninstall`, `finalize` | klient, `device_jobs.kind` |
