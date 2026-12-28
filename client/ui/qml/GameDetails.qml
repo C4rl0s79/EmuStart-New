@@ -26,6 +26,7 @@ FocusScope {
     signal chooseArt(string kind, bool animated, string ref)
     property bool artOpen: false
     property string grouping: ""  // collections / series
+    property bool describing: false  // poprawianie dopasowania opisu (8-70)
     property bool savesOpen: false
     property string picking: ""  // version / emulator
 
@@ -54,7 +55,7 @@ FocusScope {
         var now = loaded ? view.gameId + "|" + view.state + "|" + (view.found || "") : ""
         var other = now !== openFor
         openFor = now
-        if (other) { dialogKind = ""; picking = ""; askTranslation = false }
+        if (other) { dialogKind = ""; picking = ""; askTranslation = false; describing = false }
         var start = awaited !== "" && loaded && view.versionChoice === awaited
         if (other || start) awaited = ""
         if (start) Qt.callLater(page.runMain)
@@ -204,6 +205,7 @@ FocusScope {
         add("collections", "Kolekcje")
         add("series", "Seria")
         add("art", "Grafiki")
+        if (AppState.admin && page.game && page.game.gameId.indexOf("emu:") === 0) add("description", "Popraw opis")
         if (!jobActive && versions.length > 1)
             add("version", "Wydanie gry")
         if (idle && installed && launchTasks.length > 1)
@@ -234,6 +236,7 @@ FocusScope {
         else if (key === "extras_open") Qt.openUrlExternally(view.extrasUrl)
         else if (key === "art") artOpen = true
         else if (key === "saves") savesOpen = true
+        else if (key === "description") describing = true
         else if (key === "collections" || key === "series") grouping = key
         else if (key === "version" || key === "emulator") picking = key
         else openDialog(key === "uninstall" || key === "remove_extras" ? "remove" : key)
@@ -267,7 +270,7 @@ FocusScope {
     // Fokus wraca na przycisk, który otworzył okno; gdy go już nie ma, na główną akcję.
     property string focusKey: ""
     // Funkcja, nie właściwość: `onDialogKindChanged` czytałoby jeszcze starą wartość.
-    function covered() { return dialogKind !== "" || artOpen || savesOpen || picking !== "" || grouping !== "" || askTranslation }
+    function covered() { return dialogKind !== "" || artOpen || savesOpen || picking !== "" || grouping !== "" || askTranslation || describing }
     function restoreFocus() {
         if (covered())
             return
@@ -658,6 +661,55 @@ FocusScope {
             onClosed: page.grouping = ""
             Component.onCompleted: { refresh(); if (items.length === 0) toField() }
             Connections { target: AppState; function onGroupsChanged() { groupMenu.refresh() } function onSettingsChanged() { groupMenu.refresh() } }
+        }
+        onLoaded: if (!item.activeFocus) item.forceActiveFocus()
+        onActiveChanged: if (!active) page.restoreFocus()
+    }
+
+    // 8-70: administrator wskazuje właściwą grę w bazie opisów; działa u wszystkich graczy.
+    Loader {
+        anchors.fill: parent
+        active: page.describing
+        sourceComponent: MoreMenu {
+            id: describeMenu
+            readonly property string gameId: page.game ? page.game.gameId : ""
+            property var found: null
+            property string asked: ""
+            objectName: "describeMenu"
+            title: "POPRAW OPIS"
+            size: page.bodySize
+            placeholder: "Wpisz nazwę gry"
+            note: found === null ? "Szukam…"
+                  : found.error ? found.error
+                  : "Serwer szuka opisu pod nazwą: " + found.title + ". Wybierz właściwą grę. Zmiana działa u wszystkich graczy, a nowy opis pojawi się po kilku minutach."
+                    + (found.items.length === 0 ? " Nie ma takiej gry na liście, wpisz inną nazwę." : "")
+            function search(text) { asked = text; found = null; items = []; AppState.findDescription(gameId, text) }
+            onChosen: (key) => {
+                page.describing = false
+                if (key === "auto") AppState.setDescription(gameId, "", 0)
+                else if (key === "typed") AppState.setDescription(gameId, asked, 0)
+                else {
+                    var one = found.items[Number(key)]
+                    AppState.setDescription(gameId, one.title, one.id)
+                }
+            }
+            onTyped: (text) => search(text)
+            onClosed: page.describing = false
+            Component.onCompleted: search("")
+            Connections {
+                target: AppState
+                function onDescriptionFound(id, result) {
+                    if (id !== describeMenu.gameId) return
+                    describeMenu.found = result
+                    if (result.error) return
+                    describeMenu.items = result.items.map(function (c, i) { return {key: String(i), label: c.title, value: c.year > 0 ? String(c.year) : ""} })
+                        .concat(describeMenu.asked !== "" ? [{key: "typed", label: "Szukaj pod nazwą: " + describeMenu.asked, value: ""}] : [])
+                        .concat(result.manual ? [{key: "auto", label: "Dopasuj automatycznie", value: ""}] : [])
+                    describeMenu.current = 0
+                    if (describeMenu.items.length > 0) describeMenu.forceActiveFocus()
+                    else describeMenu.toField()
+                }
+            }
         }
         onLoaded: if (!item.activeFocus) item.forceActiveFocus()
         onActiveChanged: if (!active) page.restoreFocus()

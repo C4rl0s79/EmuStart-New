@@ -1,6 +1,7 @@
 // Opisy gier z ROM-ów z bazy LaunchBox (7-11): klucz tytułu, dopasowanie, zapis samych zmian, pobieranie.
 #include "emu_fixture.hpp"
 
+#include "es/srv/emu/description_match.hpp"
 #include "es/srv/emu/launchbox.hpp"
 #include "es/srv/emu/release_groups.hpp"
 #include "es/srv/infra/game_store.hpp"
@@ -190,6 +191,52 @@ TEST_CASE("LaunchBox: dopasowanie, limity pol i zapis samych zmian", "[fast][lau
     CHECK(f.import(3000).changed == 1);
     CHECK(f.text(2).empty());
     CHECK(f.one("SELECT year FROM games WHERE id = 2").empty());
+}
+
+TEST_CASE("8-70: administrator poprawia dopasowanie opisu", "[fast][launchbox]") {
+    LaunchboxFixture f;
+    REQUIRE(
+        f.db.execute("INSERT INTO game_ext_ids(game_id, source, ext_id) VALUES(2, 'emu', 'snes:02'), "
+                     "(3, 'emu', 'snes:03')"));
+    f.import();
+    REQUIRE(f.text(2).contains("z opisem"));
+
+    // Wyszukiwanie: cały tytuł najpierw, kolejność słów bez znaczenia, nazwa dodatkowa prowadzi do gry.
+    auto found = find_description(f.db, "emu:snes:02", "").value();
+    CHECK(found.title == "Same Name");
+    CHECK_FALSE(found.manual);
+    REQUIRE(found.items.size() == 2);
+    found = find_description(f.db, "emu:snes:02", "past, the zelda (USA)").value();
+    REQUIRE(found.items.size() == 1);
+    CHECK(found.items[0] == api::DescriptionCandidate{10, "The Legend of Zelda: A Link to the Past", 1991});
+    CHECK(find_description(f.db, "emu:snes:02", "second title").value().items.at(0).id == 13);
+    CHECK(find_description(f.db, "emu:snes:02", "only genesis").value().items.empty());  // inny system
+    CHECK(find_description(f.db, "emu:snes:99", "").error() == api::ErrorCode::not_found);
+    CHECK(find_description(f.db, "gog:1", "").error() == api::ErrorCode::not_found);
+
+    // Pozycja z listy: stary opis znika od razu, import daje nowy i nie rusza innych gier.
+    REQUIRE(f.db.execute("INSERT INTO igdb_search(game, retry_at) VALUES('emu:snes:02', NULL)"));
+    REQUIRE(set_description_match(f.db, "emu:snes:02", {"obojetnie", 13}, "device:1", 7).has_value());
+    CHECK(f.text(2).empty());
+    CHECK(f.one("SELECT count(*) FROM igdb_search") == "0");
+    CHECK(f.one("SELECT title FROM description_match") == "Inna nazwa");  // nazwa z bazy, nie od klienta
+    CHECK(f.one("SELECT detail FROM audit_log WHERE action = 'description.match'") == "emu:snes:02");
+    f.import(2000);
+    CHECK(f.text(2).contains("po nazwie dodatkowej"));
+    CHECK(f.text(3).contains("po nazwie dodatkowej"));
+    CHECK(find_description(f.db, "emu:snes:02", "").value().manual);
+
+    // Sama nazwa, pozycja spoza systemu i powrót do dopasowania automatycznego.
+    CHECK(set_description_match(f.db, "emu:snes:02", {"x", 14}, "device:1", 8).error() ==
+          api::ErrorCode::validation_failed);
+    REQUIRE(set_description_match(f.db, "emu:snes:02", {"Legend of Zelda - A Link to the Past", {}},
+                                  "device:1", 8)
+                .has_value());
+    f.import(3000);
+    CHECK(f.text(2).contains("Drugi akapit"));
+    REQUIRE(set_description_match(f.db, "emu:snes:02", {}, "device:1", 9).has_value());
+    f.import(4000);
+    CHECK(f.text(2).contains("z opisem"));
 }
 
 TEST_CASE("LaunchBox: obcy albo uciety plik nie kasuje opisow", "[fast][launchbox]") {

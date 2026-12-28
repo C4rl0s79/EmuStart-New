@@ -1,6 +1,7 @@
 #pragma once
 
-// Zatwierdzanie urządzeń z klienta konta `admin` (ARCHITECTURE §6.8 pkt 3): lista zgłoszeń i decyzja, tylko
+// Czynności konta `admin` dostępne z klienta: poprawianie dopasowania opisu (8-70) i
+// zatwierdzanie urządzeń (ARCHITECTURE §6.8 pkt 3): lista zgłoszeń i decyzja, tylko
 // ze strefy prywatnej. Konto bez roli `admin` albo strefa publiczna → 403, wtedy `list` zwraca nullopt (UI
 // nie pyta dalej).
 
@@ -9,6 +10,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace es::cli::app {
@@ -19,6 +21,12 @@ public:
 
     [[nodiscard]] ClientResult<std::optional<std::vector<api::EnrollRequestInfo>>> list();
     [[nodiscard]] ClientResult<void> decide(std::int64_t request_id, bool allow);
+
+    // Opisy: 404 = gra spoza ROM-ów serwera.
+    [[nodiscard]] ClientResult<api::DescriptionCandidates> find_description(const std::string& game,
+                                                                            const std::string& query);
+    [[nodiscard]] ClientResult<void> set_description(const std::string& game,
+                                                     const api::DescriptionMatch& match);
 
 private:
     Session* session_;

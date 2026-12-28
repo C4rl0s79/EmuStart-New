@@ -463,6 +463,8 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
     connect(core_, &ClientCore::restartRequested, this, [] {
         QCoreApplication::exit();  // nie `quit`: ono pyta okna, a przy Decku główne tylko się chowa
     });
+    connect(core_, &ClientCore::adminKnown, this, &AppState::setAdmin);
+    connect(core_, &ClientCore::descriptionFound, this, &AppState::descriptionFound);
     connect(core_, &ClientCore::pendingDevices, this,
             [this](const QVariantList& items) { setPendingDevices(items); });
     {
@@ -1241,6 +1243,21 @@ void AppState::installProgram() {
     emit installProgramRequested();
     const QStringList args = force_tv_ ? QStringList{QStringLiteral("--tv")} : QStringList{};
     post([c = core_, args] { c->installProgram(args); });
+}
+
+void AppState::setAdmin(bool admin) {
+    if (admin_ != admin) {
+        admin_ = admin;
+        emit adminChanged();
+    }
+}
+
+void AppState::findDescription(const QString& gameId, const QString& query) {
+    post([c = core_, gameId, query] { c->findDescription(gameId, query); });
+}
+
+void AppState::setDescription(const QString& gameId, const QString& title, qint64 id) {
+    post([c = core_, gameId, title, id] { c->setDescription(gameId, title, id); });
 }
 
 void AppState::decideDevice(qint64 requestId, bool allow) {

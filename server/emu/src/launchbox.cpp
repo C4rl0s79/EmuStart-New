@@ -45,7 +45,7 @@ namespace bhttp = boost::beast::http;
 
 namespace {
 
-constexpr int kImportRev = 3;  // podnieś, gdy zmieni się dopasowanie albo zapisywane pola
+constexpr int kImportRev = 4;  // podnieś, gdy zmieni się dopasowanie albo zapisywane pola
 constexpr std::string_view kEtagKey = "launchbox.etag";
 constexpr std::string_view kCheckedKey = "launchbox.checked_at";
 constexpr std::string_view kDoneKey = "launchbox.done";
@@ -154,11 +154,28 @@ struct Library {
     std::vector<std::int64_t> ids;
     std::string fingerprint;  // zmienia się z każdą grą, tytułem i platformą
     Wanted wanted;
+    std::unordered_map<std::int64_t, std::vector<std::int64_t>>
+        pinned;  // pozycja → gry (administrator, 8-70)
+    std::unordered_set<std::string> platforms;
+};
+
+// Wiersz spisu do wyszukiwania (8-70).
+struct NameRow {
+    std::string platform;
+    std::string key;
+    std::int64_t id = 0;
+    std::string name;
+    std::optional<int> year;
+};
+struct Matched {
+    std::unordered_map<std::int64_t, Entry> entries;
+    std::vector<NameRow> names;
 };
 
 std::expected<Library, std::string> read_library(db::Database& db) {
     auto st = db.prepare(
-        "SELECT g.id, g.title, COALESCE(s.launchbox_platform, '') FROM games g "
+        "SELECT g.id, COALESCE(m.title, g.title), COALESCE(s.launchbox_platform, ''), "
+        "COALESCE(m.launchbox_id, 0) FROM games g LEFT JOIN description_match m ON m.game_id = g.id "
         "LEFT JOIN systems s ON s.id = g.system_id WHERE g.source = 'emu' AND g.deleted = 0 ORDER BY g.id");
     Library out;
     crypto::Sha256 hash;
@@ -171,13 +188,19 @@ std::expected<Library, std::string> read_library(db::Database& db) {
             out.fingerprint = crypto::to_hex(hash.finalize());
             return out;
         }
-        const std::string line =
-            std::to_string(st->column_int(0)) + '\t' + st->column_text(1) + '\t' + st->column_text(2) + '\n';
+        const std::string line = std::to_string(st->column_int(0)) + '\t' + st->column_text(1) + '\t' +
+                                 st->column_text(2) + '\t' + std::to_string(st->column_int(3)) + '\n';
         hash.update(std::string_view(line));
         out.ids.push_back(st->column_int(0));
         std::string key = launchbox_key(st->column_text(1));
         std::string platform = st->column_text(2);
-        if (!key.empty() && !platform.empty()) {
+        if (platform.empty()) {
+            continue;
+        }
+        out.platforms.insert(platform);
+        if (st->column_int(3) != 0) {
+            out.pinned[st->column_int(3)].push_back(st->column_int(0));
+        } else if (!key.empty()) {
             out.wanted[{std::move(platform), std::move(key)}].push_back(st->column_int(0));
         }
     }
@@ -200,19 +223,17 @@ bool ends_properly(const fs::path& xml) {
 
 // Gra z biblioteki → dane. Dwa przejścia po pliku: wybór najlepszej pozycji dla każdego tytułu, potem dane
 // tylko wybranych (cała baza to setki MB).
-std::expected<std::unordered_map<std::int64_t, Entry>, std::string> match(const fs::path& xml,
-                                                                          const Wanted& wanted) {
+std::expected<Matched, std::string> match(const fs::path& xml, const Library& library) {
+    const Wanted& wanted = library.wanted;
     using Score = std::tuple<bool, bool, std::int64_t>;  // nazwa alternatywna, bez opisu, numer w bazie
     struct Known {
         std::string platform;
         bool no_overview = false;
+        std::string name;
+        std::optional<int> year;
     };
     if (!ends_properly(xml)) {
         return std::unexpected("baza LaunchBox niepełna albo w nieznanym formacie");
-    }
-    std::unordered_set<std::string_view> keys;
-    for (const auto& [at, games] : wanted) {
-        keys.insert(at.second);
     }
     std::unordered_map<std::int64_t, Known> known;
     std::vector<std::pair<std::int64_t, std::string>> alternates;
@@ -227,9 +248,11 @@ std::expected<std::unordered_map<std::int64_t, Entry>, std::string> match(const 
             it->second = std::min(it->second, score);
         }
     };
-    const auto wanted_platform = [&](const std::string& p) {
-        const auto it = wanted.lower_bound({p, {}});
-        return it != wanted.end() && it->first.first == p;
+    Matched out;
+    const auto list = [&](std::int64_t id, const Known& k, const std::string& key) {
+        if (!key.empty() && !k.name.empty()) {
+            out.names.push_back({k.platform, key, id, k.name, k.year});
+        }
     };
     if (auto r = for_each_xml_element(
             xml, kElements,
@@ -240,18 +263,23 @@ std::expected<std::unordered_map<std::int64_t, Entry>, std::string> match(const 
                 }
                 if (kind == 1) {
                     if (std::string key = launchbox_key(xml_child(e, "AlternateName"));
-                        keys.contains(key) && alternates.size() < kMaxKnown) {
+                        !key.empty() && alternates.size() < kMaxKnown) {
                         alternates.emplace_back(*id, std::move(key));
                     }
                     return;
                 }
                 std::string platform = xml_child(e, "Platform");
-                if (!wanted_platform(platform) || known.size() >= kMaxKnown) {
+                if (!library.platforms.contains(platform) || known.size() >= kMaxKnown) {
                     return;
                 }
                 const bool no_overview = !e.contains("<Overview>");
-                offer(platform, launchbox_key(xml_child(e, "Name")), {false, no_overview, *id});
-                known.insert_or_assign(*id, Known{std::move(platform), no_overview});
+                std::string name = xml_child(e, "Name");
+                std::string key = launchbox_key(name);
+                Known one{std::move(platform), no_overview, display(std::move(name), 256).value_or(""),
+                          read_entry(e).year};
+                list(*id, one, key);
+                offer(one.platform, std::move(key), {false, no_overview, *id});
+                known.insert_or_assign(*id, std::move(one));
             });
         !r) {
         return std::unexpected(r.error());
@@ -261,16 +289,16 @@ std::expected<std::unordered_map<std::int64_t, Entry>, std::string> match(const 
     }
     for (auto& [id, key] : alternates) {
         if (const auto it = known.find(id); it != known.end()) {
+            list(id, it->second, key);
             offer(it->second.platform, std::move(key), {true, it->second.no_overview, id});
         }
     }
-    std::unordered_map<std::int64_t, std::vector<std::int64_t>> chosen;
+    auto chosen = library.pinned;
     for (const auto& [at, score] : best) {
         const auto& games = wanted.at(at);
-        auto& list = chosen[std::get<2>(score)];
-        list.insert(list.end(), games.begin(), games.end());
+        auto& at_entry = chosen[std::get<2>(score)];
+        at_entry.insert(at_entry.end(), games.begin(), games.end());
     }
-    std::unordered_map<std::int64_t, Entry> out;
     if (auto r = for_each_xml_element(xml, std::span(kElements).first(1),
                                       [&](std::size_t, std::string_view e) {
                                           const auto id = number<std::int64_t>(xml_child(e, "DatabaseID"));
@@ -281,7 +309,7 @@ std::expected<std::unordered_map<std::int64_t, Entry>, std::string> match(const 
                                           Entry entry = read_entry(e);
                                           entry.id = *id;
                                           for (const std::int64_t game : it->second) {
-                                              out.insert_or_assign(game, entry);
+                                              out.entries.insert_or_assign(game, entry);
                                           }
                                       });
         !r) {
@@ -378,6 +406,35 @@ db::DbResult<bool> save(infra::GameStore& games, infra::LibraryStore& library, d
     return changed;
 }
 
+// Spis do wyszukiwania, platforma po platformie.
+bool save_names(db::Database& db, std::vector<NameRow>& names) {
+    std::ranges::stable_sort(names, {}, &NameRow::platform);
+    for (auto at = names.begin(); at != names.end();) {
+        const auto end = std::ranges::find_if(at, names.end(),
+                                              [&](const NameRow& n) { return n.platform != at->platform; });
+        auto tx = db.begin();
+        auto drop = db.prepare("DELETE FROM launchbox_names WHERE platform = ?1");
+        if (!tx || !drop || !drop->bind_text(1, at->platform) || !drop->step()) {
+            return false;
+        }
+        for (; at != end; ++at) {
+            auto s = db.prepare(
+                "INSERT OR IGNORE INTO launchbox_names(platform, key, id, name, year) VALUES(?1, ?2, ?3, ?4, "
+                "?5)");
+            if (!s || !s->bind_text(1, at->platform) || !s->bind_text(2, at->key) ||
+                !s->bind_int(3, at->id) || !s->bind_text(4, at->name) ||
+                !(at->year ? s->bind_int(5, *at->year) : s->bind_null(5)) || !s->step()) {
+                return false;
+            }
+        }
+        if (!tx->commit()) {
+            return false;
+        }
+        app::DbLock::unlocked([] {});  // klienci między platformami
+    }
+    return true;
+}
+
 struct Download {
     std::uint64_t size = 0;
     std::string etag;
@@ -471,10 +528,11 @@ std::expected<LaunchboxImport, std::string> import_launchbox(
     if (!library) {
         return std::unexpected(library.error());
     }
-    const auto entries = app::DbLock::unlocked([&] { return match(xml, library->wanted); });
-    if (!entries) {
-        return std::unexpected(entries.error());
+    auto matched = app::DbLock::unlocked([&] { return match(xml, *library); });
+    if (!matched) {
+        return std::unexpected(matched.error());
     }
+    const auto* entries = &matched->entries;
     LaunchboxImport out{library->ids.size(), entries->size(), 0};
     const auto described = db.query_text(
         "SELECT count(*) FROM descriptions d JOIN games g ON g.id = d.game_id "
@@ -485,6 +543,9 @@ std::expected<LaunchboxImport, std::string> import_launchbox(
     // Nagły ubytek to zmiana formatu albo nazw platform u wydawcy, nie powód do kasowania opisów.
     if (entries->size() < number<std::size_t>(described->value_or("0")).value_or(0) / 2) {
         return std::unexpected("baza LaunchBox pasuje do znacznie mniejszej liczby gier niż ostatnio");
+    }
+    if (!save_names(db, matched->names)) {
+        return db_fail();
     }
     infra::GameStore games(db);
     infra::LibraryStore changes(db);

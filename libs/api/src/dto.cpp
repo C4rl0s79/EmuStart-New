@@ -2096,6 +2096,76 @@ std::string to_json(const GameSeriesReport& v) {
     return dump(json::object{{"items", game_series_value(v.items)}});
 }
 
+ParseResult<DescriptionQuery> parse_description_query(std::string_view body) noexcept {
+    return parse_dto<DescriptionQuery>(body, request_limit(RouteId::findDescription),
+                                       [](const json::value& v) {
+                                           Scope o(v, "", {"query"});
+                                           DescriptionQuery out{o->str("query", valid_display_text, "query")};
+                                           o.done();
+                                           return out;
+                                       });
+}
+
+std::string to_json(const DescriptionQuery& v) {
+    return dump(json::object{{"query", v.query}});
+}
+
+ParseResult<DescriptionCandidates> parse_description_candidates(std::string_view body) noexcept {
+    return parse_dto<DescriptionCandidates>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"title", "manual", "items"});
+        DescriptionCandidates out;
+        out.title = o->str("title", valid_title, "title");
+        out.manual = o->boolean("manual");
+        out.items =
+            o->array("items", kMaxDescriptionCandidates, [](const json::value& e, const std::string& p) {
+                Scope i(e, p, {"id", "title", "year"});
+                DescriptionCandidate one;
+                one.id = i->id("id");
+                one.title = i->str("title", valid_title, "title");
+                one.year = i->small_int_opt("year", 1950, 2100);
+                i.done();
+                return one;
+            });
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const DescriptionCandidates& v) {
+    json::array items;
+    for (const DescriptionCandidate& c : v.items) {
+        json::object o{{"id", c.id}, {"title", c.title}};
+        if (c.year) {
+            o["year"] = *c.year;
+        }
+        items.push_back(std::move(o));
+    }
+    return dump(json::object{{"title", v.title}, {"manual", v.manual}, {"items", std::move(items)}});
+}
+
+ParseResult<DescriptionMatch> parse_description_match(std::string_view body) noexcept {
+    return parse_dto<DescriptionMatch>(body, request_limit(RouteId::setDescriptionMatch),
+                                       [](const json::value& v) {
+                                           Scope o(v, "", {"title", "id"});
+                                           DescriptionMatch out;
+                                           out.title = o->str("title", valid_display_text, "title");
+                                           out.id = o->id_opt("id");
+                                           if (out.title.empty() && out.id) {
+                                               invalid("/title", "pozycja z listy bez nazwy");
+                                           }
+                                           o.done();
+                                           return out;
+                                       });
+}
+
+std::string to_json(const DescriptionMatch& v) {
+    json::object o{{"title", v.title}};
+    if (v.id) {
+        o["id"] = *v.id;
+    }
+    return dump(o);
+}
+
 ParseResult<SeriesLookup> parse_series_lookup(std::string_view body) noexcept {
     return parse_dto<SeriesLookup>(body, request_limit(RouteId::lookupSeries), [](const json::value& v) {
         Scope o(v, "", {"games"});

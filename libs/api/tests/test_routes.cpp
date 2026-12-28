@@ -40,7 +40,8 @@ TEST_CASE("Tabela tras: trasy z kontraktu maja oczekiwane wymagania", "[fast][ro
 
     CHECK(route(RouteId::logout).max_body == 0);
 
-    for (const RouteId id : {RouteId::listPendingDevices, RouteId::decidePendingDevice}) {
+    for (const RouteId id : {RouteId::listPendingDevices, RouteId::decidePendingDevice,
+                             RouteId::findDescription, RouteId::setDescriptionMatch}) {
         CHECK(route(id).auth == AuthRequirement::bearer);
         CHECK(route(id).role == RoleRequirement::admin);
         CHECK(route(id).network == NetworkRequirement::private_);

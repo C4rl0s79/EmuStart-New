@@ -401,6 +401,10 @@ struct Server::Impl {
             {web_host, [this](std::string_view code) { return enroll_uri(code); }, clients_dir});
         dispatcher->set_clients_dir(clients_dir);
         dispatcher->set_series_art(series_art.get());
+        dispatcher->set_description_refresh([this] {
+            return queue_now(jobs, api::ServerJobKind::launchbox_sync, now()) &&
+                   queue_now(jobs, api::ServerJobKind::description_resolve, now(), emu::kIgdbTarget);
+        });
         dispatcher->set_saves(saves.get());
         http::TlsServerOptions o;
         o.threads = 8;  // logowanie Google zajmuje wątek na czas zapytania (najwyżej 2 naraz, `WebPortal`)

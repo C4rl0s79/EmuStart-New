@@ -108,6 +108,7 @@ class AppState : public QObject {
     Q_PROPERTY(QString newVersion READ newVersion NOTIFY newVersionChanged)
     Q_PROPERTY(double newVersionBytes READ newVersionBytes NOTIFY newVersionChanged)
     // Zgłoszenia urządzeń dla konta admin (id, login, deviceName); puste = brak albo nie admin.
+    Q_PROPERTY(bool admin READ admin NOTIFY adminChanged)  // konto administratora w sieci domowej (8-70)
     Q_PROPERTY(QVariantList pendingDevices READ pendingDevices NOTIFY pendingDevicesChanged)
 
 public:
@@ -207,6 +208,8 @@ public:
     [[nodiscard]] QString newVersion() const { return new_version_; }
     [[nodiscard]] double newVersionBytes() const noexcept { return new_version_bytes_; }
     Q_INVOKABLE void setNewVersion(const QString& version, double bytes);
+    [[nodiscard]] bool admin() const { return admin_; }
+    Q_INVOKABLE void setAdmin(bool admin);
     [[nodiscard]] QVariantList pendingDevices() const { return pending_devices_; }
     // Testy QML: zgłoszenia i ustawienia bez rdzenia.
     Q_INVOKABLE void setPendingDevices(const QVariantList& items);
@@ -310,6 +313,8 @@ public:
     Q_INVOKABLE void setSeries(const QString& gameId, const QString& mode, const QString& name = {});
     Q_INVOKABLE void checkUpdatesNow();
     Q_INVOKABLE void installProgram();
+    Q_INVOKABLE void findDescription(const QString& gameId, const QString& query);
+    Q_INVOKABLE void setDescription(const QString& gameId, const QString& title, qint64 id);
     Q_INVOKABLE void decideDevice(qint64 requestId, bool allow);
     Q_INVOKABLE [[nodiscard]] QString defaultDeviceName() const;
 
@@ -349,6 +354,8 @@ signals:
     void playerChanged();
     void achievementsChanged();
     void pendingDevicesChanged();
+    void adminChanged();
+    void descriptionFound(const QString& gameId, const QVariantMap& found);
 
 private:
     void openEnroll();
@@ -428,6 +435,7 @@ private:
     QString new_version_;
     double new_version_bytes_ = 0;
     QVariantList pending_devices_;
+    bool admin_ = false;
     QVariantList art_sources_;
     QVariantMap vault_;
     QVariantList players_;

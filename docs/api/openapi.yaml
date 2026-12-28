@@ -435,6 +435,66 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /games/{id}/description/search:
+    post:
+      operationId: findDescription
+      tags: [library]
+      summary: Gry z bazy LaunchBox pasujące do nazwy (rola admin, 8-70)
+      description: >-
+        Pusta `query` = nazwa, po której serwer szuka opisu teraz. Tylko gry z ROM-ów; inne → 404.
+      x-es-requires: {auth: bearer, role: admin, network: private}
+      x-es-max-body: 2048
+      x-es-errors: [unauthorized, forbidden, bad_request, validation_failed, not_found, limit_exceeded, rate_limited]
+      parameters:
+        - {$ref: '#/components/parameters/GameId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DescriptionQuery'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DescriptionCandidates'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /games/{id}/description:
+    put:
+      operationId: setDescriptionMatch
+      tags: [library]
+      summary: Dopasowanie opisu gry dla wszystkich graczy (rola admin, 8-70)
+      description: >-
+        Pusty `title` = znów automatycznie. `id` spoza bazy LaunchBox tego systemu → 422. Dotychczasowe opisy z LaunchBox i IGDB znikają od razu, nowe pobierają zadania serwera. Wpis w audit_log.
+      x-es-requires: {auth: bearer, role: admin, network: private}
+      x-es-max-body: 2048
+      x-es-errors: [unauthorized, forbidden, bad_request, validation_failed, not_found, limit_exceeded, rate_limited]
+      parameters:
+        - {$ref: '#/components/parameters/GameId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DescriptionMatch'}
+      responses:
+        '204': {description: Zapisane}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   /games/{id}/runtime:
     get:
       operationId: getGameRuntime
@@ -3216,6 +3276,37 @@ components:
           items: {$ref: '#/components/schemas/GameSeries'}
         rev: {type: integer, format: int64, minimum: 0}
         more: {type: boolean}
+    DescriptionQuery:
+      type: object
+      required: [query]
+      additionalProperties: false
+      properties:
+        query: {type: string, maxLength: 256}
+    DescriptionCandidates:
+      type: object
+      required: [title, manual, items]
+      additionalProperties: false
+      properties:
+        title: {type: string, minLength: 1, maxLength: 256, description: 'Nazwa, po której serwer szuka opisu teraz'}
+        manual: {type: boolean}
+        items:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [id, title]
+            additionalProperties: false
+            properties:
+              id: {type: integer, format: int64, minimum: 1}
+              title: {type: string, minLength: 1, maxLength: 256}
+              year: {type: integer, minimum: 1950, maximum: 2100}
+    DescriptionMatch:
+      type: object
+      required: [title]
+      additionalProperties: false
+      properties:
+        title: {type: string, maxLength: 256}
+        id: {type: integer, format: int64, minimum: 1}
     SeriesLookup:
       type: object
       required: [games]

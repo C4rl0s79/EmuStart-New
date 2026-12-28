@@ -295,6 +295,14 @@ TEST_CASE("DTO 7-7c: serie gier i serie nadrzedne - round-trip i odrzucenia", "[
 }
 
 TEST_CASE("DTO 8-58: pytanie o gry Steam", "[fast][dto]") {
+    const DescriptionCandidates found{"Gra", true, {{7, "Zażółć", 1991}, {8, "Bez roku", {}}}};
+    CHECK(parse_description_candidates(to_json(found)).value() == found);
+    CHECK(parse_description_query(to_json(DescriptionQuery{""})).has_value());
+    CHECK_FALSE(parse_description_query(to_json(DescriptionQuery{std::string(257, 'a')})).has_value());
+    CHECK(parse_description_match(to_json(DescriptionMatch{"Gra", 7})).value() == DescriptionMatch{"Gra", 7});
+    CHECK(parse_description_match(R"({"title":""})").has_value());
+    CHECK_FALSE(parse_description_match(R"({"title":"","id":7})").has_value());
+    CHECK_FALSE(parse_description_match(R"({"title":"Gra","id":0})").has_value());
     const SeriesLookup ask{{{"steam:7", "Zażółć"}}};
     CHECK(parse_series_lookup(to_json(ask)).value() == ask);
     CHECK_FALSE(parse_series_lookup(R"({"games":[]})").has_value());

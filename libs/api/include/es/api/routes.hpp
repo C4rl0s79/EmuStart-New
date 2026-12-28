@@ -30,6 +30,8 @@
     R(getLibrary, get, "/library", bearer, any_role, any_network, 0) \
     R(getReleases, get, "/library/releases", bearer, any_role, any_network, 0) \
     R(getGame, get, "/games/{id}", bearer, any_role, any_network, 0) \
+    R(findDescription, post, "/games/{id}/description/search", bearer, admin, private_, 2048) \
+    R(setDescriptionMatch, put, "/games/{id}/description", bearer, admin, private_, 2048) \
     R(getGameRuntime, get, "/games/{id}/runtime", bearer, any_role, any_network, 0) \
     R(setGameEmulatorChoice, put, "/me/games/{id}/emulator", bearer, any_role, any_network, 1024) \
     R(setGameFavorite, put, "/me/games/{id}/favorite", bearer, any_role, any_network, 256) \
