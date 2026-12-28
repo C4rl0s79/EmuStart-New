@@ -1531,8 +1531,12 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     if (!backup_folder) {
         return std::unexpected("baza: " + backup_folder.error().message);
     }
+    infra::BackupSource with_saves = backup_source;
+    with_saves.saves_dir = cfg.data_dir / "saves";
+    with_saves.saves_name = "zapisy-" + impl->server_id.substr(0, 8);
     impl->backup = std::make_unique<infra::DbBackup>(
-        backup_source, *backup_folder ? std::optional(common::path_of(**backup_folder)) : std::nullopt,
+        std::move(with_saves),
+        *backup_folder ? std::optional(common::path_of(**backup_folder)) : std::nullopt,
         [raw] { return raw->now(); }, infra::DbBackup::Options{});
 
     if (options.admin_pipe) {

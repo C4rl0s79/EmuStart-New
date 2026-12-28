@@ -417,7 +417,7 @@ void ArtBrowser::settle() {
             return it != picks_.end() && !it->second.id.empty();
         });
         if (!known) {
-            search(qs(game_.title), true);  // niepewne: najbliższy tytuł i lista do poprawienia
+            find(qs(game_.title), true, true);  // niepewne: najbliższy tytuł i lista do poprawienia
             return;
         }
         if (!message_.isEmpty()) {
@@ -548,8 +548,13 @@ void ArtBrowser::load() {
     settle();
 }
 
-void ArtBrowser::search(const QString& title, bool show) {
+// `automatic`: dalszy ciąg nieudanego rozpoznania, więc bez serwisów, które właśnie odmówiły.
+void ArtBrowser::find(const QString& title, bool show, bool automatic) {
     auto asked = active();
+    const QString refused = automatic ? message_ : QString();
+    if (automatic) {
+        std::erase_if(asked, [&](const auto* p) { return !picks_.contains(p->provider); });
+    }
     if (asked.empty() || title.trimmed().isEmpty()) {
         return;
     }
@@ -564,7 +569,7 @@ void ArtBrowser::search(const QString& title, bool show) {
     ++*names_;
     titles_.clear();
     games_.clear();
-    message_.clear();
+    message_ = refused;
     pending_ = static_cast<int>(asked.size());
     emit changed();
     app::ArtGame game = game_;

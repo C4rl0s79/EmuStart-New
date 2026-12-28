@@ -59,8 +59,7 @@ public:
 
 private:
     [[nodiscard]] std::optional<api::GameDescription> pick_description(
-        const std::vector<infra::DescriptionRow>& rows, std::optional<api::DescriptionSource> choice,
-        const std::vector<std::string>& languages) const;
+        const std::vector<infra::DescriptionRow>& rows, const std::vector<std::string>& languages) const;
 
     infra::LibraryStore* library_;
     infra::GameStore* games_;

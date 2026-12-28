@@ -90,7 +90,7 @@ public:
     Q_INVOKABLE void useSource(const QString& id);
     Q_INVOKABLE void show(const QString& kind, bool animated);
     // Tytuły do wyboru; `show` = od razu grafiki najbliższego.
-    Q_INVOKABLE void search(const QString& title, bool show = false);
+    Q_INVOKABLE void search(const QString& title, bool show = false) { find(title, show, false); }
     Q_INVOKABLE void choose(const QString& id);  // gracz wskazał grę: zapamiętana
     void remember(api::ArtProvider provider);    // pokazana gra jest właściwa
     void setMatches(cli::app::ArtSync::Matches matches) { matches_ = std::move(matches); }
@@ -139,8 +139,9 @@ private:
     [[nodiscard]] const cli::app::ArtProviderClient& client(api::ArtProvider provider) const;
     [[nodiscard]] Feed& feed(api::ArtProvider provider);
     void start(api::ArtProvider provider);  // rozpoznaje grę w serwisie i bierze pierwszą stronę
-    void settle();                          // jeden z serwisów skończył
-    void restart();                         // unieważnia trwające zapytania i czyści listę
+    void find(const QString& title, bool show, bool automatic);
+    void settle();   // jeden z serwisów skończył
+    void restart();  // unieważnia trwające zapytania i czyści listę
     void keep();
     void load();
     void fetchPage(api::ArtProvider provider, int page);

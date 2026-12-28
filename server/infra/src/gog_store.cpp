@@ -493,14 +493,6 @@ DbResult<void> GogStore::set_plan(std::string_view product_id, std::int64_t down
     return run(s);
 }
 
-DbResult<bool> GogStore::verify_completed() {
-    auto s = db_->prepare("SELECT scanned_at IS NOT NULL FROM gog_verify_state WHERE id = 1");
-    ES_TRY(s);
-    auto row = s->step();
-    ES_TRY(row);
-    return *row && s->column_int(0) != 0;
-}
-
 DbResult<void> GogStore::record_check(std::string_view product_id, std::span<const GogBuild> builds,
                                       const GogBuild* picked, std::int64_t now,
                                       const std::optional<std::string>& error) {

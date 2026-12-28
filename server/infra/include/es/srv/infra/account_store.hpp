@@ -78,8 +78,6 @@ public:
     [[nodiscard]] DbResult<std::optional<domain::User>> find_user(Id id);
     [[nodiscard]] DbResult<std::optional<std::pair<domain::User, std::string>>> find_user_by_login(
         std::string_view login);  // (konto, pw_hash)
-    [[nodiscard]] DbResult<std::vector<domain::User>> list_users();
-    [[nodiscard]] DbResult<std::int64_t> count_users();
     [[nodiscard]] DbResult<void> set_password(Id user_id, std::string_view pw_hash);
     [[nodiscard]] DbResult<void> set_disabled(Id user_id, std::optional<UnixMs> disabled_at);
 

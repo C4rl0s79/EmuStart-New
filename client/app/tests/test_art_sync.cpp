@@ -322,6 +322,18 @@ TEST_CASE("8-81: przerwa serwisu przechodzi do nastepnej rundy, a pozostale spra
     CHECK(r.identified == 1);  // nowa gra w drugim serwisie; wstrzymany nie dostał pytania
 }
 
+TEST_CASE("8-82: z dwoch przerw jednego serwisu zostaje dluzsza", "[fast][client][media]") {
+    const auto t = std::chrono::steady_clock::now();
+    const std::chrono::seconds s(1);
+    app::ArtSync::Pauses known{{api::ArtProvider::igdb, t + 9 * s}, {api::ArtProvider::libretro, t + s}};
+    app::ArtSync::keep_later(known, {{api::ArtProvider::igdb, t + s},
+                                     {api::ArtProvider::libretro, t + 5 * s},
+                                     {api::ArtProvider::steamgriddb, t + 2 * s}});
+    CHECK(known == app::ArtSync::Pauses{{api::ArtProvider::igdb, t + 9 * s},
+                                        {api::ArtProvider::libretro, t + 5 * s},
+                                        {api::ArtProvider::steamgriddb, t + 2 * s}});
+}
+
 TEST_CASE("8-81: przerwa serwisu plikow odklada tylko jego pliki", "[fast][client][media]") {
     Rig r;
     auto db = r.client("a.sqlite");

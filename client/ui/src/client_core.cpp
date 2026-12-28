@@ -2402,6 +2402,7 @@ std::map<std::string, std::string> ClientCore::pictures(api::MediaKind kind) {
 // Trwająca praca trzyma kopię kluczy, a przerwa po limicie dotyczyła poprzedniego klucza.
 void ClientCore::restartArt(bool new_key) {
     if (new_key) {
+        ++art_keys_;
         art_pauses_.clear();
     }
     stopArt();
@@ -2572,8 +2573,11 @@ void ClientCore::artSlice() {
             }
             return out;
         },
-        [this, series = series_, art](const Steps& steps) {
+        [this, series = series_, art, keys = art_keys_](const Steps& steps) {
             art_busy_ = false;
+            if (art && art != art_ && keys == art_keys_) {
+                app::ArtSync::keep_later(art_pauses_, steps.second->pauses);  // zna je następna runda
+            }
             // Runda zatrzymana w czasie kroku (nowy klucz, wybór gracza): jej wynik już się nie liczy.
             if (series && series == series_) {
                 seriesStep(*steps.first);

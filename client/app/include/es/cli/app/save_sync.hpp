@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -128,6 +129,8 @@ private:
     [[nodiscard]] static ClientResult<std::vector<api::SaveFile>> scan(
         const Bundle& b, const std::vector<api::SaveFile>& known);
     [[nodiscard]] ClientResult<std::string> get(const std::string& target);
+    // Bieżąca wersja na serwerze; `id` 0 = żadna.
+    [[nodiscard]] ClientResult<api::SaveVersion> current_of(const Bundle& b);
     [[nodiscard]] ClientResult<std::optional<SaveConflict>> sync_bundle(const Bundle& b, SaveChoice choice,
                                                                         const Stage& stage);
     // `nullopt` = serwer ma już nowszą wersję.
@@ -141,6 +144,7 @@ private:
 
     Session* session_;
     db::Database* db_;
+    std::set<std::string> verified_;  // konta, których zapisy sprawdzono już na serwerze
 };
 
 }  // namespace es::cli::app

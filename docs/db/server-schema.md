@@ -68,7 +68,7 @@ descriptions(game_id → games, source TEXT,             -- DescriptionSource
              resolved_from TEXT NULL, fetched_at,
              checked_at,                               -- migracja 0013: NULL dla GOG = pobierz ponownie przy sprawdzeniu
              PK(game_id, source, lang)) WITHOUT ROWID
-description_choice(game_id PK → games, source TEXT NULL)        -- NULL = auto: manual > gog > steam > launchbox > igdb
+description_choice(game_id PK → games, source TEXT NULL)        -- nieużywana (8-82); kolejność: manual > gog > steam > launchbox > igdb
 description_match(game_id PK → games ON DELETE CASCADE, title, launchbox_id NULL)
                                                        -- 8-70, migracja 38; dopasowanie poprawione przez administratora
 release_fix(game_id PK → games ON DELETE CASCADE, target_id NULL → games ON DELETE CASCADE)

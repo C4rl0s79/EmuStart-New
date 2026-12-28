@@ -15,6 +15,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <system_error>
 #include <tuple>
@@ -366,6 +367,73 @@ std::expected<void, std::string> deliver_backups(const fs::path& local_dir,
     return {};
 }
 
+std::expected<void, std::string> mirror_saves(const BackupSource& source, const fs::path& to,
+                                              const std::stop_token& stop) {
+    std::map<fs::path, std::int64_t> known;  // plik → rozmiar
+    {
+        auto db = Database::open(source.db_file);
+        if (!db) {
+            return fail("baza: " + db.error().message);
+        }
+        auto s = db->prepare("SELECT user_id, sha256, size FROM save_chunks");
+        if (!s) {
+            return fail("baza: " + s.error().message);
+        }
+        for (;;) {
+            const auto row = s->step();
+            if (!row) {
+                return fail("baza: " + row.error().message);
+            }
+            if (!*row) {
+                break;
+            }
+            const std::string sha = s->column_text(1);
+            known.emplace(fs::path(std::to_string(s->column_int(0))) / sha.substr(0, 2) / sha,
+                          s->column_int(2));
+        }
+    }
+    std::error_code ec;
+    for (const auto& [rel, expected] : known) {
+        if (stop.stop_requested()) {
+            return fail(std::string(kStopped));
+        }
+        const auto size = fs::file_size(source.saves_dir / rel, ec);
+        if (ec || std::cmp_not_equal(size, expected)) {
+            continue;  // zgubiony, obcięty albo właśnie usunięty: dobra kopia zostaje, a plik dośle klient
+        }
+        if (fs::file_size(to / rel, ec) == size && !ec) {
+            continue;  // nazwa to suma treści
+        }
+        fs::create_directories((to / rel).parent_path(), ec);
+        const TempFile tmp((to / rel).native() + L".tmp");
+        fs::copy_file(source.saves_dir / rel, tmp.path, ec);
+        if (ec == std::errc::no_such_file_or_directory && !fs::exists(source.saves_dir / rel)) {
+            continue;
+        }
+        if (ec || !same_content(source.saves_dir / rel, tmp.path, stop)) {
+            return fail(stop.stop_requested() ? std::string(kStopped)
+                                              : "kopiowanie zapisów gier nie powiodło się" +
+                                                    (ec ? ": " + common::error_text(ec) : std::string()));
+        }
+        fs::rename(tmp.path, to / rel, ec);
+        if (ec) {
+            return fail("kopiowanie zapisów gier: " + common::error_text(ec));
+        }
+    }
+    std::vector<fs::path> gone;
+    for (fs::recursive_directory_iterator it(to, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code type;
+        if (it->is_regular_file(type) && it->path().stem().native().size() == 64 &&
+            !known.contains(it->path().lexically_relative(to))) {
+            gone.push_back(it->path());
+        }
+    }
+    for (const fs::path& file : gone) {
+        fs::remove(file, ec);  // nieusunięty zniknie przy następnej kopii
+    }
+    return {};
+}
+
 DbBackup::DbBackup(BackupSource source, std::optional<fs::path> folder, std::function<std::int64_t()> now,
                    Options options)
     : source_(std::move(source)),
@@ -428,6 +496,7 @@ bool DbBackup::pass(const std::stop_token& stop, bool forced, bool deliver_only)
         }
         const auto file = make_backup(source_, now, stop);
         if (file) {
+            saves_due_ = true;
             std::cerr << "es-server: kopia zapasowa: " << common::utf8_of(file->filename()) << '\n';
         } else {
             made = false;
@@ -441,6 +510,15 @@ bool DbBackup::pass(const std::stop_token& stop, bool forced, bool deliver_only)
     }
     if (auto r = deliver_backups(source_.local_dir, folder, stop); !r && !error) {
         error = std::move(r.error());
+    }
+    saves_due_ = saves_due_ || deliver_only;  // nowy folder
+    std::error_code ec;
+    if (folder && saves_due_ && !source_.saves_dir.empty() && fs::is_directory(*folder, ec)) {
+        const auto r = mirror_saves(source_, *folder / source_.saves_name, stop);
+        saves_due_ = !r;
+        if (!r && !error) {
+            error = r.error();
+        }
     }
     if (!stop.stop_requested()) {
         refresh(std::move(error));

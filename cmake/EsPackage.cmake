@@ -49,7 +49,8 @@ qt_deploy_runtime_dependencies(
     PLUGINS_DIR \"${dir}/plugins\"
     QML_DIR \"${dir}/qml\"
     NO_TRANSLATIONS
-    NO_COMPILER_RUNTIME)
+    NO_COMPILER_RUNTIME
+    DEPLOY_TOOL_OPTIONS --skip-plugin-types qmltooling)
 ")
     install(SCRIPT "${deploy_script}" COMPONENT ${component})
   endforeach()

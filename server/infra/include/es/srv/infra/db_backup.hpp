@@ -28,6 +28,8 @@ struct BackupSource {
     std::filesystem::path db_file;
     std::filesystem::path config_file;  // pusta albo brak pliku = kopia bez konfiguracji
     std::filesystem::path local_dir;
+    std::filesystem::path saves_dir = {};  // pliki zapisów graczy; pusta = bez nich
+    std::string saves_name = {};           // podfolder na nie w folderze użytkownika, osobny dla serwera
 };
 
 // Czas UTC w ms z nazwy `emustart-RRRRMMDD-GGMMSSZ.zip`; nullopt = to nie jest nasza kopia (pliki użytkownika
@@ -53,6 +55,11 @@ void read_through(const std::filesystem::path& file, std::atomic<std::uint64_t>&
 [[nodiscard]] std::expected<void, std::string> deliver_backups(
     const std::filesystem::path& local_dir, const std::optional<std::filesystem::path>& folder,
     const std::stop_token& stop = {});
+
+// Pliki zapisów graczy znane bazie → `to`: dochodzą nowe, znikają te, których baza już nie zna.
+[[nodiscard]] std::expected<void, std::string> mirror_saves(const BackupSource& source,
+                                                            const std::filesystem::path& to,
+                                                            const std::stop_token& stop = {});
 
 class DbBackup {
 public:
@@ -97,6 +104,7 @@ private:
     std::optional<std::filesystem::path> folder_;
     bool requested_ = false;
     bool deliver_ = false;
+    bool saves_due_ = true;  // tylko wątek kopii
     Status status_;
     std::jthread thread_;  // ostatni: kończy się przed resztą pól
 };
