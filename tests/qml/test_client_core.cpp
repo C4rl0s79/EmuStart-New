@@ -517,8 +517,6 @@ TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania id
         bool ended = false;
         QObject::connect(&core, &es::ui::ClientCore::playEnded,
                          [&](const QString&, bool ok) { ended = !ok; });
-        core.play("gog:8");
-        CHECK(ended);  // gra nie wystartuje sama po instalacji
         core.install("gog:8", {}, false, {}, {});
         CHECK(log.size() == 1);
         ended = false;
@@ -600,6 +598,22 @@ TEST_CASE("8-66: kolejnosc kolejki decyduje, co pracuje", "[fast][client]") {
     add("d");
     q.change("d", "first");
     CHECK_FALSE(q.must_yield());  // uruchomionej gry kolejka nie przerywa
+}
+
+TEST_CASE("8-68: uruchamiana gra wyprzedza pobieranie, ktore potem wraca", "[fast][client]") {
+    es::ui::GameQueue q;
+    q.add({.game = "a"});
+    q.next()->running = q.next()->started = true;
+    q.add({.game = "gra", .playing = true});
+    CHECK(q.must_yield());
+    q.find("a")->running = false;
+    CHECK(q.next()->game == "gra");
+    q.find("gra")->running = true;
+    q.change("a", "first");
+    CHECK_FALSE(q.must_yield());
+    q.remove("gra");
+    CHECK(q.next()->game == "a");
+    CHECK_FALSE(q.next()->paused);
 }
 
 TEST_CASE("8-66: wstrzymanie, zmiana kolejnosci i anulowanie pobierania", "[fast][client]") {
@@ -685,7 +699,31 @@ TEST_CASE("8-66: wstrzymanie, zmiana kolejnosci i anulowanie pobierania", "[fast
     CHECK_FALSE(enrolling);
     CHECK(errors.size() == 1);
 
+    // 8-68: GRAJ przerywa pobieranie, a po grze (tu: nieudanym starcie) pobieranie samo wraca.
+    log.clear();
+    std::vector<std::string> ends;
+    QObject::connect(&core, &es::ui::ClientCore::playEnded,
+                     [&](const QString& game, bool) { ends.push_back(game.toStdString()); });
+    core.changeQueue("gog:7", "resume");
+    REQUIRE(pump([&] { return log.size() == 1; }));
+    core.play("gog:8");
+    CHECK(ends.empty());
+    core.play("gog:7");  // sama się pobiera: odmowa
+    CHECK(ends == std::vector<std::string>{"gog:7"});
+    REQUIRE(pump([&] { return log.size() >= 5; }));
+    CHECK(std::vector(log.begin(), log.begin() + 5) ==
+          std::vector<std::string>{"start gog:7", "koniec", "start gog:8", "koniec", "start gog:7"});
+    CHECK(ends == std::vector<std::string>{"gog:7", "gog:8"});
+    REQUIRE(pump([&] { return queue.isEmpty(); }));
+    CHECK(state_of("7") == "installed");
+
     // Anulowanie wstrzymanej usuwa pobrane pliki.
+    core.remove("gog:7", true, {});
+    REQUIRE(pump([&] { return queue.isEmpty() && state_of("7").empty(); }));
+    core.install("gog:7", {}, false, {}, {});
+    REQUIRE(pump([&] { return !state_of("7").empty(); }));
+    core.changeQueue("gog:7", "pause");
+    REQUIRE(pump([&] { return shown(0) == "paused"; }));
     core.changeQueue("gog:7", "cancel");
     REQUIRE(pump([&] { return queue.isEmpty(); }));
     CHECK(state_of("7").empty());

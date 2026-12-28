@@ -3305,7 +3305,9 @@ void ClientCore::runJob(
         return;
     }
     if (playerJob()) {
-        emit jobFinished(true, QStringLiteral("W kolejce: %1. Zacznie się po bieżącym zadaniu.").arg(title));
+        emit jobFinished(
+            true, playing ? QStringLiteral("Gra uruchomi się, gdy zatrzyma się bieżące zadanie.")
+                          : QStringLiteral("W kolejce: %1. Zacznie się po bieżącym zadaniu.").arg(title));
     } else {
         cancel_ = false;
         emit jobProgress(title, 0, 0, QStringLiteral("bytes"));
@@ -3396,6 +3398,7 @@ void ClientCore::runJob(
                 .title = title,
                 .start = std::move(start),
                 .playing = playing});
+    yield_game_ = queue_.must_yield();
     publishQueue();
     pumpGames();
 }
@@ -3633,10 +3636,15 @@ void ClientCore::play(const QString& gameId, const QString& saves, const QString
     const auto choice = saves == QStringLiteral("local")    ? app::SaveChoice::local
                         : saves == QStringLiteral("remote") ? app::SaveChoice::remote
                                                             : app::SaveChoice::ask;
-    // Gra nie może wystartować sama, gdy instalacja, także dopiero czekająca, skończy się za godzinę.
+    // Pobieranie innej gry ustępuje. Druga gra naraz, gra z własnym zadaniem i zadanie spoza kolejki: nie.
     const GameJob* own = queue_.find(gameId);
-    if (own != nullptr ? !own->playing : busy()) {
-        emit jobFinished(false, QStringLiteral("Trwa inne zadanie. Grę uruchomisz, gdy się skończy."));
+    const bool other = playerJob() && std::ranges::none_of(queue_.jobs(), &GameJob::running);
+    if (own != nullptr ? !own->playing : queue_.playing() || other) {
+        emit jobFinished(false, own != nullptr
+                                    ? QStringLiteral("Ta gra ma już zadanie. Poczekaj, aż się skończy.")
+                                : queue_.playing()
+                                    ? QStringLiteral("Inna gra jest już uruchomiona.")
+                                    : QStringLiteral("Trwa inne zadanie. Grę uruchomisz, gdy się skończy."));
         emit playEnded(gameId, false);
         return;
     }

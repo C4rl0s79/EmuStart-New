@@ -197,9 +197,13 @@ TestCase {
         compare(asked[1], id)
 
         AppState.setJobProgress("Instalacja", 1, 2, "bytes")
+        deck.play(AppState.deck.get(0), null)  // 8-68: pobieranie ustępuje
+        compare(deck.starting.gameId, id)
+        AppState.playEnded(id, true)
+        AppState.setJobProgress("Gra uruchomiona", 0, 0, "", false)
         deck.play(AppState.deck.get(0), null)
         compare(deck.starting, null)
-        verify(deck.note.indexOf("Instalacja") > 0, deck.note)
+        verify(deck.note.indexOf("Inna gra") >= 0, deck.note)
     }
 
     function test_groups_window() {

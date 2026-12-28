@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-68 — GRAJ wstrzymuje pobieranie
+
+Uruchomienie gry nie czeka już na koniec pobierania innej.
+
+- GRAJ zatrzymuje trwające zadanie innej gry, uruchamia wybraną, a po wyjściu z niej zadanie samo rusza od miejsca, w którym stanęło.
+- Zadania wstrzymane przez gracza zostają wstrzymane.
+- Etap, którego nie da się przerwać, najpierw się kończy. Program mówi, że gra uruchomi się zaraz po nim.
+- Nadal nie uruchomi się gra, która sama ma zadanie, ani druga gra naraz.
+
+Zakres systemowy: jedna reguła w kolejce dla biblioteki, telewizora i Decka oraz gier ze wszystkich źródeł. Deck przestaje odmawiać sam.
+
+Poprzednie wersje: `emustart/launcher.py`, `emustart/goglib.py` i `lumen/src/main/core/jobs.ts` z EmustartNXT.
+
+- Żadna z nich nie wstrzymuje pobierania na czas gry: pominięte, nie ma czego przenieść.
+
+U innych użytkowników: działa tak samo, bez ustawień.
+
 ### Plan: 8-67 — opis gry pod prawą gałką
 
 W telewizorze opis gry przewija prawa gałka pada, a krzyżak i lewa gałka tylko wybierają przyciski.
