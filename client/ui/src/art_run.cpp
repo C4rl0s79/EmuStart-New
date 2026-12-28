@@ -139,6 +139,7 @@ SeriesRun::Step SeriesRun::step() {
         return s;
     }
     advance(s);
+    s.waiting = series_->waiting();
     s.position = series_->position();
     s.total = series_->total();
     return s;

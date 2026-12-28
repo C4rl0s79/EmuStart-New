@@ -575,6 +575,18 @@ struct GameSeriesPage {
 
     friend bool operator==(const GameSeriesPage&, const GameSeriesPage&) = default;
 };
+// Gry, których serwer nie ma w bibliotece (Steam, 8-58): numer w sklepie i tytuł wystarczą do rozpoznania.
+struct SeriesLookup {
+    struct Game {
+        std::string game;  // `steam:<numer>`
+        std::string title;
+
+        friend bool operator==(const Game&, const Game&) = default;
+    };
+    std::vector<Game> games;  // 1–100
+
+    friend bool operator==(const SeriesLookup&, const SeriesLookup&) = default;
+};
 struct GameSeriesReport {
     std::vector<GameSeries> items;  // 1–100
 
@@ -1358,6 +1370,8 @@ struct Problem {
 [[nodiscard]] ParseResult<GameSeriesReport> parse_game_series_report(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const GameSeriesPage& v);
 [[nodiscard]] std::string to_json(const GameSeriesReport& v);
+[[nodiscard]] ParseResult<SeriesLookup> parse_series_lookup(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const SeriesLookup& v);
 [[nodiscard]] ParseResult<SaveList> parse_save_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SaveSlot> parse_save_slot(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SaveFiles> parse_save_files(std::string_view body) noexcept;

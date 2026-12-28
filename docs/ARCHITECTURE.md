@@ -382,6 +382,7 @@ Pełne kontrakty: `docs/api/openapi.yaml` (sieć), `docs/api/admin-local.yaml` (
 | `GET /me/media-plan`, `PUT /devices/me/media` | lokalna kopia grafik u klienta: co i skąd pobrać, co urządzenie ma (ADR 0020) |
 | `PUT /me/games/{id}/favorite` | ulubione (C-26) |
 | `GET/PUT /me/art-choices` | wybór grafik u dostawców, bez plików i kluczy API (ADR 0020) |
+| `POST /me/series/lookup` | serie i daty gier ze Steama, rozpoznane przez serwer po numerze i tytule (8-58) |
 | `GET/PUT /me/series` | serie gier i serie nadrzędne rozpoznane przez klienta w IGDB i Wikidacie, poprawki konta (7-7c) |
 | `GET/PUT /me/collections` | kolekcje gracza, zmiana po zmianie (7-7b) |
 | `GET/PUT /me/settings` | ustawienia gracza wspólne dla jego urządzeń (6d-2) |

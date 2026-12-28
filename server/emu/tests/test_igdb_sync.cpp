@@ -67,7 +67,8 @@ struct Igdb {
             }
             const auto rows = [](std::string_view s) { return json::parse(s).as_array(); };
             if (endpoint == "external_games") {
-                return rows(R"([{"uid":"77","game":20,"external_game_source":5}])");
+                return rows(R"([{"uid":"77","game":20,"external_game_source":5},
+                                {"uid":"77","game":20,"external_game_source":1}])");
             }
             if (endpoint == "collections") {
                 return rows(R"([{"id":1,"name":"Seria","games":[10,20]}])");
@@ -182,4 +183,27 @@ TEST_CASE("8-56: wynik gracza zapisany w czasie zapytan zostaje", "[fast][igdb]"
     CHECK(f.row("emu:snes:000000000000000a") == R"(["Pelna"]5)");
     CHECK(f.row("emu:snes:000000000000000b") == "[]5");
     CHECK(f.row("gog:77") == R"(["Seria"]2000)");
+}
+
+TEST_CASE("8-58: tytuly Steam od klientow, limit i usuwanie", "[fast][igdb]") {
+    Igdb f;
+    infra::MediaStore media({}, f.db);
+    const api::SeriesLookup ask{{{"steam:77", "Beta"}}};
+    auto first = media.lookup_series(ask, 1000).value();
+    CHECK((first.added && first.open && first.page.items.empty()));
+    f.run("UPDATE games SET deleted = 1 WHERE source = 'gog'");  // odpowiedź testowa ma ten sam numer
+    CHECK(f.step(2000).outcome == app::JobOutcome::more);
+    const auto known = media.lookup_series(ask, 3000).value();
+    CHECK_FALSE((known.added || known.open));
+    REQUIRE(known.page.items.size() == 1);
+    CHECK(known.page.items[0] ==
+          api::GameSeries{"steam:77", std::vector<std::string>{"Seria"}, {}, 2000, false});
+
+    // Najdawniej pytana ustępuje razem z wynikiem.
+    f.run(
+        "WITH RECURSIVE n(i) AS (SELECT 100000 UNION ALL SELECT i + 1 FROM n WHERE i < 119999) INSERT INTO "
+        "igdb_titles SELECT 'steam:' || i, 'Gra', 5000 FROM n");
+    REQUIRE(media.lookup_series({{{"steam:5", "Nowa"}}}, 6000));
+    CHECK(f.db.query_text("SELECT count(*) FROM igdb_titles").value() == "20000");
+    CHECK(f.row("steam:77") == "brak");
 }

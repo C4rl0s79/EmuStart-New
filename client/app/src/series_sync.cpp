@@ -51,15 +51,18 @@ std::vector<std::string> from_text(const std::string& text) {
     return out;
 }
 
-// Zmieniony wpis czeka na wysłanie. `keep` = istniejącego nie ruszać.
+// Zmieniony wpis czeka na wysłanie. `keep` = istniejącego nie ruszać, poza samą datą gry Steam z serwera.
 db::DbResult<void> store(db::Database& db, const api::GameSeries& e, bool keep) {
     return detail::write_row(
         db,
         db::Sql(
             "INSERT INTO series(target, manual, series, grps, released, pending) "
             "VALUES(?1, 0, ?2, ?3, ?4, 1) ON CONFLICT(target, manual) DO UPDATE SET series = "
-            "excluded.series, grps = excluded.grps, released = excluded.released, pending = 1 WHERE ?5 = 0 "
-            "AND (series IS NOT excluded.series OR grps <> excluded.grps OR released <> excluded.released)"),
+            "excluded.series, grps = excluded.grps, released = CASE WHEN ?5 = 1 AND excluded.released = 0 "
+            "THEN "
+            "released ELSE excluded.released END, pending = 1 WHERE (?5 = 0 OR (target LIKE 'steam:%' AND "
+            "series = '[]' AND grps = '[]')) AND (series IS NOT excluded.series OR grps <> excluded.grps OR "
+            "released <> excluded.released)"),
         [&](detail::Bind& b) {
             b.text(e.target).text(to_text(*e.series)).text(to_text(e.groups)).num(e.order).num(keep ? 1 : 0);
         });
@@ -219,6 +222,68 @@ ClientResult<void> SeriesSync::push() {
     }
 }
 
+// Gry ze Steama zna tylko klient: serwer rozpoznaje je w IGDB swoim kluczem (8-58).
+ClientResult<void> SeriesSync::lookup() {
+    waiting_ = false;
+    std::vector<api::SeriesLookup::Game> games;
+    auto s = db_->prepare("SELECT game_id, title FROM library WHERE game_id LIKE 'steam:%' ORDER BY game_id");
+    if (!s) {
+        return from_db(s.error());
+    }
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return from_db(row.error());
+        }
+        if (!*row) {
+            break;
+        }
+        if (std::string title = api::clean_text(s->column_text(1)); !title.empty()) {
+            games.push_back({s->column_text(0), std::move(title)});
+        }
+    }
+    for (std::size_t at = 0; at < games.size(); at += api::kMaxSeriesReport) {
+        const auto from = games.begin() + static_cast<std::ptrdiff_t>(at);
+        const api::SeriesLookup ask{
+            {from, from + static_cast<std::ptrdiff_t>(std::min(api::kMaxSeriesReport, games.size() - at))}};
+        auto res = session_->send(
+            net::Request{http::verb::post, "/api/v1/me/series/lookup", api::to_json(ask), std::nullopt});
+        if (!res) {
+            return std::unexpected(std::move(res.error()));
+        }
+        const auto page = api::parse_game_series_page(res->result_int() == 200 ? res->body() : "");
+        if (!page) {
+            continue;  // dodatek: odrzucony tytuł nie może zatrzymać reszty rozpoznawania
+        }
+        waiting_ = waiting_ || page->more;
+        for (const api::GameSeries& e : page->items) {
+            const bool none = !e.series || (e.series->empty() && e.groups.empty());
+            // Pusta lista ani brak daty nie kasują tego, co klient już wie.
+            auto r = detail::write_row(
+                *db_,
+                db::Sql(
+                    "INSERT INTO series(target, manual, series, grps, released) VALUES(?1, 0, ?2, ?3, ?4) "
+                    "ON CONFLICT(target, manual) DO UPDATE SET series = CASE WHEN excluded.series = '[]' "
+                    "THEN series ELSE excluded.series END, grps = CASE WHEN excluded.grps = '[]' THEN grps "
+                    "ELSE excluded.grps END, released = CASE WHEN excluded.released = 0 THEN released ELSE "
+                    "excluded.released END"),
+                [&](detail::Bind& b) {
+                    b.text(e.target).text(to_text(e.series.value_or(std::vector<std::string>{})));
+                    b.text(to_text(e.groups)).num(e.order);
+                });
+            if (r && !none) {
+                r = detail::write_row(
+                    *db_, db::Sql("INSERT OR REPLACE INTO series_search(game, retry_at) VALUES(?1, NULL)"),
+                    [&](detail::Bind& b) { b.text(e.target); });
+            }
+            if (!r) {
+                return from_db(r.error());
+            }
+        }
+    }
+    return {};
+}
+
 ClientResult<bool> SeriesSync::begin() {
     queue_.clear();
     parents_.clear();
@@ -227,6 +292,9 @@ ClientResult<bool> SeriesSync::begin() {
         return std::unexpected(std::move(r.error()));
     }
     if (auto r = pull(); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    if (auto r = lookup(); !r) {
         return std::unexpected(std::move(r.error()));
     }
     auto known = db_->prepare(

@@ -2096,6 +2096,38 @@ std::string to_json(const GameSeriesReport& v) {
     return dump(json::object{{"items", game_series_value(v.items)}});
 }
 
+ParseResult<SeriesLookup> parse_series_lookup(std::string_view body) noexcept {
+    return parse_dto<SeriesLookup>(body, request_limit(RouteId::lookupSeries), [](const json::value& v) {
+        Scope o(v, "", {"games"});
+        SeriesLookup out;
+        out.games = o->array("games", kMaxSeriesReport, [](const json::value& e, const std::string& ptr) {
+            Scope g(e, ptr, {"game", "title"});
+            SeriesLookup::Game one;
+            one.game = g->str(
+                "game",
+                [](std::string_view s) noexcept { return s.starts_with("steam:") && valid_game_key(s); },
+                "gra ze Steama");
+            one.title = g->str("title", valid_title, "title");
+            g.done();
+            return one;
+        });
+        if (out.games.empty()) {
+            invalid("/games", "co najmniej jedna pozycja");
+        }
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const SeriesLookup& v) {
+    json::array games;
+    games.reserve(v.games.size());
+    for (const SeriesLookup::Game& g : v.games) {
+        games.push_back(json::object{{"game", g.game}, {"title", g.title}});
+    }
+    return dump(json::object{{"games", std::move(games)}});
+}
+
 ParseResult<SeriesArtList> parse_series_art_list(std::string_view body) noexcept {
     return parse_dto<SeriesArtList>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "", {"items"});

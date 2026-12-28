@@ -749,6 +749,22 @@ struct Server::Impl {
             igdb_opt.resolve = [](const std::string&) { return std::vector<boost::asio::ip::address>{}; };
         }
         igdb_http = std::make_unique<net::PublicHttpsClient>(std::move(igdb_opt));
+        media.set_recogniser([this](bool start) {
+            if (igdb_secret().empty()) {
+                return false;  // tytuły czekają na klucz
+            }
+            auto job = jobs.active(api::ServerJobKind::description_resolve, emu::kIgdbTarget);
+            // Po błędzie zadanie czeka na swój termin: nowe tytuły go nie przyspieszają.
+            if (start && job && (!*job || (*job)->state != api::ServerJobState::retry_wait)) {
+                if (!queue_now(jobs, api::ServerJobKind::description_resolve, now(), emu::kIgdbTarget)) {
+                    std::cerr << "es-server: nie udalo sie zakolejkowac danych z IGDB\n";
+                }
+                job = jobs.active(api::ServerJobKind::description_resolve, emu::kIgdbTarget);
+            }
+            // Zadanie wstrzymane albo zaplanowane na jutro nie odpowie za chwilę.
+            return job && *job && (*job)->state != api::ServerJobState::paused &&
+                   (*job)->next_run_at <= now() + 60'000;
+        });
         executor.on(api::ServerJobKind::description_resolve,
                     Interruptible{{[this](app::JobContext& c) { return igdb_job(c); }}, &stopping});
         executor.on(api::ServerJobKind::emu_check,

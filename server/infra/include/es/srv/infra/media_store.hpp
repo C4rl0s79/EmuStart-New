@@ -76,7 +76,17 @@ public:
 
     // Serie gier (7-7): te same zasady co wybór grafik.
     [[nodiscard]] MediaResult<api::GameSeriesPage> series(domain::Id user_id, std::int64_t since);
-    [[nodiscard]] MediaResult<void> save_series(domain::Id user_id, const api::GameSeriesReport& report);
+    // `server` = wynik samego serwera: także gry spoza biblioteki (Steam, 8-58).
+    [[nodiscard]] MediaResult<void> save_series(domain::Id user_id, const api::GameSeriesReport& report,
+                                                bool server = false);
+    struct SeriesAnswer {
+        api::GameSeriesPage page;  // rozpoznane gry z pytania
+        bool added = false;        // doszły tytuły, o które nikt nie pytał
+        bool open = false;         // część czeka na rozpoznanie
+    };
+    // Gry ze Steama: zapamiętuje tytuły do rozpoznania i oddaje to, co już wiadomo.
+    [[nodiscard]] MediaResult<SeriesAnswer> lookup_series(const api::SeriesLookup& ask,
+                                                          domain::UnixMs now_ms);
     // Kolekcje konta (7-7b). Nowe wpisy ponad limit (500 kolekcji, 100 000 wpisów) są pomijane.
     [[nodiscard]] MediaResult<api::CollectionPage> collections(domain::Id user_id, std::int64_t since);
     [[nodiscard]] MediaResult<void> save_collections(domain::Id user_id, const api::CollectionReport& report);

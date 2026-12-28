@@ -29,12 +29,13 @@ constexpr std::int64_t kDay = 24LL * 3600 * 1000;
 constexpr std::size_t kTitles = 40;
 constexpr std::int64_t kSearchAgain = 30 * kDay;  // „brak serii” wygasa: serwisom przybywa danych
 
-// Gra z listy biblioteki (bez wersji innych gier i dem WHDLoad, których tytuł bywa taki sam jak tytuł gry).
-// `due` = bez znanej serii, nowa albo z minionym terminem.
+// Gry z listy biblioteki (bez wersji innych gier i dem WHDLoad, których tytuł bywa taki sam jak tytuł gry) i
+// gry ze Steama, o które pytali klienci. `due` = bez znanej serii, nowa albo z minionym terminem.
 #define ES_IGDB_GAMES                                                                                     \
     "WITH g AS (SELECT id, title, coalesce(system_id, '') AS system, source, (SELECT x.source || ':' || " \
     "e.ext_id FROM game_ext_ids e WHERE e.game_id = x.id AND e.source = x.source) AS key FROM games x "   \
-    "WHERE deleted = 0 AND main_id IS NULL AND coalesce(system_id, '') <> 'amigawhddemos'), "             \
+    "WHERE deleted = 0 AND main_id IS NULL AND coalesce(system_id, '') <> 'amigawhddemos' "               \
+    "UNION ALL SELECT 0, title, '', 'steam', game FROM igdb_titles), "                                    \
     "q AS (SELECT g.*, s.retry_at, (s.game IS NULL OR coalesce(s.retry_at <= ?1, 0)) AND NOT EXISTS("     \
     "SELECT 1 FROM game_series r WHERE r.target = g.key AND r.user_id = 0 AND (r.series <> '[]' OR "      \
     "r.grps <> '[]')) AS due FROM g LEFT JOIN igdb_search s ON s.game = g.key WHERE g.key IS NOT NULL) "
@@ -58,10 +59,12 @@ db::DbResult<Queue> next_games(db::Database& db, std::int64_t now_ms) {
     if (out.due == 0) {
         return out;
     }
-    // Najpierw nowe, z nich GOG; paczka, która się nie udała, wraca na koniec.
+    // Najpierw nowe: na przemian Steam (gracz właśnie pyta) i biblioteka, z niej GOG; paczka, która się nie
+    // udała, wraca na koniec.
     auto s = db.prepare(ES_IGDB_GAMES
                         "SELECT id, key, title, system FROM q WHERE due ORDER BY coalesce(retry_at, 0), "
-                        "source = 'emu', id LIMIT 40");
+                        "row_number() OVER (PARTITION BY coalesce(retry_at, 0), source = 'steam' ORDER BY "
+                        "source = 'emu', id, key), source <> 'steam' LIMIT 40");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, now_ms));
     for (;;) {
@@ -163,7 +166,7 @@ db::DbResult<void> save(db::Database& db, const catalog::SeriesFound& found, std
         }
     }
     const std::filesystem::path no_files;  // serie leżą tylko w bazie
-    if (auto r = infra::MediaStore(no_files, db).save_series(0, report); !r) {
+    if (auto r = infra::MediaStore(no_files, db).save_series(0, report, true); !r) {
         return std::unexpected(db::DbError{db::DbErrc::sql_error, 0, r.error().message});
     }
     auto tx = db.begin();

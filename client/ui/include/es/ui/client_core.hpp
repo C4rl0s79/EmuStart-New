@@ -400,8 +400,9 @@ private:
     ArtRun::Step art_step_;  // liczniki po ostatnim kroku
     SeriesRun::Step series_step_;
     QTimer* art_timer_ = nullptr;
-    bool art_busy_ = false;  // krok w wątku sieci
-    bool art_due_ = false;   // zlecone w czasie kroku
+    QTimer* steam_timer_ = nullptr;  // ponowne pytanie serwera o serie gier Steam
+    bool art_busy_ = false;          // krok w wątku sieci
+    bool art_due_ = false;           // zlecone w czasie kroku
     bool series_due_ = false;
     std::chrono::steady_clock::time_point art_resume_;  // przerwa po limicie dostawcy, gdy trwają serie
     bool art_over_ = false;                             // grafiki skończone, trwają jeszcze serie
