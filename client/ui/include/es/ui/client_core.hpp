@@ -261,8 +261,9 @@ private:
     void publishLibrary(bool force = false);
     void publishInstalled();
     void scanSteam();
-    // Dane gry ze sklepu Steam, gdy ich nie ma albo są stare (8-52); po nich strona gry od nowa.
-    void askSteamStore(const QString& gameId);
+    // Dane gry ze sklepu Steam, gdy ich nie ma albo są stare (8-52); po nich strona gry od nowa. Bez `gameId`
+    // następna zainstalowana gra w tle, jedna po drugiej (8-77).
+    void askSteamStore(const QString& gameId = {});
     void publishGroups();
     void syncCollections();
     void syncMedia();
@@ -460,6 +461,8 @@ private:
     QHash<QString, QString> logos_;
     bool logo_busy_ = false;
     std::int64_t steam_store_rest_ = 0;  // ms: do tej chwili sklep Steam odmawia (limit zapytań)
+    bool steam_store_busy_ = false;      // trwa pytanie w tle
+    bool steam_store_new_ = false;       // lista gier nie pokazuje jeszcze danych pobranych w tle
     std::unique_ptr<net::PublicHttpsClient> logo_http_;  // tylko w `back_net_`
     // Ilustracje serii z serwera, po jednej na przebieg pętli zdarzeń.
     std::unique_ptr<cli::app::SeriesArt> series_art_;

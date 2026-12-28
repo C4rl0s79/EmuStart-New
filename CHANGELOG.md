@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-77 — Opisy i daty gier Steam pobierane w tle
+
+Opis i data gry ze Steama pojawiały się dopiero po otwarciu jej strony. Do tego czasu gra nie miała właściwego miejsca w serii.
+
+- Program sam pyta sklep Steam o wszystkie zainstalowane gry, po jednej, z przerwą między pytaniami.
+- Podczas grania nie pyta. Gdy sklep odmówi, czeka i próbuje później.
+- Odpowiedź jest ważna 14 dni. Gra otwarta przez gracza jest pytana od razu, jak dotąd.
+- Lista gier odświeża się raz, gdy wszystko jest pobrane.
+- Do sklepu trafia tylko numer gry.
+
+Zakres systemowy: to samo pytanie i ten sam zapis co przy otwarciu strony gry. Dotyczy tylko gier ze Steama, bo o pozostałe dba serwer.
+
+Poprzednie wersje: przeczytane `library.py` i `launchbox.py` z `EmustartNXT/emustart`.
+
+- Pobieranie opisów w tle: przeniesione wcześniej, robi to serwer dla swoich gier.
+- Gry ze Steama w programie: nie było.
+
+U innych użytkowników: działa bez ustawień i bez klucza. Kto nie ma Steama, niczego nie zauważy.
+
 ### Plan: 8-76 — Gra z MAME i FBNeo na jednym kafelku
 
 Kto ma obie kolekcje automatów, widział tę samą grę dwa razy.

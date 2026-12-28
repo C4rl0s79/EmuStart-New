@@ -36,6 +36,7 @@ Konta mają tylko domownicy, ale system musi działać poza domem, jak dziś: pr
 - Token tożsamości przychodzi wprost z `oauth2.googleapis.com` po TLS, więc podpis nie jest sprawdzany (OpenID Connect Core §3.1.3.7 pkt 6); sprawdzane: wydawca, odbiorca, termin, `nonce`, potwierdzony e-mail.
 
 ## Historia zmian
+- 2026-12-28 (8-77, decyzja użytkownika): opisy i daty gier Steam klient pobiera także w tle, dla wszystkich zainstalowanych: jedna gra naraz, z przerwą między pytaniami, nigdy podczas gry. Odpowiedź jest ważna 14 dni.
 - 2026-12-28 (8-52): drugi wyjątek po stronie klienta: opis i data gry zainstalowanej przez Steam z `store.steampowered.com`, po otwarciu jej strony. Serwer tych gier nie zna. W zapytaniu jest tylko numer gry.
 - 2026-11-25: pierwsza wersja (LAN + Tailscale, bez portu publicznego).
 - 2026-12-23 (6b-16): `public.tunnel_host`. Połączenie z loopbacka na nasłuchu publicznym z tym `Host` to tunel: adres do limitów i blokad z `CF-Connecting-IP`, strefa publiczna, bez limitu połączeń na adres (zostaje łączny). Tunelu nie wolno kierować na nasłuch prywatny. IPv6 w strefie publicznej liczony po sieci /64.

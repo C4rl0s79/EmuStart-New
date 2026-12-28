@@ -1,8 +1,8 @@
 #pragma once
 
 // Opis, studio, data i gatunki gry Steam ze sklepu Steam (8-52): serwer tych gier nie zna. Bez klucza, tylko
-// numer gry w adresie. Trasa sklepu nie jest udokumentowana i ma limit zapytań, więc pytamy dopiero po
-// otwarciu strony gry, a odpowiedź zostaje w bazie klienta.
+// numer gry w adresie. Trasa sklepu nie jest udokumentowana i ma limit zapytań, więc pytamy o jedną grę naraz
+// (8-77: w tle o wszystkie zainstalowane), a odpowiedź zostaje w bazie klienta.
 
 #include "es/api/dto.hpp"
 #include "es/cli/app/art_provider.hpp"
@@ -32,6 +32,8 @@ struct SteamStoreEntry {
 };
 // nullopt = jeszcze niepytany.
 [[nodiscard]] std::optional<SteamStoreEntry> steam_store_entry(db::Database& db, const std::string& game_id);
+// Zainstalowana gra, o którą warto teraz zapytać: najpierw niepytane, potem najstarsza odpowiedź.
+[[nodiscard]] std::optional<std::string> next_steam_store(db::Database& db, std::int64_t now);
 [[nodiscard]] bool save_steam_store(db::Database& db, const std::string& game_id,
                                     const SteamStoreEntry& entry);
 

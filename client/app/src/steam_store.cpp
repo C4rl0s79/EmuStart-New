@@ -182,6 +182,17 @@ std::optional<SteamStoreEntry> steam_store_entry(db::Database& db, const std::st
     return out;
 }
 
+std::optional<std::string> next_steam_store(db::Database& db, std::int64_t now) {
+    auto s = db.prepare(
+        "SELECT l.game_id FROM library l LEFT JOIN steam_store s ON s.game_id = l.game_id "
+        "WHERE l.game_id LIKE 'steam:%' AND coalesce(s.fetched_at, 0) <= ?1 "
+        "ORDER BY coalesce(s.fetched_at, 0), l.sort_title LIMIT 1");
+    if (!s || !s->bind_int(1, now - kSteamStoreFresh) || !s->step().value_or(false)) {
+        return std::nullopt;
+    }
+    return s->column_text(0);
+}
+
 bool save_steam_store(db::Database& db, const std::string& game_id, const SteamStoreEntry& entry) {
     auto tx = db.begin();
     if (!tx) {
