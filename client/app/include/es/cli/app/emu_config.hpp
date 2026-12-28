@@ -21,13 +21,15 @@ namespace es::cli::app {
 // Czy emulator obsługuje playlisty wielopłytowe .m3u.
 [[nodiscard]] bool emu_supports_m3u(std::string_view exe_name);
 
-// Domyślny szablon argumentów (EMU_ARGS z EmuStartNXT). Placeholdery: %ROM%, %ROMDIR%, %SET%.
+// Domyślny szablon argumentów (EMU_ARGS z EmuStartNXT). Placeholdery: %ROM%, %ROMDIR%, %SET%,
+// %BIOSDIR%.
 [[nodiscard]] std::string_view default_emu_args_template(std::string_view family);
 
 // Rozwinięcie szablonu argumentów do listy argumentów procesu.
 // Gdy szablon nie zawiera %ROM% ani %SET%, pełna ścieżka ROM trafia na koniec.
 [[nodiscard]] std::vector<std::string> expand_emu_args(std::string_view args_template,
-                                                       const std::filesystem::path& rom_path);
+                                                       const std::filesystem::path& rom_path,
+                                                       const std::filesystem::path& bios_dir);
 
 // Domyślna polityka (RetroArch: klucze płaskie; pozostałe: "Sekcja|Klucz" = wartość),
 // w tym wyłączenie auto-updaterów (T-25).

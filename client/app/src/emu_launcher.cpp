@@ -239,7 +239,7 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
     if (fam == "xenia" && req.full_version) {
         spec.args.emplace_back("--license_mask=1");
     }
-    spec.args.append_range(expand_emu_args(default_emu_args_template(fam), target_rom));
+    spec.args.append_range(expand_emu_args(default_emu_args_template(fam), target_rom, req.bios_dir));
     if (fam == "xemu") {
         spec.args.back() = xemu_disc(target_rom);
     }

@@ -45,7 +45,7 @@ constexpr std::array<EmuArgEntry, 21> kEmuArgs{{
     {"ryujinx", "--fullscreen"},
     {"xemu", "-full-screen -dvd_path %ROM%"},
     {"shadps4", "--fullscreen true -g %ROM%"},
-    {"mame", "-rompath %ROMDIR% -skip_gameinfo %SET%"},
+    {"mame", "-rompath %ROMDIR%;%BIOSDIR%/mame/bios -skip_gameinfo %SET%"},
     {"flycast", "-config window:fullscreen=yes"},
     {"melonds", "-f"},
     {"xenia", "--fullscreen"},
@@ -113,7 +113,8 @@ std::string_view default_emu_args_template(std::string_view family) {
 }
 
 std::vector<std::string> expand_emu_args(std::string_view args_template,
-                                         const std::filesystem::path& rom_path) {
+                                         const std::filesystem::path& rom_path,
+                                         const std::filesystem::path& bios_dir) {
     const std::string rom_str = common::utf8_of(rom_path);
     const std::string rom_dir = common::utf8_of(rom_path.parent_path());
     const std::string set_name = common::utf8_of(rom_path.stem());
@@ -128,6 +129,7 @@ std::vector<std::string> expand_emu_args(std::string_view args_template,
         replace_all(tok, "%ROM%", rom_str);
         replace_all(tok, "%ROMDIR%", rom_dir);
         replace_all(tok, "%SET%", set_name);
+        replace_all(tok, "%BIOSDIR%", common::utf8_of(bios_dir));
         out.push_back(std::move(tok));
     }
     if (!has_rom && !has_set) {

@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-61 — pliki systemowe MAME z folderu BIOS serwera
+
+- MAME nie podaje spisu potrzebnych plików systemowych, więc klient nie dostawał żadnego. Serwer bierze ich nazwy z listy gier z automatów: to zestawy, z których gra korzysta, a które nie są jej rodzicem.
+- Pliki znalezione w folderze BIOS serwera (`mame`, `mame/bios`, `mame/roms`) trafiają do pakietu `bios:all` jako `mame/bios/<nazwa>`.
+- Rdzeń MAME w RetroArchu szuka tam sam. Samodzielny MAME dostaje ten folder w `-rompath`, po folderze gry.
+- Plik leżący obok gry działa jak dotąd i ma pierwszeństwo. W panelu to jedna pozycja na folder.
+
+Zakres systemowy: FinalBurn Neo ma w swoim spisie wszystkie potrzebne pliki i dostaje je już z `fbneo`. Starsze rdzenie MAME (2000–2016) chcą innych wersji plików, zostają bez zmian. Skan ROM-ów i folder z grami bez zmian.
+
+Poprzednie wersje: `emustart/scanner.py` (`_arcade_deps`) i `emustart/bios.py` z EmustartNXT.
+
+- Pliki systemowe i rodzic brane sprzed gry, z tego samego folderu: przeniesione wcześniej, bez zmian.
+- Lista plików rdzeni z `.info`: przeniesione wcześniej; dla MAME pusta, stąd ta zmiana.
+
+U innych użytkowników: kto trzyma pliki systemowe obok gier, nie zauważy różnicy. Kto trzyma je w folderze BIOS, nie musi ich kopiować.
+
 ### Plan: 8-60 — okładki z IGDB dla gier bez okładki
 
 Decyzja użytkownika: obecne okładki zostają. Okładka z IGDB trafia tylko do gier, które żadnej nie mają, i dostają ją też gracze bez własnych kluczy.
