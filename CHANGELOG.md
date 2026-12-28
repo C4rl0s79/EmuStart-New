@@ -9,8 +9,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 Audyt całego repozytorium znalazł brak zapisów gier w kopii zapasowej serwera i kilka mniejszych rzeczy.
 
-- Kopia zapasowa: do folderu wybranego w panelu trafiają też pliki zapisów gier, w podfolderze `zapisy-<numer serwera>`. Kopiowane są tylko nowe pliki. Znikają te, których baza serwera już nie zna. Panel mówi, co jest w kopii i jak ją przywrócić.
-- Zgubione zapisy: klient raz po uruchomieniu pyta serwer o wszystkie swoje zapisy i dosyła pliki, których serwer nie ma. Dotąd wysyłał je dopiero po zmianie zapisu.
+- Kopia zapasowa: do folderu wybranego w panelu trafiają też pliki zapisów gier, w podfolderze `zapisy-<numer serwera>`. Kopiowane są tylko nowe pliki. Zbędne znikają po 30 dniach. Panel mówi, co jest w kopii i jak ją przywrócić.
+- Zgubione zapisy: klient raz po uruchomieniu pyta serwer o wszystkie swoje zapisy i dosyła pliki, których serwer nie ma. Dotąd wysyłał je dopiero po zmianie zapisu. Zgubiony plik nie liczy się dwa razy do limitu konta.
 - Wybór grafiki: szukanie najbliższego tytułu nie pyta serwisu, który właśnie odmówił.
 - Pobieranie grafik: przerwa zgłoszona w kroku porzuconej rundy jest pamiętana.
 - Test pilnuje pełnej listy funkcji serwera dostępnych tylko dla administratora.

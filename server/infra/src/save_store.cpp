@@ -335,9 +335,13 @@ SaveResult<void> SaveStore::make_room(std::int64_t user, std::int64_t need, std:
 
 SaveResult<bool> SaveStore::needs_chunk(std::int64_t user, const std::string& sha, std::int64_t size,
                                         std::int64_t now) {
-    ES_TRY(
-        exec(*db_, "UPDATE save_chunks SET used_at = ?3 WHERE user_id = ?1 AND sha256 = ?2", {user, sha, now})
-            .transform_error(internal));
+    auto touched =
+        prepared(*db_, "UPDATE save_chunks SET used_at = ?3 WHERE user_id = ?1 AND sha256 = ?2 RETURNING 1",
+                 {user, sha, now});
+    const auto counted = detail::first_row(touched);  // zgubiony plik jest już w sumie konta
+    if (!counted || (*counted && !detail::run(touched))) {
+        return std::unexpected(SaveErrc::internal);
+    }
     const auto known = chunk(user, sha);
     if (!known) {
         return std::unexpected(known.error());
@@ -350,7 +354,7 @@ SaveResult<bool> SaveStore::needs_chunk(std::int64_t user, const std::string& sh
         return std::unexpected(SaveErrc::internal);
     }
     std::vector<std::string> gone;
-    ES_TRY(make_room(user, std::max<std::int64_t>(size, 4096), now, gone));
+    ES_TRY(make_room(user, *counted ? 0 : std::max<std::int64_t>(size, 4096), now, gone));
     ES_TRY(tx->commit().transform_error(internal));
     remove_files(user, gone);
     return true;

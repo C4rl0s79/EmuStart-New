@@ -100,13 +100,17 @@ def licences(build: Path) -> str:
            "które można podmienić. Źródła Qt: https://download.qt.io/archive/qt/", ""]
     parts: dict[tuple[str, str], set[str]] = {}
     texts: dict[str, str] = {}
+    used: set[str] = set()
     for bom in boms:
         doc = json.loads(bom.read_text(encoding="utf-8"))
         texts |= {x["licenseId"]: x["extractedText"] for x in doc.get("hasExtractedLicensingInfos", [])
                   if "Commercial" not in x["licenseId"]}
         for p in doc["packages"]:
             if "Attribution" in p["name"] or p["name"].startswith("Bundled"):
+                used |= set(re.findall(r"[A-Za-z0-9.+-]+", p.get("licenseConcluded", ""))) - {"AND", "OR", "WITH"}
                 parts.setdefault((p.get("licenseConcluded", ""), p.get("copyrightText", "")), set()).add(p["name"])
+    for name in sorted(used - texts.keys() - {"GPL-3.0-or-later", "GPL-2.0-or-later"}):  # są obok jako GPL-3.0 i -only
+        texts[name] = (own / "spdx" / f"{name}.txt").read_text(encoding="utf-8")
     out.append("==== Kod innych autorów w Qt ====")
     out += [f"\n{', '.join(sorted(names))}\nLicencja: {lic}\n{who}" for (lic, who), names in sorted(parts.items())]
     out += [f"\n---- {name} ----\n{text}" for name, text in sorted(texts.items())]

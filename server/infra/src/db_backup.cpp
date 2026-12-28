@@ -3,20 +3,25 @@
 #include "es/common/error_text.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/ct.hpp"
+#include "es/srv/infra/db_recovery.hpp"
 #include "es/srv/infra/sqlite.hpp"
 
 #include <archive.h>
 #include <archive_entry.h>
+#include <windows.h>
 
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
+#include <cstdint>
 #include <format>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <system_error>
 #include <tuple>
 #include <utility>
@@ -31,6 +36,27 @@ constexpr std::string_view kPrefix = "emustart-";
 constexpr std::string_view kSuffix = "Z.zip";
 constexpr std::size_t kBuffer = std::size_t{1} << 20U;
 constexpr std::string_view kStopped = "przerwane";
+constexpr const wchar_t* kUnused = L".zbedny";  // znak przy pliku zapisu, którego baza już nie zna
+constexpr std::chrono::days kUnusedKept{30};
+
+struct FileInfo {
+    std::int64_t size;
+    fs::file_time_type changed;
+};
+
+// Bez `fs::file_size` i `fs::last_write_time`: w STL dają fałszywy alarm clang-tidy (EnumCastOutOfRange).
+std::optional<FileInfo> info_of(const fs::path& file) {
+    WIN32_FILE_ATTRIBUTE_DATA d{};
+    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &d) == 0) {
+        return std::nullopt;
+    }
+    const auto join = [](DWORD high, DWORD low) {
+        return static_cast<std::int64_t>((std::uint64_t{high} << 32U) | low);
+    };
+    return FileInfo{join(d.nFileSizeHigh, d.nFileSizeLow),
+                    fs::file_time_type(fs::file_time_type::duration(
+                        join(d.ftLastWriteTime.dwHighDateTime, d.ftLastWriteTime.dwLowDateTime)))};
+}
 
 std::unexpected<std::string> fail(std::string message) {
     return std::unexpected(std::move(message));
@@ -392,46 +418,63 @@ std::expected<void, std::string> mirror_saves(const BackupSource& source, const 
                           s->column_int(2));
         }
     }
+    std::expected<void, std::string> result;  // pierwszy błąd; pozostałe pliki i tak idą do kopii
+    const auto failed = [&result](const fs::path& rel, const std::error_code& why) {
+        if (result) {
+            result = fail("kopiowanie zapisu gry " + common::utf8_of(rel) + " nie powiodło się" +
+                          (why ? ": " + common::error_text(why) : std::string()));
+        }
+    };
     std::error_code ec;
     for (const auto& [rel, expected] : known) {
         if (stop.stop_requested()) {
             return fail(std::string(kStopped));
         }
-        const auto size = fs::file_size(source.saves_dir / rel, ec);
-        if (ec || std::cmp_not_equal(size, expected)) {
+        const fs::path from = source.saves_dir / rel;
+        const fs::path kept = to / rel;
+        fs::remove(kept.native() + kUnused, ec);  // starsza baza wróciła do nowszej
+        const auto here = info_of(from);
+        if (!here || here->size != expected) {
             continue;  // zgubiony, obcięty albo właśnie usunięty: dobra kopia zostaje, a plik dośle klient
         }
-        if (fs::file_size(to / rel, ec) == size && !ec) {
+        if (const auto there = info_of(kept); there && there->size == expected) {
             continue;  // nazwa to suma treści
         }
-        fs::create_directories((to / rel).parent_path(), ec);
-        const TempFile tmp((to / rel).native() + L".tmp");
-        fs::copy_file(source.saves_dir / rel, tmp.path, ec);
-        if (ec == std::errc::no_such_file_or_directory && !fs::exists(source.saves_dir / rel)) {
+        fs::create_directories(kept.parent_path(), ec);
+        const TempFile tmp(kept.native() + L".tmp");
+        fs::copy_file(from, tmp.path, ec);
+        if (ec && !info_of(from)) {
             continue;
         }
-        if (ec || !same_content(source.saves_dir / rel, tmp.path, stop)) {
-            return fail(stop.stop_requested() ? std::string(kStopped)
-                                              : "kopiowanie zapisów gier nie powiodło się" +
-                                                    (ec ? ": " + common::error_text(ec) : std::string()));
+        if (ec || !same_content(from, tmp.path, stop) || !flush_file(tmp.path)) {
+            failed(rel, ec);
+            continue;
         }
-        fs::rename(tmp.path, to / rel, ec);
+        fs::rename(tmp.path, kept, ec);
         if (ec) {
-            return fail("kopiowanie zapisów gier: " + common::error_text(ec));
+            failed(rel, ec);
         }
     }
-    std::vector<fs::path> gone;
+    // Zbędny plik czeka 30 dni od oznaczenia: baza przywrócona ze starszej kopii nie zna nowszych zapisów, a
+    // starsze kopie bazy nadal wskazują te już usunięte.
+    std::vector<fs::path> unused;
     for (fs::recursive_directory_iterator it(to, ec), end; !ec && it != end; it.increment(ec)) {
-        std::error_code type;
-        if (it->is_regular_file(type) && it->path().stem().native().size() == 64 &&
+        if (it->path().filename().native().size() == 64 &&
             !known.contains(it->path().lexically_relative(to))) {
-            gone.push_back(it->path());
+            unused.push_back(it->path());
         }
     }
-    for (const fs::path& file : gone) {
-        fs::remove(file, ec);  // nieusunięty zniknie przy następnej kopii
+    for (const fs::path& file : unused) {
+        const fs::path mark(file.native() + kUnused);
+        const auto marked = info_of(mark);
+        if (!marked) {
+            std::ofstream{mark};  // nieudany zapis znaku: odliczanie zacznie następna kopia
+        } else if (fs::file_time_type::clock::now() - marked->changed > kUnusedKept) {
+            fs::remove(file, ec);
+            fs::remove(mark, ec);
+        }
     }
-    return {};
+    return result;
 }
 
 DbBackup::DbBackup(BackupSource source, std::optional<fs::path> folder, std::function<std::int64_t()> now,

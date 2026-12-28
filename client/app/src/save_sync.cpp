@@ -750,6 +750,7 @@ ClientResult<SaveCatchUp> SaveSync::catch_up(const fs::path& root, const std::st
     // Raz na uruchomienie także zapisy bez zmian: serwer po awarii dysku mógł je zgubić, a na ponowione
     // zgłoszenie znanej wersji odpowiada listą brakujących plików.
     const bool verify = !verified_.contains(account);
+    bool complete = true;
     const Stage told = stage ? stage : [](const std::string&) {};
     SaveCatchUp out;
     for (const SaveGame& game : games) {
@@ -766,17 +767,24 @@ ClientResult<SaveCatchUp> SaveSync::catch_up(const fs::path& root, const std::st
             }
             const auto local = scan(b, *base ? (*base)->files : Files{});
             const bool there = local && (!local->empty() || fs::exists(emptied_mark(b.dir), ec));
-            changed = changed || !local || (there && (!*base || !same_set(*local, (*base)->files)));
-            if (!verify || changed || !*base || local->empty()) {
+            const bool differs = !local || (there && (!*base || !same_set(*local, (*base)->files)));
+            changed = changed || differs;
+            if (!verify || differs || !*base || local->empty()) {
                 continue;
             }
             const auto sent = push(b, (*base)->version, *local, told);
             if (!sent && sent.error().code == ClientErrc::network) {
                 return std::unexpected(sent.error());
             }
-            if (sent && !*sent) {  // inna wersja na serwerze: starsza = baza z kopii, tej jeszcze nie zna
+            if (!sent) {
+                complete = false;  // np. pełny dysk serwera: sprawdzi następna wymiana
+            } else if (!*sent) {   // inna wersja na serwerze: starsza = baza z kopii, tej jeszcze nie zna
                 const auto current = current_of(b);
-                changed = current && current->id < (*base)->version;
+                changed = changed || (current && current->id < (*base)->version);
+            } else if (**sent != (*base)->version) {
+                if (auto r = remember(b, **sent, *local); !r) {
+                    return std::unexpected(std::move(r.error()));
+                }
             }
         }
         if (!changed) {
@@ -788,7 +796,9 @@ ClientResult<SaveCatchUp> SaveSync::catch_up(const fs::path& root, const std::st
         }
         ++(r && !*r ? out.done : out.left);  // błąd jednej gry nie zatrzymuje reszty
     }
-    verified_.insert(account);
+    if (complete) {
+        verified_.insert(account);
+    }
     return out;
 }
 
