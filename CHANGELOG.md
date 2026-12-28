@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-55 — rozpoznawanie gier we wspólnej części programu
+
+Decyzja użytkownika: serwer pobiera dane z IGDB i podaje je graczom. Ten krok tylko to przygotowuje i niczego nie zmienia w działaniu.
+
+- Dopasowanie tytułów, zapytania do IGDB i serie z Wikidaty przechodzą z klienta do `libs/catalog`.
+- Klient używa tego samego kodu co dotąd. Dostawcy z kluczem gracza (SteamGridDB, iiDB, TheGamesDB) zostają w kliencie.
+- Następny krok: zadanie serwera, które rozpoznaje serie i daty kluczem wpisanym w panelu.
+
+Zakres systemowy: jedna reguła dopasowania dla serwera i klienta zamiast drugiej kopii na serwerze. Baza, kontrakt i ekrany bez zmian.
+
+Poprzednie wersje: `emustart/igdbseries.py` z EmustartNXT.
+
+- Zapytania do IGDB robił serwer jednym zestawem kluczy: przeniesione w następnym kroku.
+- Klient dosyłał tylko tytuły, których serwer nie znał (Steam): przeniesione w osobnym kroku.
+- Tytuł dopasowany z progiem podobieństwa 0,80, bez modów i forków: jest już w przenoszonym kodzie.
+
+U innych użytkowników: bez zmian.
+
 ### Plan: 8-54 — ręczne przesuwanie gier w serii
 
 Decyzja użytkownika: przenieść z PyLinksDecka własną kolejność gier w serii.

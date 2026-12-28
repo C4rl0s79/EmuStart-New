@@ -84,6 +84,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
 | Wybór emulatora/rdzenia dla gry i zestaw środowisk konta | serwer `app/Runtime` | jedno miejsce, klient dostaje listę pakietów |
 | Wymagane ustawienia emulatora (polityka z typami i zakazami) | serwer (dane) | klient tylko nakłada (ADR 0004) |
 | Kanonizacja, hash, walidacja EsManifest/EsIndex | `libs/manifest` (oba) | jeden kod |
+| Rozpoznanie gry po tytule i numerze sklepu, serie z IGDB i Wikidaty | `libs/catalog` (oba) | jeden kod |
 | Wybór jednostek (języki, DLC), scalanie z kolizjami, **diff** | `libs/manifest`, woła **klient** | ADR 0002 |
 | Czy pakiet się zmienił (porównanie `index_sha256`) | serwer (`/updates/check`) | bezstanowo |
 | Opisy: odwołania, priorytet, sanityzacja do bloków | serwer `gog` + `app/Descriptions` | ADR 0012 |
@@ -295,7 +296,7 @@ Reguły:
 ```
 /CMakeLists.txt  CMakePresets.json  vcpkg.json  vcpkg-configuration.json  .clang-format  .clang-tidy
 /cmake/                 toolchain, opcje ostrzeżeń, sanitizery
-/libs/{common,crypto,manifest,api,net}/{include,src,tests}
+/libs/{common,crypto,manifest,api,net,catalog}/{include,src,tests}
 /server/{domain,infra,gog,emu,media,gog_adopt,app,http,admin_ipc,main,helpers}/
 /server/data/           systems.json, emulators.json (z regułami stanów zapisu), cores.json, extras-rules.json,
                         redist-allowlist.json (dane, nie kod)
