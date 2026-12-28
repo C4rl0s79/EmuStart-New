@@ -762,7 +762,7 @@ Window {
                 a.push({label: "ANULUJ", primary: false, run: function () { AdminState.jobAction(row.id, "cancel") }})
             return a
         case "roots":
-            var r = []
+            var r = row.kind === "roms" ? [{label: "SKANUJ", primary: true, run: function () { AdminState.scanRoot(row.id) }}] : []
             r.push({label: root.confirmRoot === row.id ? "POTWIERDŹ USUNIĘCIE" : "USUŃ", primary: false,
                     run: function () {
                         if (root.confirmRoot === row.id) { AdminState.deleteRoot(row.id); root.confirmRoot = -1 }

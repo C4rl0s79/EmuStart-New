@@ -26,16 +26,17 @@ FocusScope {
     readonly property int errorGames: visible ? AdminState.goggames.filter(function (g) { return g.state === "failed" }).length : 0
     readonly property var planRows: visible ? AdminState.goggames.map(function (g) {
         var st = String(g.state || "")
+        // Komplet danych w magazynie też wymaga wykonania planu: dopiero ono udostępnia grę klientom (8-49).
         var allOnDisk = g.downloadRaw === 0 && (st === "update_available" || st === "not_ingested")
         var planText = st === "ingested" ? "aktualna"
-                       : allOnDisk ? "na dysku (0 B)"
+                       : allOnDisk ? "do udostępnienia (0 B)"
                        : st === "update_available" ? "plan aktualizacji gotowy"
                        : st === "ingesting" ? "aktualizacja w toku"
                        : st === "queued" ? "w kolejce"
                        : st === "failed" ? String(g.stateText || "błąd")
                        : st === "excluded" ? "pominięta"
                        : "nowa archiwizacja"
-        var canDownload = !allOnDisk && (st === "update_available" || st === "failed" || st === "not_ingested")
+        var canDownload = st === "update_available" || st === "failed" || st === "not_ingested"
         var dlText = g.downloadBytes && g.downloadBytes !== "—" ? String(g.downloadBytes)
                      : st === "ingested" ? "0 B"
                      : canDownload ? String(g.size || "—") : "—"

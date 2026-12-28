@@ -296,6 +296,13 @@ TEST_CASE("Panel: korzenie biblioteki - walidacja sciezki, jeden gog, zagniezdze
     CHECK(f.admin.library_roots().value().items.size() == 2);
     CHECK(f.audit_count("library_root.create") == 2);
 
+    // 8-49: skan całego folderu na żądanie; drugi raz to samo zadanie, folder GOG nie jest skanowany.
+    const auto scan = f.admin.scan_library_root(roms->id, kActor);
+    REQUIRE(scan.has_value());
+    CHECK(f.admin.scan_library_root(roms->id, kActor).value() == *scan);
+    CHECK(code_of(f.admin.scan_library_root(gog->id, kActor)) == ErrorCode::validation_failed);
+    CHECK(code_of(f.admin.scan_library_root(999, kActor)) == ErrorCode::not_found);
+
     // Korzeń bez zaindeksowanych plików znika z panelu.
     CHECK(f.admin.delete_library_root(roms->id, kActor).has_value());
     CHECK(code_of(f.admin.delete_library_root(roms->id, kActor)) == ErrorCode::not_found);

@@ -1028,10 +1028,10 @@ paths:
         - Indeksowanie na miejscu, bez kopii: nowy plik (ścieżka nieznana w `root_file_paths`; hardlink do znanego obiektu tylko dopisuje ścieżkę, ADR 0021) → jeden odczyt liczy CRC32, SHA-1, SHA-256 pliku i SHA-256 chunków 1 MiB; chunki mają lokalizację `root_file` (plik + offset), dane zostają w pliku.
         - Tylko dodawanie (PODSUMOWANIE część 7, pkt 1): plik znany o tym samym `(size, mtime_ns)` jest pomijany; zmieniony `size`/`mtime_ns` → stan `changed`, ponowne hashowanie i nowa wersja pakietu z wpisem w `audit_log`; brak pliku → stan `missing`, gra zostaje, serwowanie jej chunków zwraca 404 i alarm w panelu.
         - Serwer nigdy nie zapisuje, nie zmienia ani nie usuwa plików w korzeniu ROM-ów.
-        - Skan tego korzenia już trwa → 409. Korzeń `gog` → 422.
+        - Skan tego korzenia już czeka albo trwa → 202 z tym samym zadaniem. Korzeń `gog` → 422.
       x-es-requires: {auth: local}
       x-es-max-body: 0
-      x-es-errors: [not_found, conflict, validation_failed]
+      x-es-errors: [not_found, validation_failed]
       parameters:
         - $ref: 'openapi.yaml#/components/parameters/LibraryRootIdPath'
       responses:
@@ -1041,7 +1041,6 @@ paths:
             application/json:
               schema: {$ref: 'openapi.yaml#/components/schemas/JobsCreated'}
         '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
-        '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
         '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
