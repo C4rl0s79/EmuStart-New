@@ -113,7 +113,11 @@ TEST_CASE("8-52: dane sklepu zostaja w bazie i daja grze rok", "[fast][client]")
     CHECK(cache.find(game.id).value()->year == 2011);
     CHECK_FALSE(cache.find(other.id).value()->year.has_value());
 
+    // 8-77: najpierw niepytana, potem najstarsza; świeżych nie pytamy.
+    CHECK(app::next_steam_store(db, app::kSteamStoreFresh) == other.id);
     REQUIRE(app::save_steam_store(db, other.id, {.fetched_at = 8, .details = std::nullopt}));
+    CHECK_FALSE(app::next_steam_store(db, app::kSteamStoreFresh + 6).has_value());
+    CHECK(app::next_steam_store(db, app::kSteamStoreFresh + 8) == game.id);
     REQUIRE(app::steam_store_entry(db, other.id).has_value());
     CHECK_FALSE(app::steam_store_entry(db, other.id)->details.has_value());
 }

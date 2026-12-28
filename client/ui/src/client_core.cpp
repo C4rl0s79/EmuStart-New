@@ -3050,6 +3050,7 @@ void ClientCore::scanSteam() {
         publishLibrary(true);
         syncArt();
     }
+    askSteamStore();
 }
 
 app::ClientResult<app::GameView> ClientCore::viewOf(db::Database& db, Services& s, const std::string& game) {
@@ -3079,14 +3080,25 @@ app::ClientResult<app::GameView> ClientCore::viewOf(db::Database& db, Services& 
 
 void ClientCore::askSteamStore(const QString& gameId) {
     using Got = std::expected<bool, app::ArtFail>;  // true = nowe dane
+    const bool all = gameId.isEmpty();
+    if (!link_ || QDateTime::currentMSecsSinceEpoch() < steam_store_rest_ ||
+        (all && (steam_store_busy_ || playing_))) {
+        return;
+    }
+    steam_store_busy_ = steam_store_busy_ || all;
     const int turn = page_;
     ask(
         back_net_,
-        [this, turn, game = utf8(gameId)](Link& l) -> Got {
+        [this, turn, all, wanted = utf8(gameId)](Link& l) -> Got {
             const std::int64_t now = QDateTime::currentMSecsSinceEpoch();
+            const auto next = all ? app::next_steam_store(l.back_db, now) : std::optional(wanted);
+            if (!next) {
+                return false;
+            }
+            const std::string& game = *next;
             const auto known = app::steam_store_entry(l.back_db, game);
             const auto item = infra::LibraryCache(l.back_db).find(game);
-            if (turn != page_ || !item || !*item ||
+            if ((!all && turn != page_) || !item || !*item ||
                 (known && now - known->fetched_at < app::kSteamStoreFresh)) {
                 return false;
             }
@@ -3104,14 +3116,34 @@ void ClientCore::askSteamStore(const QString& gameId) {
             if (!*found && known) {
                 *found = known->details;  // gra znikła ze sklepu: stary opis zostaje
             }
-            return app::save_steam_store(l.back_db, game, {now, std::move(*found)});
+            if (!app::save_steam_store(l.back_db, game, {now, std::move(*found)})) {
+                return std::unexpected(app::ArtFail{});
+            }
+            return true;
         },
-        [this, turn, gameId](const Got& got) {
+        [this, turn, all, gameId](const Got& got) {
+            steam_store_busy_ = steam_store_busy_ && !all;
             if (!got) {
-                if (got.error().why == app::ArtFail::Why::limited) {
-                    steam_store_rest_ = QDateTime::currentMSecsSinceEpoch() +
-                                        std::chrono::milliseconds(got.error().retry_after).count();
+                const bool limited = got.error().why == app::ArtFail::Why::limited;
+                if (limited || all) {  // w tle każda odmowa przerywa na chwilę całą kolejkę
+                    const auto rest = std::max<std::chrono::milliseconds>(
+                        limited ? std::chrono::milliseconds(got.error().retry_after)
+                                : std::chrono::milliseconds(0),
+                        all ? std::chrono::minutes(10) : std::chrono::minutes(0));
+                    steam_store_rest_ = QDateTime::currentMSecsSinceEpoch() + rest.count();
                 }
+            }
+            if (all) {
+                steam_store_new_ = steam_store_new_ || got.value_or(false);
+                if (got.value_or(false)) {
+                    // Sklep przyjmuje około 200 pytań na 5 minut z jednego adresu.
+                    QTimer::singleShot(std::chrono::seconds(3), this, [this] { askSteamStore(); });
+                } else if (std::exchange(steam_store_new_, false)) {
+                    publishLibrary(true);  // raz na koniec: lista bywa długa
+                }
+                return;
+            }
+            if (!got) {
                 return;  // strona zostaje, jaka była; następna próba po ponownym otwarciu
             }
             if (*got) {
@@ -3156,8 +3188,7 @@ void ClientCore::openGame(const QString& gameId) {
                 return;
             }
             publishGame(gameId, *p->view, p->saves);
-            if (gameId.startsWith(QStringLiteral("steam:")) &&
-                QDateTime::currentMSecsSinceEpoch() >= steam_store_rest_) {
+            if (gameId.startsWith(QStringLiteral("steam:"))) {
                 askSteamStore(gameId);
             }
         });
