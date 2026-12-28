@@ -26,6 +26,7 @@ struct RomFile {
     std::optional<crypto::Sha256Digest> sha256;
     std::uint64_t size = 0;
     std::filesystem::path path;
+    std::filesystem::path root;  // folder biblioteki, w którym leży `path`
     std::int64_t mtime_ns = 0;
     std::uint64_t volume = 0;
     std::array<std::byte, 16> file_id{};
@@ -36,6 +37,9 @@ struct RomFile {
 [[nodiscard]] std::expected<std::vector<RomFile>, std::string> rom_files(db::Database& db,
                                                                          std::int64_t variant_id,
                                                                          std::int64_t object_id = 0);
+
+// Plik zmieniony po skanie dostaje bieżący rozmiar, datę i numer, więc gra pobiera się od razu (8-63).
+void refresh_rom_files(db::Database& db, std::vector<RomFile>& files, std::int64_t now_ms);
 
 enum class RomReadiness { missing, preparing, failed, ready };
 

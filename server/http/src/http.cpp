@@ -1066,12 +1066,15 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
                         return problem(ErrorCode::validation_failed, "ROM object");
                     }
                 }
-                const auto files = emu::rom_files(*emu_db_, *variant, object);
+                auto files = emu::rom_files(*emu_db_, *variant, object);
                 if (!files) {
                     return problem(ErrorCode::internal);
                 }
                 if (files->empty()) {
                     return problem(object ? ErrorCode::version_gone : ErrorCode::not_found);
+                }
+                if (wanted == "files") {
+                    emu::refresh_rom_files(*emu_db_, *files, now_());
                 }
                 boost::json::array listing;
                 for (const auto& f : *files) {
@@ -1093,9 +1096,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
                             return *file.in && f.unchanged();
                         });
                         if (!current) {
-                            return problem(ErrorCode::conflict,
-                                           "plik gry zmienił się od ostatniego skanu. Uruchom skanowanie "
-                                           "gier w panelu serwera.");
+                            return problem(ErrorCode::version_gone);  // klient pobierze spis od nowa
                         }
                         Response res{bhttp::status::ok, 11};
                         res.set(bhttp::field::accept_ranges, "bytes");

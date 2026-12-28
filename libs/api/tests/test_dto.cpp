@@ -317,8 +317,8 @@ TEST_CASE("DTO round-trip: zadania i ustawienia panelu", "[fast][dto][admin]") {
                   1000,
                   2000};
     check_round_trip(job, parse_job);
-    check_round_trip(JobPage{{job, Job{8, ServerJobKind::rom_index, "12", ServerJobState::queued, 5, 0,
-                                       std::nullopt, 0, 0, std::nullopt, std::nullopt, 1, 1}},
+    check_round_trip(JobPage{{job, Job{8, ServerJobKind::rom_index, "checksums", ServerJobState::queued, -1,
+                                       0, std::nullopt, 0, 0, std::nullopt, std::nullopt, 1, 1}},
                              std::nullopt},
                      parse_job_page);
     check_round_trip(JobCreate{ServerJobKind::gc, std::nullopt}, parse_job_create);

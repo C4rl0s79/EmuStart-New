@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -139,6 +140,58 @@ TEST_CASE("Direct ROM: metadata and background checksums without packaging", "[f
     CHECK(step.finished);
     CHECK(r.number("SELECT count(*) FROM file_objects WHERE state = 'changed' "
                    "AND id IN (SELECT object_id FROM rom_files)") == 0);
+}
+
+TEST_CASE("8-63: skan w trakcie liczenia nie gubi sumy duzego pliku", "[fast][server][emu]") {
+    Rom r;
+    r.file("psx/Game.bin", std::string(5U << 20U, 'a'));
+    r.file("psx/Game.cue", "FILE \"Game.bin\" BINARY");
+    r.scan();
+    // Kroki z zerowym budżetem: skan kończy się po każdym z nich.
+    for (int i = 0; i < 12; ++i) {
+        REQUIRE(r.packager.checksum_step(++r.clock, 0ms).has_value());
+        r.packager.restart_checksums();
+    }
+    CHECK(r.number("SELECT count(*) FROM file_objects WHERE state = 'changed' "
+                   "AND id IN (SELECT object_id FROM rom_files)") == 0);
+}
+
+TEST_CASE("8-63: plik podmieniony po skanie to nowa wersja, a dowiazanie folderu nie wchodzi",
+          "[fast][server][emu]") {
+    Rom r;
+    r.file("psx/Gra/Game.chd", "stara wersja");
+    r.scan();
+    const auto variant = r.number("SELECT id FROM rom_variants");
+    auto files = rom_files(r.db, variant).value();
+    REQUIRE(files.size() == 1);
+    const auto path = files.front().path;
+    const auto version = files.front().version();
+    refresh_rom_files(r.db, files, ++r.clock);
+    CHECK(files.front().version() == version);
+
+    // Ten sam rozmiar i ta sama data, inny plik.
+    const auto date = fs::last_write_time(path);
+    const auto other = path.parent_path() / "inny";
+    std::ofstream(other, std::ios::binary) << "nowa  wersja";
+    fs::last_write_time(other, date);
+    fs::remove(path);
+    fs::rename(other, path);
+    CHECK_FALSE(files.front().unchanged());
+    refresh_rom_files(r.db, files, ++r.clock);
+    CHECK(files.front().unchanged());
+    CHECK(files.front().version() != version);
+    CHECK(rom_files(r.db, variant).value().front().version() == files.front().version());
+
+    // Folder gry zamieniony na dowiązanie poza bibliotekę: rekord zostaje, plik nie jest wydawany.
+    const auto outside = files.front().root.parent_path() / "poza biblioteka";
+    fs::rename(path.parent_path(), outside);
+    std::ofstream(outside / "Game.chd", std::ios::binary) << "cudzy plik";
+    const std::string link =
+        "mklink /J \"" + path.parent_path().string() + "\" \"" + outside.string() + "\" >nul";
+    REQUIRE(std::system(link.c_str()) == 0);  // NOLINT(cert-env33-c): test tworzy junction narzędziem systemu
+    refresh_rom_files(r.db, files, ++r.clock);
+    CHECK_FALSE(files.front().unchanged());
+    fs::remove(path.parent_path());  // samo dowiązanie
 }
 
 TEST_CASE("6b-10b: pakiet rom na zadanie - paczki, chunki z pliku, bez wierszy w chunks",

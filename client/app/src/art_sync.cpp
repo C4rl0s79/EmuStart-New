@@ -460,6 +460,7 @@ ClientResult<void> ArtSync::check_files() {
         }
     }
     std::error_code ec;
+    std::filesystem::create_directory(dir_, ec);  // usunięty folder; niedostępny odrzuci sprawdzenie niżej
     for (const auto& sha : known) {
         if (!crypto::sha256_from_hex(sha)) {
             return fail(ClientErrc::storage, "grafiki: nieprawidłowy identyfikator");

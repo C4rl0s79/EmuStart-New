@@ -7,6 +7,7 @@
 #include "es/srv/infra/library_store.hpp"
 
 #include <atomic>
+#include <fstream>
 #include <latch>
 #include <thread>
 
@@ -180,12 +181,13 @@ TEST_CASE("7-5: brakujace grafiki znalezione, pobrane i widoczne dla drugiego ko
           covers.at("gog:1").sha256);
     CHECK(r.files == 4);
 
-    // Brak katalogu (np. odłączony wolumen) nie kasuje indeksu. Brak plików w dostępnym katalogu już tak.
+    // Niedostępny katalog nie kasuje indeksu. Usunięty wraca, a pliki pobierają się ponownie (8-63).
     std::filesystem::remove_all(r.images);
+    std::ofstream(r.images) << "plik zamiast katalogu";
     auto unavailable = r.sync(other, false);
     CHECK_FALSE(unavailable.begin().has_value());
     CHECK(app::ArtSync::pictures(other, api::MediaKind::cover).value().contains("gog:1"));
-    std::filesystem::create_directories(r.images);
+    std::filesystem::remove(r.images);
     auto repair = r.sync(other, false);
     REQUIRE(repair.begin().value());
     CHECK(drain(repair).done);
