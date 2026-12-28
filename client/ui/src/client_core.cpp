@@ -481,6 +481,7 @@ void ClientCore::openAccount() {
     }
     if (keys) {
         keys_.emplace(std::move(*keys));
+        keys_claimed_ = !verifying_account_ || !app::has_owner(*keys_);
     }
     publishPlayer();
     publishSettings();
@@ -808,6 +809,7 @@ bool ClientCore::confirmAccount() {
     account_id_ = session_->user_id();
     if (keys_ && account_id_ != 0) {
         const auto claimed = app::claim_keys(*keys_, {session_->identity().server_id, account_id_}, login);
+        keys_claimed_ = claimed.has_value();
         if (!claimed) {
             account_id_ = 0;  // klucze zostają tutaj: nie wiadomo, czyje są
             publishVault(QStringLiteral("Nie da się zapisać kluczy na dysku tego komputera."), true);
@@ -993,11 +995,27 @@ void ClientCore::publishArtSources(const QString& provider, const QString& messa
     emit artSourcesLoaded(out);
 }
 
+// Po połączeniu od nowa w sejfie mogą jeszcze leżeć klucze poprzedniej osoby.
+bool ClientCore::keysMine(const QString& provider) {
+    if (keys_claimed_) {
+        return true;
+    }
+    publishArtSources(provider,
+                      online_ ? QStringLiteral("Nie da się zapisać kluczy na dysku tego komputera. Zwolnij "
+                                               "miejsce i uruchom program ponownie.")
+                              : QStringLiteral("Najpierw połącz się z serwerem."),
+                      true);
+    return false;
+}
+
 void ClientCore::setArtKey(const QString& provider, const QString& key) {
     const auto id = api::parse<api::ArtProvider>(utf8(provider));
     if (!id || !keys_) {
         publishArtSources(provider, QStringLiteral("Nie da się otworzyć pliku kluczy na tym komputerze."),
                           true);
+        return;
+    }
+    if (!keysMine(provider)) {
         return;
     }
     const int turn = ++key_try_[provider];
@@ -1014,7 +1032,7 @@ void ClientCore::setArtKey(const QString& provider, const QString& key) {
     };
     away(player_net_, work,
          [this, provider, turn, id = *id, value = storage::SecretValue(utf8(key.trimmed())), r] {
-             if (key_try_.value(provider) != turn || !keys_) {
+             if (key_try_.value(provider) != turn || !keys_ || !keysMine(provider)) {
                  return;  // klucz zmieniony albo usunięty w czasie sprawdzania
              }
              if (*r == app::KeyCheck::saved && !keys_->set(app::art_key_name(id), value)) {
@@ -1413,6 +1431,9 @@ void ClientCore::raLogout() {
 }
 
 void ClientCore::removeArtKey(const QString& provider) {
+    if (!keysMine(provider)) {
+        return;
+    }
     ++key_try_[provider];
     const auto id = api::parse<api::ArtProvider>(utf8(provider));
     const bool ok = id && keys_ && keys_->erase(app::art_key_name(*id));
@@ -2845,6 +2866,7 @@ void ClientCore::enrolled(const infra::DeviceIdentity& id) {
             return;
         }
         verifying_account_ = true;
+        keys_claimed_ = false;
     }
     if (auto saved = infra::save_device(client_root_->device_file(), id); !saved) {
         emit enrollFailed(QStringLiteral("Nie da się zapisać pliku urządzenia: ") +

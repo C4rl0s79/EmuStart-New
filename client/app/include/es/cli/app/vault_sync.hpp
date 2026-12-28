@@ -31,6 +31,7 @@ struct VaultState {
     std::optional<crypto::SecretKey> key;
     std::optional<api::SecretVault> base;  // ostatnia uzgodniona; brak po podaniu kodu, a przed uzgodnieniem
     bool fresh = false;                    // nowa paczka, której serwer jeszcze nie potwierdził
+    std::string replaces;                  // przy `fresh`: paczka zastąpiona, gdy serwer przyjmie nową
     std::vector<std::string> retired;      // numery paczek zastąpionych: ich powrót to cofnięty serwer
     VaultRecords local;                    // klucze serwisów z tego komputera
 };
@@ -60,6 +61,8 @@ struct VaultMerge {
 // zapisu, inaczej czy klucze się zmieniły.
 [[nodiscard]] std::optional<bool> claim_keys(storage::SecretStore& keys, const VaultOwner& owner,
                                              std::string_view login);
+
+[[nodiscard]] bool has_owner(const storage::SecretStore& keys);  // już kiedyś przypisane do konta
 
 // Stan z sejfu tego komputera. Paczka innego konta albo serwera jest pomijana.
 [[nodiscard]] VaultState load_vault(const storage::SecretStore& keys, const VaultOwner& owner);

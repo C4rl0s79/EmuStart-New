@@ -358,6 +358,7 @@ private:
     using VaultResult = cli::app::ClientResult<cli::app::VaultSync>;
     // `work` z siecią i liczeniem klucza poza wątkiem poleceń; kolejne prośby czekają na poprzednią. `false`
     // = brak połączenia, komunikat jest już pokazany.
+    bool keysMine(const QString& provider);
     bool vaultDo(std::function<VaultResult(Link&, const cli::app::VaultState&)> work,
                  std::function<void(const VaultResult&)> done);
     void vaultNext();
@@ -439,6 +440,7 @@ private:
     bool series_art_busy_ = false;
     std::size_t series_art_total_ = 0;          // 0 = nic się nie pobiera
     std::optional<storage::SecretStore> keys_;  // brak = plik uszkodzony albo z innego komputera
+    bool keys_claimed_ = true;                  // false = mogą być jeszcze poprzedniej osoby
     std::int64_t account_id_ = 0;               // 0 = jeszcze nie wiadomo, czyje to konto
     std::optional<cli::app::VaultStatus> vault_status_;
     std::vector<std::string> vault_conflicts_;
