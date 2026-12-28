@@ -986,6 +986,20 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
     CHECK(call_rt(bhttp::verb::put, "/api/v1/me/systems/nes/emulator", pick).result_int() == 204);
     CHECK(call_rt(bhttp::verb::put, "/api/v1/me/systems/snes/emulator", pick).result_int() == 404);
 
+    // Rdzeń z listy, którego serwer jeszcze nie ma: wybór zapisany, pobranie zlecone raz.
+    REQUIRE(s.db.execute("INSERT INTO cores(name, display, systems_json) VALUES('nowy', 'Nowy', '[\"nes\"]')")
+                .has_value());
+    REQUIRE(s.db.execute("INSERT INTO libretro_snapshot VALUES('nowy', 'x', '', '', 0, 1)").has_value());
+    REQUIRE(s.db.execute("INSERT INTO system_defaults(system_id, choice_key, priority) "
+                         "VALUES('nes', 'core:nowy', 9999)")
+                .has_value());
+    const std::string wanted = R"({"choice":{"emulator":"retroarch","core":"nowy","channel":"nightly"}})";
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/systems/nes/emulator", wanted).result_int() == 204);
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/systems/nes/emulator", wanted).result_int() == 204);
+    CHECK(s.db.query_text("SELECT count(*) FROM jobs WHERE target = 'want:nowy'").value() == "1");
+    CHECK(call_rt(bhttp::verb::put, "/api/v1/me/systems/nes/emulator", pick).result_int() == 204);
+    CHECK(s.db.query_text("SELECT count(*) FROM jobs WHERE target LIKE 'want:%'").value() == "1");
+
     // GET /api/v1/games/{id}: wersje i wybór konta.
     const auto details = [&] {
         const Response r = call_rt(bhttp::verb::get, "/api/v1/games/emu:nes:0123456789abcdef");

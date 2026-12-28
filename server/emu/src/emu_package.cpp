@@ -9,6 +9,8 @@
 #include "es/srv/emu/bios_store.hpp"
 #include "es/srv/emu/emu_check.hpp"
 
+#include <windows.h>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -34,6 +36,23 @@ constexpr std::array<std::string_view, 6> kCommonKeep{"portable.txt", "portable.
 
 char lower(char c) {
     return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+}
+
+// Nie ładuj biblioteki na serwerze. Sam adres katalogu buildbota nie gwarantuje architektury DLL.
+bool x64_library(const fs::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (!input.read(reinterpret_cast<char*>(&dos), sizeof(dos)) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
+        dos.e_lfanew < static_cast<LONG>(sizeof(dos))) {
+        return false;
+    }
+    input.seekg(dos.e_lfanew);
+    return input.read(reinterpret_cast<char*>(&nt), sizeof(nt)) && nt.Signature == IMAGE_NT_SIGNATURE &&
+           nt.FileHeader.Machine == IMAGE_FILE_MACHINE_AMD64 &&
+           (nt.FileHeader.Characteristics & IMAGE_FILE_DLL) != 0 &&
+           nt.FileHeader.SizeOfOptionalHeader >= sizeof(IMAGE_OPTIONAL_HEADER64) &&
+           nt.OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC;
 }
 
 bool glob(std::string_view pat, std::string_view s) {
@@ -210,6 +229,10 @@ std::expected<std::optional<Source>, std::string> core_source(db::Database& db,
     s.only_file = capsimg ? "capsimg.dll" : core + "_libretro.dll";
     const auto def = std::ranges::find(catalog.cores, core, &CoreDef::name);
     s.title = def == catalog.cores.end() ? core : def->display;
+    auto display = db.prepare("SELECT display FROM cores WHERE name=?1");
+    if (display && display->bind_text(1, core) && display->step().value_or(false)) {
+        s.title = display->column_text(0);
+    }
     std::error_code ec;
     // Wersje `nightly-RRRRMMDD` sortują się po nazwie; capsimg ma jedno wydanie naraz.
     for (const auto& e : fs::directory_iterator(download_dir(dir, "core:" + core, {}), ec)) {
@@ -362,6 +385,7 @@ std::expected<std::string, std::string> package_item(db::Database& db, infra::Co
         return std::unexpected(unpacked.error());
     }
 
+    bool broken = false;  // pobrany plik do niczego: bez usunięcia ponowne wybranie trafiałoby na niego
     auto build = [&]() -> std::expected<std::size_t, std::string> {
         std::vector<manifest::File> files;
         for (const fs::path& p : app::DbLock::unlocked([&] { return files_under(root); })) {
@@ -371,6 +395,10 @@ std::expected<std::string, std::string> package_item(db::Database& db, infra::Co
                 const std::string name = common::utf8_of(p.filename());
                 if (!files.empty() || !std::ranges::equal(name, s.only_file, {}, lower, lower)) {
                     continue;
+                }
+                if (item.core != kCapsimg && !app::DbLock::unlocked([&] { return x64_library(p); })) {
+                    broken = true;
+                    return std::unexpected("rdzeń nie jest biblioteką Windows x86_64");
                 }
                 rel = s.only_file;
             }
@@ -410,7 +438,7 @@ std::expected<std::string, std::string> package_item(db::Database& db, infra::Co
     auto built = build();
     app::DbLock::unlocked([&] {
         fs::remove_all(work, ec);
-        if (built) {
+        if (built || broken) {
             fs::remove_all(s.archive.parent_path(), ec);
         }
     });

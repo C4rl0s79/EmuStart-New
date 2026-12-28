@@ -208,6 +208,7 @@ struct SystemOption {
     api::EmulatorOption option;
     api::EmulatorFamily family = api::EmulatorFamily::retroarch;
     bool available = false;
+    bool downloadable = false;
     bool by_admin = false;  // wybrany w panelu inny niż pierwszy z katalogu
 };
 
@@ -218,9 +219,12 @@ std::expected<std::vector<SystemOption>, ServiceError> system_options(db::Databa
         "SELECT d.choice_key, COALESCE(e.id, 'retroarch'), COALESCE(e.display, c.display, d.choice_key), "
         "COALESCE(e.family, 'retroarch'), COALESCE(e.source_type = 'buildbot_nightly', 1), "
         "a.choice_key IS NOT NULL AND d.priority > (SELECT MIN(priority) FROM system_defaults "
-        "WHERE system_id = ?1) "
+        "WHERE system_id = ?1), l.active, l.experimental, "
+        "(SELECT j.state FROM jobs j WHERE j.target='want:' || c.name AND "
+        "j.kind IN ('emu_check','emu_ingest') ORDER BY j.id DESC LIMIT 1) "
         "FROM system_defaults d LEFT JOIN emulators e ON 'emu:' || e.id = d.choice_key "
-        "LEFT JOIN cores c ON 'core:' || c.name = d.choice_key "
+        "LEFT JOIN cores c ON d.choice_key LIKE 'core:%' AND c.name = substr(d.choice_key,6) "
+        "LEFT JOIN libretro_snapshot l ON l.name = c.name "
         "LEFT JOIN system_choice a ON a.system_id = d.system_id AND a.choice_key = d.choice_key "
         "WHERE d.system_id = ?1 ORDER BY a.choice_key IS NULL, d.priority, d.choice_key LIMIT 32");
     auto has = db.prepare("SELECT 1 FROM package_versions WHERE package_id = ?1 AND state = 'current'");
@@ -265,6 +269,26 @@ std::expected<std::vector<SystemOption>, ServiceError> system_options(db::Databa
             return std::unexpected(ready.error());
         }
         o.available = *ready && (!core || *retroarch);
+        o.downloadable = core && st->column_int(6) == 1;
+        if (o.downloadable) {
+            if (st->column_int(7) != 0) {
+                o.option.display += " (eksperymentalny)";
+            }
+            if (!o.available) {
+                const auto state = st->column_text(8);
+                if (state == "queued" || state == "running") {
+                    o.option.display += " (serwer przygotowuje)";
+                } else if (state == "retry_wait") {
+                    o.option.display += " (serwer ponowi próbę)";
+                } else if (state == "paused") {
+                    o.option.display += " (wstrzymano)";
+                } else if (state == "failed") {
+                    o.option.display += " (błąd, wybierz ponownie)";
+                } else {
+                    o.option.display += " (do pobrania)";
+                }
+            }
+        }
         out.push_back(std::move(o));
     }
 }
@@ -319,8 +343,9 @@ std::expected<void, ServiceError> check_choice(db::Database& db, std::string_vie
     if (!options) {
         return std::unexpected(options.error());
     }
-    if (!std::ranges::any_of(
-            *options, [&](const SystemOption& o) { return o.available && o.option.choice == *choice; })) {
+    if (!std::ranges::any_of(*options, [&](const SystemOption& o) {
+            return (o.available || o.downloadable) && o.option.choice == *choice;
+        })) {
         return std::unexpected(ServiceError{api::ErrorCode::validation_failed, "choice"});
     }
     return {};
@@ -588,7 +613,7 @@ std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
             [&](db::Statement& s) { return s.bind_text(2, out.system_id).has_value(); });
         out.choice_source = api::RuntimeChoiceSource::system;
     }
-    const auto options = system_options(db, out.system_id);
+    auto options = system_options(db, out.system_id);
     if (!key || !options) {
         return std::unexpected(!key ? key.error() : options.error());
     }
@@ -601,17 +626,29 @@ std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
     }
     // Wybrany w panelu, ale jeszcze niepobrany: na razie domyślny z katalogu.
     const bool waiting = options->front().by_admin && !options->front().available && options->size() > 1;
-    const auto pick = key->empty() ? options->begin() + (waiting ? 1 : 0)
-                                   : std::ranges::find_if(*options, [&](const SystemOption& o) {
-                                         return choice_key(o.option.choice) == *key;
-                                     });
+    auto pick = key->empty() ? options->begin() + (waiting ? 1 : 0)
+                             : std::ranges::find_if(*options, [&](const SystemOption& o) {
+                                   return choice_key(o.option.choice) == *key;
+                               });
+    if (pick == options->end() && key->starts_with("core:")) {
+        auto retired = db.prepare("SELECT 1 FROM cores WHERE name = ?1");
+        if (retired && retired->bind_text(1, key->substr(5)) && retired->step().value_or(false)) {
+            pick = std::ranges::find_if(*options, &SystemOption::available);
+            out.choice_source = api::RuntimeChoiceSource::default_;
+            if (pick != options->end()) {
+                pick->option.display += " (zastępczy, wybrany rdzeń niedostępny)";
+            }
+        }
+    } else if (key->empty() && !pick->available) {
+        pick = std::ranges::find_if(*options, &SystemOption::available);
+    }
     if (pick == options->end() || !pick->available) {
         return std::unexpected(ServiceError{
             api::ErrorCode::conflict,
             "serwer nie ma jeszcze emulatora: " + (pick == options->end() ? *key : pick->option.display)});
     }
     for (const SystemOption& o : *options) {
-        if (o.available) {
+        if (o.available || o.downloadable) {
             out.options.push_back(o.option);
         }
     }
@@ -741,7 +778,7 @@ std::expected<api::SystemEmulatorList, ServiceError> list_system_emulators(
         }
         for (SystemOption& o : *options) {
             const bool picked = choice_key(o.option.choice) == chosen;
-            if (user_id && !o.available && !picked) {
+            if (user_id && !o.available && !o.downloadable && !picked) {
                 continue;  // wybrany zostaje na liście także bez wersji na serwerze: gracz widzi, co zmienić
             }
             if (picked) {

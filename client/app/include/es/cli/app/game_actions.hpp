@@ -70,7 +70,8 @@ struct GameView {
     // Gra z ROM-u: zestaw pakietów z serwera; bez niego `problem` mówi graczowi, dlaczego.
     std::optional<api::RuntimeResolution> runtime;
     std::string problem;
-    std::optional<InstallCost> cost;  // gra do pobrania, wybór domyślny
+    std::optional<InstallCost> cost;                   // gra do pobrania, wybór domyślny
+    std::vector<api::EmulatorOption> pending_options;  // wybór także podczas pobierania rdzenia
 };
 
 class GameActions {

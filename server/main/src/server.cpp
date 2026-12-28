@@ -22,6 +22,7 @@
 #include "es/srv/emu/arcade_index.hpp"
 #include "es/srv/emu/catalogs.hpp"
 #include "es/srv/emu/client_release_check.hpp"
+#include "es/srv/emu/core_catalog.hpp"
 #include "es/srv/emu/emu_check.hpp"
 #include "es/srv/emu/emu_package.hpp"
 #include "es/srv/emu/emulator_admin.hpp"
@@ -755,16 +756,38 @@ struct Server::Impl {
                     InBackground{[this](app::JobContext& c) { return emu_ingest_step(c); }});
     }
 
+    // Cel `want:<rdzeń>`: rdzeń wybrany przez gracza, razem z RetroArchem (i capsimg dla Amigi).
+    static constexpr std::string_view kWantedCore = "want:";
+    static void keep_wanted_core(std::vector<emu::NeededItem>& items, std::string_view target) {
+        const auto core = target.substr(kWantedCore.size());
+        std::erase_if(items, [&](const emu::NeededItem& i) {
+            return i.emulator_id != "retroarch" && i.core != core && !(core == "puae" && i.core == "capsimg");
+        });
+    }
+
     // `emu_check` (6b-8b): jedna potrzebna pozycja (emulator albo rdzeń) na krok — między pozycjami idą inne
     // zadania (pobieranie RetroArcha ~250 MB nie blokuje GOG na długo); sieć bez blokady bazy.
     app::JobStep emu_check_step(app::JobContext& c) {
+        // Raz na całe sprawdzenie: świeża lista rdzeni; bez sieci zostaje poprzednia.
+        if (c.job().target.empty()) {
+            if (const auto cp = c.checkpoint("item"); cp && !*cp) {
+                const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
+                const auto snapshot = emu::refresh_core_catalog(db, systems, emu_catalog, emu_net(),
+                                                                extractor, emu_downloads / "libretro-info");
+                std::cerr << "es-server: lista rdzeni: "
+                          << (snapshot ? *snapshot : "blad — " + snapshot.error()) << '\n';
+            }
+        }
         auto items = emu::needed_items(db, emu_catalog);
         if (!items) {
             return {app::JobOutcome::retry, "emu_check: " + items.error()};
         }
         // Cel = jedna pozycja: id emulatora albo `core:<nazwa>` (rdzeń: zgoda administratora, np. FBNeo).
         const std::string only = c.job().target;
-        if (!only.empty()) {
+        const bool requested = only.starts_with(kWantedCore);
+        if (requested) {
+            keep_wanted_core(*items, only);
+        } else if (!only.empty()) {
             std::erase_if(*items, [&](const emu::NeededItem& i) {
                 return (i.core.empty() ? i.emulator_id : "core:" + i.core) != only;
             });
@@ -779,12 +802,24 @@ struct Server::Impl {
         const emu::EmuNet net = emu_net();
         const emu::NeededItem& item = (*items)[idx];
         const auto t0 = std::chrono::steady_clock::now();
-        auto r = emu::check_item(db, emu_catalog, net, emu_downloads, item, now(), only.starts_with("core:"));
+        // Wybór rdzenia nie odświeża RetroArcha (~250 MB), jeżeli serwer już go ma.
+        const auto ready = db.query_text(
+            "SELECT 1 FROM package_versions WHERE package_id = 'emu:retroarch:nightly' AND state = "
+            "'current'");
+        auto r = requested && item.emulator_id == "retroarch" && ready && *ready
+                     ? std::expected<emu::EmuCheckResult, std::string>(
+                           emu::EmuCheckResult{item.emulator_id, {}, "bez zmian"})
+                     : emu::check_item(db, emu_catalog, net, emu_downloads, item, now(),
+                                       only.starts_with("core:"));
         const auto ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
                 .count();
         if (!r && stopping) {  // przerwana pozycja nie jest sprawdzona: bez przejścia do następnej
             return {app::JobOutcome::retry, "emu_check: przerwane"};
+        }
+        if (!r && requested &&
+            item.core != emu::kCapsimg) {  // gracz czeka: ponowienie zamiast „następnym razem”
+            return {app::JobOutcome::retry, "emu_check: " + r.error()};
         }
         const std::string name = item.emulator_id.empty() ? "core:" + item.core : item.emulator_id;
         if (r) {
@@ -801,7 +836,8 @@ struct Server::Impl {
         if (idx + 1 < items->size()) {
             return {app::JobOutcome::more, {}};
         }
-        if (!jobs.enqueue(api::ServerJobKind::emu_ingest, "", 0, now(), now())) {
+        if (!jobs.enqueue(api::ServerJobKind::emu_ingest, requested ? only : "", requested ? 1 : 0, now(),
+                          now())) {
             return {app::JobOutcome::retry, "emu_check: baza"};
         }
         return {};
@@ -812,6 +848,10 @@ struct Server::Impl {
         auto items = emu::needed_items(db, emu_catalog);
         if (!items) {
             return {app::JobOutcome::retry, "emu_ingest: " + items.error()};
+        }
+        const bool requested = c.job().target.starts_with(kWantedCore);
+        if (requested) {
+            keep_wanted_core(*items, c.job().target);
         }
         std::size_t idx = 0;
         if (auto cp = c.checkpoint("item"); cp && *cp) {
@@ -829,6 +869,9 @@ struct Server::Impl {
         const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
         auto r = emu::package_item(db, content, extractor, emu_catalog, emu_downloads,
                                    emu_downloads.parent_path() / "work", item, now());
+        if (!r && requested && item.core != emu::kCapsimg) {
+            return {app::JobOutcome::retry, "emu_ingest: " + r.error()};
+        }
         const std::chrono::duration<double> took = std::chrono::steady_clock::now() - t0;
         const std::string name = item.emulator_id.empty() ? "core:" + item.core : item.emulator_id;
         std::cerr << std::format("es-server: pakiet {}: {} ({:.1f} s)\n", name,

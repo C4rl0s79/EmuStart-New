@@ -294,10 +294,6 @@ std::expected<EmulatorCatalog, std::string> load_emulators_json(std::string_view
             }
             c.update_policy = *pol;
         }
-        // ADR 0004 / 0017: FBNeo zawsze wyłącznie ręcznie.
-        if (c.name == "fbneo" && c.update_policy != api::UpdatePolicy::manual) {
-            return std::unexpected("cores.json: fbneo musi mieć update_policy = manual");
-        }
         if (const auto* syss = o.if_contains("systems"); syss != nullptr && syss->is_array()) {
             for (const json::value& s : syss->as_array()) {
                 if (!s.is_string()) {
@@ -418,7 +414,18 @@ std::expected<void, std::string> seed_catalogs(db::Database& db, const SystemsCa
                 }
             }
         }
+        auto snapshot = db.prepare("SELECT 1 FROM libretro_snapshot LIMIT 1");
+        if (!snapshot) {
+            return std::unexpected("seed_catalogs: libretro");
+        }
+        const auto dynamic = snapshot->step();
+        if (!dynamic) {
+            return std::unexpected("seed_catalogs: libretro");
+        }
         for (const CoreDef& c : emulators.cores) {
+            if (*dynamic) {
+                break;  // Po pierwszej synchronizacji źródłem listy jest wyłącznie migawka w bazie.
+            }
             json::array sys_arr;
             for (const std::string& s : c.systems) {
                 sys_arr.emplace_back(s);

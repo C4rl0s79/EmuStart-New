@@ -112,6 +112,12 @@ std::string core_waiting_key(std::string_view core) {
     return "emu.core_waiting." + std::string(core);
 }
 
+// Nowe wersje rdzenia wchodzą same; `cores.json` może zażądać zgody (ADR 0004).
+api::UpdatePolicy core_policy(const EmulatorCatalog& bootstrap, const std::string& name) {
+    const auto core = std::ranges::find(bootstrap.cores, name, &CoreDef::name);
+    return core != bootstrap.cores.end() ? core->update_policy : api::UpdatePolicy::auto_;
+}
+
 std::filesystem::path download_dir(const std::filesystem::path& dir, std::string_view item,
                                    std::string_view version) {
     return version.empty() ? dir / safe_name(item) : dir / safe_name(item) / safe_name(version);
@@ -224,8 +230,7 @@ std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const Em
         if (!current) {
             return std::unexpected(current.error());
         }
-        const auto core = std::ranges::find(catalog.cores, item.core, &CoreDef::name);
-        const bool manual = core != catalog.cores.end() && core->update_policy == api::UpdatePolicy::manual;
+        const bool manual = core_policy(catalog, item.core) == api::UpdatePolicy::manual;
         // Panel pokazuje wersję czekającą na zgodę (7-21).
         const auto waiting = [&](const std::optional<std::string>& version) {
             return !manual ||
@@ -238,7 +243,7 @@ std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const Em
             out.outcome = "bez zmian";
             return out;
         }
-        // Rdzeń z polityką `manual` (FBNeo): po pierwszej wersji nowa czeka na zgodę (ADR 0017).
+        // Rdzeń z polityką `manual`: po pierwszej wersji nowa czeka na zgodę (ADR 0017).
         if (!approved && !current->empty() && manual) {
             if (!waiting(latest->version)) {
                 return std::unexpected("baza: wersja rdzenia do zgody");

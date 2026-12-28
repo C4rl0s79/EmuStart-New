@@ -211,16 +211,31 @@ std::expected<std::string, std::string> read_file(infra::ContentStore& store, co
 
 CoreInfoMeta parse_core_info(std::string_view info_text) {
     // Bez `std::regex`: `notes` mają po kilka tysięcy znaków (MSVC: ryzyko przepełnienia stosu).
-    std::map<std::string, std::string, std::less<>> kv;
+    CoreInfoMeta out;
+    if (info_text.size() > 256ULL * 1024 || info_text.contains('\0')) {
+        return {};
+    }
+    auto& kv = out.fields;
     for (std::size_t pos = 0; pos < info_text.size();) {
         const std::size_t eol = std::min(info_text.find('\n', pos), info_text.size());
         const std::string_view line = info_text.substr(pos, eol - pos);
-        if (const std::size_t eq = line.find('='); eq != std::string_view::npos) {
+        if (const std::size_t eq = line.find('=');
+            eq != std::string_view::npos && !trim(line).starts_with('#')) {
             std::string_view value = trim(line.substr(eq + 1));
-            if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
-                value = value.substr(1, value.size() - 2);
+            if (value.starts_with('"')) {
+                const auto end = value.rfind('"');
+                if (end == 0) {
+                    return {};
+                }
+                value = value.substr(1, end - 1);
+            } else {
+                value = trim(value.substr(0, value.find('#')));
             }
-            kv.emplace(trim(line.substr(0, eq)), value);
+            const auto key = trim(line.substr(0, eq));
+            if (key.empty() || key.size() > 80 || kv.size() >= 1024) {
+                return {};
+            }
+            kv.emplace(key, value);
         }
         pos = eol + 1;
     }
@@ -241,7 +256,6 @@ CoreInfoMeta parse_core_info(std::string_view info_text) {
             sums.emplace(file_name(std::string(trim(notes.substr(bang + 3, p - bang - 3)))), md5);
         }
     }
-    CoreInfoMeta out;
     out.display_version = kv["display_version"];
     for (int i = 0; i < 256; ++i) {
         const std::string key = "firmware" + std::to_string(i);
@@ -342,6 +356,22 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
         } else if (const auto def = std::ranges::find(catalog.cores, core, &CoreDef::name);
                    def != catalog.cores.end()) {
             user = def->display;
+        }
+        auto snapshot = db.prepare(
+            "SELECT l.info, c.display FROM libretro_snapshot l "
+            "JOIN cores c ON c.name = l.name WHERE l.name = ?1 AND l.active = 1");
+        if (!snapshot || !snapshot->bind_text(1, core)) {
+            return std::unexpected("baza: metadane BIOS");
+        }
+        const auto row = snapshot->step();
+        if (!row) {
+            return std::unexpected("baza: odczyt BIOS");
+        }
+        if (*row) {
+            for (Firmware& f : parse_core_info(snapshot->column_text(0)).firmware) {
+                add(std::move(f), snapshot->column_text(1));
+            }
+            continue;
         }
         const auto info = infos->find(core);
         if (info == infos->end()) {

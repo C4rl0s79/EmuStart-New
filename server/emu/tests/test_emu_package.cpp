@@ -87,10 +87,10 @@ TEST_CASE("6b-8c: uszkodzona paczka i przerwane pobranie nie daja pakietu", "[fa
     CHECK(f.pack(f.duck) == "spakowany v1 (2 plików)");
 }
 
-TEST_CASE("6b-8c: rdzen, FBNeo reczny, capsimg, info RetroArcha", "[fast][server][emu]") {
+TEST_CASE("6b-8c: rdzen, FBNeo, capsimg, info RetroArcha", "[fast][server][emu]") {
     Fixture f;
-    write_zip(f.dir / "core.zip", {{"readme.txt", "r"}, {"snes9x_libretro.dll", "dll"}});
-    write_zip(f.dir / "fbneo.zip", {{"fbneo_libretro.dll", "dll"}});
+    write_zip(f.dir / "core.zip", {{"readme.txt", "r"}, {"snes9x_libretro.dll", test::core_dll()}});
+    write_zip(f.dir / "fbneo.zip", {{"fbneo_libretro.dll", test::core_dll()}});
     write_zip(f.dir / "caps.zip", {{"x/README", "r"}, {"x/CAPSImg.dll", "caps"}});
     write_zip(f.dir / "ra.zip", {{"RetroArch-Win64/retroarch.exe", "ra"}});
     write_zip(f.dir / "info.zip", {{"snes9x_libretro.info", "i"}});
@@ -111,7 +111,7 @@ TEST_CASE("6b-8c: rdzen, FBNeo reczny, capsimg, info RetroArcha", "[fast][server
     REQUIRE(f.check(fbneo) == "pobrany");  // pierwsza wersja od razu
     CHECK(f.pack(fbneo).starts_with("spakowany"));
     f.stamp = "Wed, 23 Dec 2026 06:38:04 GMT";
-    CHECK(f.check(fbneo) == "nowa wersja czeka na zatwierdzenie");
+    CHECK(f.check(fbneo) == "pobrany");   // rdzenie aktualizują się same (decyzja 2026-12-28)
     REQUIRE(f.check(core) == "pobrany");  // zwykły rdzeń: nowa wersja bez pytania
     CHECK(f.pack(core).starts_with("spakowany nightly-20261223"));
 
@@ -127,6 +127,21 @@ TEST_CASE("6b-8c: rdzen, FBNeo reczny, capsimg, info RetroArcha", "[fast][server
     const auto files = f.package_files("emu:retroarch:nightly");
     CHECK(files.contains("retroarch.exe"));
     CHECK(files.contains("info/snes9x_libretro.info"));
+}
+
+TEST_CASE("Libretro: inna architektura DLL nie zastepuje pakietu", "[fast][server][emu][libretro]") {
+    Fixture f;
+    const NeededItem core{{}, "snes9x", {"snes"}};
+    write_zip(f.dir / "core.zip", {{"snes9x_libretro.dll", test::core_dll()}});
+    f.files["snes9x_libretro"] = f.dir / "core.zip";
+    REQUIRE(f.check(core) == "pobrany");
+    REQUIRE(f.pack(core).starts_with("spakowany"));
+    f.stamp = "Wed, 23 Dec 2026 06:38:04 GMT";
+    write_zip(f.dir / "bad.zip", {{"snes9x_libretro.dll", test::core_dll(IMAGE_FILE_MACHINE_ARM64)}});
+    f.files["snes9x_libretro"] = f.dir / "bad.zip";
+    REQUIRE(f.check(core) == "pobrany");
+    CHECK(f.pack(core).contains("Windows x86_64"));
+    CHECK(f.index("core:snes9x:nightly").release_label == "nightly-20261222");
 }
 
 // Prawdziwe pobranie (~250 MB) i spakowanie RetroArcha oraz rdzenia; poza CI.

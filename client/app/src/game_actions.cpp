@@ -233,6 +233,16 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
             return std::unexpected(std::move(rt.error()));
         } else {
             v.problem = std::move(rt.error().message);
+            if (!offline && v.details.system_id) {
+                if (auto list = provisioner_->system_emulators()) {
+                    for (auto& entry : list->items) {
+                        if (entry.system_id == *v.details.system_id) {
+                            v.pending_options = std::move(entry.options);
+                            break;
+                        }
+                    }
+                }
+            }
             // Zainstalowaną grę da się usunąć także wtedy, gdy serwer nie ma już jej emulatora.
             if (auto b = provisioner_->binding(game_id); b && *b) {
                 v.package = (*b)->rom;
@@ -689,10 +699,10 @@ std::string GameActions::emulator_key(const api::EmulatorChoice& choice) {
 ClientResult<void> GameActions::choose_emulator(const GameView& game, const std::string& key) {
     std::optional<api::EmulatorChoice> choice;
     if (!key.empty()) {
-        if (!game.runtime) {
+        if (!game.runtime && game.pending_options.empty()) {
             return fail(ClientErrc::protocol, game.problem);
         }
-        const auto& options = game.runtime->options;
+        const auto& options = game.runtime ? game.runtime->options : game.pending_options;
         const auto it = std::ranges::find_if(
             options, [&](const api::EmulatorOption& o) { return emulator_key(o.choice) == key; });
         if (it == options.end()) {

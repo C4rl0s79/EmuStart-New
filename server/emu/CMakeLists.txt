@@ -5,6 +5,7 @@ es_add_library(es_srv_emu
     src/arcade_index.cpp
     src/bios_store.cpp
     src/catalogs.cpp
+    src/core_catalog.cpp
     src/client_release_check.cpp
     src/emu_package.cpp
     src/emu_check.cpp

@@ -3,7 +3,7 @@
 **Status:** przyjęta (O-2 i decyzja części 3, pkt 1–2, 2026-11-25). Reguły per rodzina: **do potwierdzenia na prawdziwych wydaniach w Etapie 6b.**
 
 ## Kontekst
-Nowe wydanie emulatora, także rolling (DuckStation, RPCS3, Vita3K), ma trafiać do klientów **od razu**, jeśli nie psuje stanów zapisu (savestate). Zmiana formatu stanów albo niepewność → wstrzymanie i decyzja administratora. MAME i FBNeo tylko ręcznie. Bez opóźnienia 72 h. Zapisy w grze (karty pamięci, SRAM) mają formaty stabilne i nie są przedmiotem reguły.
+Nowe wydanie emulatora, także rolling (DuckStation, RPCS3, Vita3K), ma trafiać do klientów **od razu**, jeśli nie psuje stanów zapisu (savestate). Zmiana formatu stanów albo niepewność → wstrzymanie i decyzja administratora. MAME ręcznie; rdzenie RetroArcha, także FBNeo, wchodzą same (decyzja użytkownika 2026-12-28). Bez opóźnienia 72 h. Zapisy w grze (karty pamięci, SRAM) mają formaty stabilne i nie są przedmiotem reguły.
 
 ## Decyzja
 - **Reguła per rodzina w `server/data/emulators.json`** (pole `savestate`, rodzaj `SavestateRuleKind`):
@@ -22,12 +22,12 @@ Nowe wydanie emulatora, także rolling (DuckStation, RPCS3, Vita3K), ma trafiać
   | rdzenie libretro | `core_info_version` | `display_version` z `.info` | równe = zgodne |
   | `vita3k` | `none` | brak stanów zapisu | – |
   | `rpcs3` | `manual` do czasu potwierdzenia stałej wersji stanów | – | – |
-  | `mame`, FBNeo | `manual` (wymuszone) | – | – |
+  | `mame` | `manual` (wymuszone) | – | – |
   | pozostałe | `manual`, dopóki reguła nie zostanie potwierdzona na dwóch kolejnych wydaniach | – | – |
 
 - **Algorytm (`emu_check`, po weryfikacji źródła z ADR 0004):**
-  0. (dopisek 2026-12-22, decyzja użytkownika) pierwsza pobrana wersja emulatora (brak wcześniejszej w kanale) jest zatwierdzana automatycznie, poza MAME — nie ma jeszcze zapisów, które mogłaby zepsuć; kolejne według punktów 1 i dalszych. FBNeo (rdzeń): pierwsza wersja od razu, następne czekają.
-  1. polityka `manual` albo rodzina MAME/FBNeo → `pending_approval`, `hold_reason = manual_policy`;
+  0. (dopisek 2026-12-22, decyzja użytkownika) pierwsza pobrana wersja emulatora (brak wcześniejszej w kanale) jest zatwierdzana automatycznie — nie ma jeszcze zapisów, które mogłaby zepsuć; kolejne według punktów 1 i dalszych.
+  1. polityka `manual` albo rodzina MAME → `pending_approval`, `hold_reason = manual_policy`;
   2. skok wersji ponad próg (T-25) → `pending_approval`, `version_jump`;
   3. reguła daje wartość dla starego i nowego wydania i `compare` = zgodne → `approved` → commit do `current` od razu (bez opóźnienia);
   4. `compare` = niezgodne → `pending_approval`, `savestate_incompatible`;

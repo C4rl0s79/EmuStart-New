@@ -1,4 +1,5 @@
 #include "es/srv/emu/catalogs.hpp"
+#include "es/srv/emu/core_catalog.hpp"
 #include "es/srv/emu/runtime_service.hpp"
 #include "es/srv/infra/migrations.hpp"
 
@@ -9,6 +10,142 @@
 
 using namespace es::srv::emu;
 namespace fs = std::filesystem;
+
+TEST_CASE("Libretro: wspolny katalog SQL, pobranie na wybor", "[fast][server][emu][libretro]") {
+    auto db = es::db::Database::open_memory();
+    REQUIRE(db.has_value());
+    REQUIRE(es::db::migrate(*db, es::srv::infra::server_migrations(), es::srv::infra::kApplicationId)
+                .has_value());
+    const auto systems = load_systems_file(fs::path(ES_SERVER_DATA_DIR) / "systems.json");
+    REQUIRE(systems.has_value());
+    const auto emus = load_emulators_dir(fs::path(ES_SERVER_DATA_DIR), *systems);
+    REQUIRE(emus.has_value());
+    REQUIRE(seed_catalogs(*db, *systems, *emus).has_value());
+    REQUIRE(
+        db->execute("INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1,'usr1','h','user',1)")
+            .has_value());
+    REQUIRE(db->execute("INSERT INTO games(id,source,system_id,title,sort_title,rev,updated_at) VALUES "
+                        "(10,'emu','snes','A','a',1,1),(11,'emu','snesmsu1','B','b',1,1),"
+                        "(12,'emu','nes','C','c',1,1)")
+                .has_value());
+    REQUIRE(db->execute("INSERT INTO rom_variants(id,game_id,system_id,name) VALUES (10,10,'snes','A')")
+                .has_value());
+    CoreSnapshot snapshot;
+    const std::string info =
+        "# categories = Player\r\ncategories = \"Emulator\" # comment\r\n"
+        "supported_extensions = \"sfc|smc|nes\"\n"
+        "database = \"Nintendo - Super Nintendo Entertainment System|Nintendo - Nintendo Entertainment "
+        "System\"\n"
+        "display_name = \"Test\"\n";
+    for (int i = 0; i < 20; ++i) {
+        const auto name = "newcore" + std::to_string(i);
+        snapshot.info[name] = info;
+        snapshot.binaries.insert(name);
+    }
+    snapshot.info["snes9x"] = info;
+    snapshot.binaries.insert("snes9x");
+    snapshot.info["rpcs3"] =
+        "categories = Emulator\ncorename = RPCS3\nsupported_extensions = iso|bin\n"
+        "database = Sony - PlayStation 3\n";
+    snapshot.binaries.insert("rpcs3");
+    snapshot.info["bsnes"] =
+        "categories = Emulator\nsystemid = super_nes\ncorename = bsnes\n"
+        "supported_extensions = smc|sfc|swc|fig|gb|gbc|bs\n"
+        "database = Nintendo - Super Nintendo Entertainment System|Nintendo - Sufami Turbo|Nintendo - "
+        "Satellaview\n";
+    snapshot.binaries.insert("bsnes");
+    snapshot.info["absent"] = info;
+    snapshot.info["tool"] = "categories = Tool\n" + info;
+    snapshot.binaries.insert("tool");
+    snapshot.info["bad"] = "categories = \"broken\n" + info;
+    snapshot.binaries.insert("bad");
+    REQUIRE(publish_core_snapshot(*db, *systems, *emus, snapshot).has_value());
+    // Nowe wersje wchodzą same, także FBNeo i MAME (decyzja 2026-12-28).
+    for (const char* name : {"snes9x", "newcore0", "fbneo", "mame2010"}) {
+        CHECK(core_policy(*emus, name) == es::api::UpdatePolicy::auto_);
+    }
+    REQUIRE(seed_catalogs(*db, *systems, *emus).has_value());
+    const auto all = list_system_emulators(*db, 1);
+    REQUIRE(all.has_value());
+    CHECK(es::api::parse_system_emulator_list(es::api::to_json(*all)) == *all);
+    const auto options = [&](std::string_view system) {
+        auto it = std::ranges::find_if(all->items, [&](const auto& x) { return x.system_id == system; });
+        REQUIRE(it != all->items.end());
+        return it->options;
+    };
+    auto snes = options("snes");
+    CHECK(snes.size() == 22);
+    CHECK(std::ranges::any_of(snes, [](const auto& o) { return o.choice.core == "bsnes"; }));
+    CHECK(db->query_text("SELECT systems_json FROM cores WHERE name='bsnes'").value().value() ==
+          R"(["satellaview","snes"])");
+    CHECK(options("snesmsu1").size() == 1);
+    CHECK(options("nes").size() >= 20);
+    REQUIRE(!snes.empty());
+    auto choice = snes.back().choice;
+    REQUIRE(choice.core.has_value());
+    const auto scheduled = [&] {
+        auto items = needed_items(*db, *emus);
+        REQUIRE(items.has_value());
+        return std::ranges::contains(*items, *choice.core, &NeededItem::core);
+    };
+    CHECK_FALSE(scheduled());
+    REQUIRE(set_game_emulator_choice(*db, 1, 10, choice).has_value());
+    CHECK(scheduled());
+    REQUIRE(db->execute("INSERT INTO file_objects(id, size, state) VALUES (10, 1, 'changed')").has_value());
+    REQUIRE(db->execute("INSERT INTO rom_files(variant_id, pkg_path, object_id) VALUES(10,'A.sfc',10)")
+                .has_value());
+    REQUIRE(db->execute("INSERT INTO packages(id,kind) VALUES "
+                        "('emu:retroarch:nightly','emulator'), ('core:snes9x:nightly','emu_core')")
+                .has_value());
+    REQUIRE(db->execute("INSERT INTO package_versions(package_id,index_sha256,state,created_at) "
+                        "SELECT id,randomblob(32),'current',1 FROM packages")
+                .has_value());
+    auto wanted =
+        db->prepare("INSERT INTO jobs(kind,target,state) VALUES('emu_check','want:' || ?1,'queued')");
+    REQUIRE((wanted && wanted->bind_text(1, *choice.core) && wanted->step()));
+    const auto waiting = resolve_game_runtime(*db, 1, 10);
+    REQUIRE_FALSE(waiting);
+    CHECK(waiting.error().detail.contains("serwer przygotowuje"));
+    auto package =
+        db->prepare("INSERT INTO packages(id,kind) VALUES('core:' || ?1 || ':nightly','emu_core')");
+    REQUIRE((package && package->bind_text(1, *choice.core) && package->step()));
+    REQUIRE(db->execute("INSERT INTO package_versions(package_id,index_sha256,state,created_at) "
+                        "SELECT id,randomblob(32),'current',1 FROM packages WHERE id LIKE 'core:newcore%'")
+                .has_value());
+    const auto selected = resolve_game_runtime(*db, 1, 10);
+    REQUIRE(selected.has_value());
+    CHECK(selected->core == "core:" + *choice.core + ":nightly");
+    CHECK(selected->options.size() == snes.size());
+    // Opis rdzenia bez rozszerzenia pliku gry nie odbiera wyboru.
+    REQUIRE(db->execute("UPDATE rom_files SET pkg_path = 'A.fig' WHERE variant_id = 10").has_value());
+    CHECK(resolve_game_runtime(*db, 1, 10)->options.size() == snes.size());
+    REQUIRE(db->execute("UPDATE rom_files SET pkg_path = 'A.sfc' WHERE variant_id = 10").has_value());
+    CHECK(selected->choice_source == es::api::RuntimeChoiceSource::game);
+    CHECK_FALSE(publish_core_snapshot(*db, *systems, *emus, {}).has_value());
+    CHECK(scheduled());
+    snapshot.binaries.erase(*choice.core);
+    REQUIRE(publish_core_snapshot(*db, *systems, *emus, snapshot).has_value());
+    CHECK_FALSE(scheduled());
+    // Świeży rdzeń o wcześniejszej nazwie nie wchodzi przed dotychczasowe.
+    snapshot.info["aaa"] = info;
+    snapshot.binaries.insert("aaa");
+    REQUIRE(publish_core_snapshot(*db, *systems, *emus, snapshot).has_value());
+    CHECK(db->query_text(
+                "SELECT choice_key FROM system_defaults WHERE system_id = 'snes' ORDER BY priority DESC "
+                "LIMIT 1")
+              .value() == "core:aaa");
+    // Konsola z własnym emulatorem ma do wyboru także rdzenie, ale domyślny zostaje emulator.
+    CHECK(db->query_text("SELECT group_concat(choice_key) FROM (SELECT choice_key FROM system_defaults WHERE "
+                         "system_id = 'ps3' ORDER BY priority)")
+              .value() == "emu:rpcs3,core:rpcs3");
+    const auto fallback = resolve_game_runtime(*db, 1, 10);
+    REQUIRE(fallback.has_value());
+    CHECK(fallback->core == "core:snes9x:nightly");
+    snapshot.binaries.insert(*choice.core);
+    REQUIRE(publish_core_snapshot(*db, *systems, *emus, snapshot).has_value());
+    CHECK(scheduled());
+    CHECK(resolve_game_runtime(*db, 1, 10)->core == selected->core);
+}
 
 TEST_CASE("6b-6: list_runtime_packages, user_prefs, variant_choice i resolve_game_runtime",
           "[fast][server][emu]") {

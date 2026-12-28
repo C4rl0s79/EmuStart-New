@@ -41,7 +41,13 @@ std::expected<std::vector<NeededItem>, std::string> needed_items(db::Database& d
         "SELECT choice_key FROM system_defaults d WHERE d.system_id = ?1 AND (d.priority = (SELECT "
         "MIN(priority) "
         "FROM system_defaults WHERE system_id = ?1) OR EXISTS (SELECT 1 FROM system_choice a "
-        "WHERE a.system_id = d.system_id AND a.choice_key = d.choice_key))");
+        "WHERE a.system_id = d.system_id AND a.choice_key = d.choice_key) OR "
+        "EXISTS (SELECT 1 FROM user_system_choice u WHERE u.system_id = d.system_id "
+        "AND u.choice_key = d.choice_key) OR EXISTS (SELECT 1 FROM user_game_choice u "
+        "JOIN games g ON g.id = u.game_id WHERE g.system_id = d.system_id AND g.deleted = 0 "
+        "AND u.choice_key = d.choice_key) OR EXISTS (SELECT 1 FROM package_versions v "
+        "WHERE v.package_id = d.choice_key || ':nightly' AND v.state = 'current') OR "
+        "(d.choice_key LIKE 'core:%' AND NOT EXISTS (SELECT 1 FROM libretro_snapshot)))");
     if (!sys || !top) {
         return std::unexpected("needed_items: prepare");
     }
@@ -72,11 +78,6 @@ std::expected<std::vector<NeededItem>, std::string> needed_items(db::Database& d
                 emus[key.substr(4)].insert(system);
             } else if (key.starts_with("core:")) {
                 cores[key.substr(5)].insert(system);
-            }
-        }
-        for (const CoreDef& c : catalog.cores) {  // alternatywy dla wyboru na koncie
-            if (std::ranges::find(c.systems, system) != c.systems.end()) {
-                cores[c.name].insert(system);
             }
         }
     }
