@@ -1,5 +1,6 @@
 #include "es/srv/emu/rom_package.hpp"
 
+#include "es/catalog/xbox_disc.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
@@ -40,7 +41,9 @@ std::string RomFile::version() const {
     const auto id = std::bit_cast<std::array<std::uint64_t, 2>>(file_id);
     const auto identity =
         std::format("{}:{}:{}:{}:{}:{}:{}", volume, id[0], id[1], object_id, size, mtime_ns, pkg_path);
-    return std::format("{:016x}", object_id) + crypto::to_hex(crypto::sha256(identity));
+    // Wysyłany kawałek to inna treść niż cały plik, więc przerwane pobieranie całego zacznie się od nowa.
+    return std::format("{:016x}", object_id) +
+           crypto::to_hex(crypto::sha256(skip == 0 ? identity : std::format("{}:{}", identity, skip)));
 }
 
 std::expected<std::vector<RomFile>, std::string> rom_files(db::Database& db, std::int64_t variant_id,
@@ -94,6 +97,19 @@ std::expected<std::vector<RomFile>, std::string> rom_files(db::Database& db, std
             f.path = f.root / common::path_of(st->column_text(5));
         }
         out.push_back(std::move(f));
+    }
+}
+
+void skip_video(std::vector<RomFile>& files) {
+    for (RomFile& f : files) {
+        const std::string ext = common::utf8_of(f.path.extension());
+        if (ext != ".iso" && ext != ".ISO" && ext != ".xiso") {
+            continue;
+        }
+        if (std::ifstream in(f.path, std::ios::binary); in) {
+            const std::uint64_t start = catalog::xbox_game_start(in);
+            f.skip = start < f.size ? start : 0;  // rozmiar w bazie bywa sprzed podmiany pliku
+        }
     }
 }
 

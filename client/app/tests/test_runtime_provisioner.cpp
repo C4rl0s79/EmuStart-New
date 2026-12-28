@@ -9,6 +9,9 @@
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/emu/runtime_service.hpp"
 
+#include <windows.h>
+#include <winioctl.h>
+
 using namespace es::cli;
 using namespace es_cli_test;
 namespace fs = std::filesystem;
@@ -124,6 +127,43 @@ TEST_CASE("Direct ROM: resume ranges without server package", "[fast][client]") 
     std::ofstream(source, std::ios::binary) << bytes << "nowe";
     REQUIRE_OK(c.installer.install(package, "roms/resume", {}, {}));
     CHECK(read_file(f.dir.path / "klient/roms/resume/Gra (Europe).sfc") == bytes + "nowe");
+}
+
+TEST_CASE("8-73: z calej plyty Xboxa klient dostaje sama gre", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    (void)scan_game(f);
+    fs::remove_all(f.dir.path / "romy" / "snes");
+    fs::create_directories(f.dir.path / "romy" / "xbox");
+    const fs::path image = f.dir.path / "romy/xbox/Gra (USA).iso";
+    constexpr std::uint64_t kGameAt = 0x18300000;
+    std::string game(0x10000, 'g');
+    game += "MICROSOFT*XBOX*MEDIA" + std::string((4U << 20U) + 5, 'k');
+    {
+        std::ofstream(image, std::ios::binary) << "wideo";
+        HANDLE h = CreateFileW(image.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        REQUIRE(h != INVALID_HANDLE_VALUE);
+        DWORD n = 0;
+        DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &n, nullptr);  // bez setek MB na dysku
+        CloseHandle(h);
+        std::fstream out(image, std::ios::binary | std::ios::in | std::ios::out);
+        out.seekp(static_cast<std::streamoff>(kGameAt));
+        out << game;
+    }
+    auto db = open_server_db(f);
+    scan(db, f.dir.path / "romy");
+    const auto package = "rom:" + db.query_text("SELECT id FROM rom_variants").value().value();
+    Client c(f);
+    std::uint64_t received = 0;
+    app::InstallOptions options;
+    options.fetched = [&](std::uint64_t n) { received += n; };
+    REQUIRE_OK(c.installer.install(package, "roms/plyta", {}, options));
+    CHECK(received == game.size());
+    CHECK(read_file(f.dir.path / "klient/roms/plyta/Gra (USA).iso") == game);
+    CHECK(fs::file_size(image) == kGameAt + game.size());  // plik serwera zostaje cały
+    const auto bad = c.installer.verify(package, {});
+    REQUIRE_OK(bad);
+    CHECK(bad->empty());
 }
 
 TEST_CASE("Direct ROM: finished files of a multi-file game are not downloaded twice", "[fast][client]") {

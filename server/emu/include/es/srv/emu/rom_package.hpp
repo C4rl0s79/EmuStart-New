@@ -25,6 +25,7 @@ struct RomFile {
     std::int64_t object_id = 0;
     std::optional<crypto::Sha256Digest> sha256;
     std::uint64_t size = 0;
+    std::uint64_t skip = 0;  // początek pliku, którego klient nie dostaje (`skip_video`)
     std::filesystem::path path;
     std::filesystem::path root;  // folder biblioteki, w którym leży `path`
     std::int64_t mtime_ns = 0;
@@ -37,6 +38,10 @@ struct RomFile {
 [[nodiscard]] std::expected<std::vector<RomFile>, std::string> rom_files(db::Database& db,
                                                                          std::int64_t variant_id,
                                                                          std::int64_t object_id = 0);
+
+// Kopia całej płyty z Xboxa idzie do klienta od miejsca, w którym zaczyna się gra; plik na serwerze zostaje
+// cały, żeby zgadzał się z Redump. Czyta pliki, więc wołane bez blokady bazy.
+void skip_video(std::vector<RomFile>& files);
 
 // Plik zmieniony po skanie dostaje bieżący rozmiar, datę i numer, więc gra pobiera się od razu (8-63).
 void refresh_rom_files(db::Database& db, std::vector<RomFile>& files, std::int64_t now_ms);

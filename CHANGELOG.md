@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-73 — Z płyty Xboxa pobiera się sama gra
+
+Kopia całej płyty z Xboxa ma na początku prawie 400 MB części wideo, której emulator nie używa. Klient jej nie pobiera.
+
+- Serwer rozpoznaje taki obraz i wysyła go od miejsca, w którym zaczyna się gra.
+- Plik na serwerze zostaje bez zmian, więc nadal zgadza się z bazą Redump.
+- Obraz samej gry idzie w całości, jak dotąd.
+- Gry pobrane wcześniej działają dalej i nie pobierają się od nowa.
+
+Zakres systemowy: jedna reguła rozpoznawania w `libs/catalog` dla serwera i klienta. Obrazy Xbox 360 bez zmian.
+
+Poprzednie wersje: przeczytane `emulators.py` i `cache.py` z `EmustartNXT/emustart`; w `EmustartNXT/lumen` i `Emustart` nie było obsługi płyt pierwszego Xboxa.
+
+- Cały plik podany do xemu (`-dvd_path`), bez pomijania wideo: pominięte, bo taki obraz nie startuje.
+- Kopiowanie całego pliku gry na komputer: pominięte dla kopii całej płyty, zostaje dla pozostałych gier.
+- Wznawianie przerwanego pobierania: przeniesione wcześniej (8-42), działa też dla części z grą.
+
+U innych użytkowników: działa samo, bez ustawień.
+
 ### Plan: 8-72 — Emulator bez gry
 
 Gracz może otworzyć sam emulator, żeby zmienić obraz, dźwięk albo sterowanie. Zmiany zostają w jego ustawieniach.
