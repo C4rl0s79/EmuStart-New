@@ -594,6 +594,15 @@ FocusScope {
             title: collections ? "KOLEKCJE" : "SERIA"
             size: page.bodySize
             placeholder: collections ? "Nowa kolekcja" : "Inna seria"
+            // 8-54: miejsce w serii; te polecenia nie zamykają listy.
+            function moves() {
+                var spot = AppState.library.seriesPlace(gameId)
+                if (!spot.count) return []
+                var out = [{key: "move:-1", label: "Wcześniej w serii", value: spot.place + " z " + spot.count},
+                           {key: "move:1", label: "Później w serii", value: ""}]
+                if (spot.manual) out.push({key: "move:0", label: "Przywróć kolejność według dat", value: ""})
+                return out
+            }
             function refresh() {
                 var row = current
                 var lib = AppState.library
@@ -603,6 +612,7 @@ FocusScope {
                     var mode = lib.seriesMode(gameId)
                     items = [{key: "auto", label: "Automatycznie", value: mode === "auto" ? "✓" : ""},
                              {key: "none", label: "Bez serii", value: mode === "none" ? "✓" : ""}]
+                        .concat(moves())
                         .concat(lib.seriesChoices(gameId).map(function (c) { return {key: "own:" + c.key, label: c.label, value: c.on ? "✓" : ""} }))
                 }
                 current = Math.max(0, Math.min(row, items.length - 1))
@@ -610,6 +620,10 @@ FocusScope {
             onChosen: (key) => {
                 if (collections) {
                     AppState.setCollection(gameId, key, items[current].value === "")
+                    return
+                }
+                if (key.indexOf("move:") === 0) {
+                    AppState.moveInSeries(gameId, Number(key.substring(5)))
                     return
                 }
                 page.grouping = ""
@@ -626,7 +640,7 @@ FocusScope {
             }
             onClosed: page.grouping = ""
             Component.onCompleted: { refresh(); if (items.length === 0) toField() }
-            Connections { target: AppState; function onGroupsChanged() { groupMenu.refresh() } }
+            Connections { target: AppState; function onGroupsChanged() { groupMenu.refresh() } function onSettingsChanged() { groupMenu.refresh() } }
         }
         onLoaded: if (!item.activeFocus) item.forceActiveFocus()
         onActiveChanged: if (!active) page.restoreFocus()

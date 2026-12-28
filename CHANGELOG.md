@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-54 — ręczne przesuwanie gier w serii
+
+Decyzja użytkownika: przenieść z PyLinksDecka własną kolejność gier w serii.
+
+- Strona gry, menu „Seria”: „Wcześniej w serii”, „Później w serii” i miejsce gry, np. „3 z 12”. Menu zostaje otwarte.
+- Deck, prawy przycisk na grze w zakładce serii: te same polecenia.
+- „Przywróć kolejność według dat” jest widoczne tylko wtedy, gdy gracz zmienił kolejność tej serii.
+- Kolejność to ustawienie gracza `library.series_order`: idzie na wszystkie jego komputery, a inny gracz ma własną. Nowy gracz zaczyna od dat.
+- Gra ukryta przez filtr albo niezainstalowana zachowuje swoje miejsce. Gra, która doszła później, staje za ułożonymi, według daty.
+- Wracają testy modelu biblioteki, które przez pomyłkę usunął krok 8-46: 9 dawnych i 2 nowe.
+
+Zakres systemowy: jedno sortowanie w `LibraryModel` obsługuje listę na komputerze, widok TV i Deck. Kafelki serii i ich grafiki bez zmian.
+
+Poprzednie wersje: `deck/series_order.py` i `deck/ui/deck_app.py` z PyLinksDecka.
+
+- Najpierw gry ułożone ręcznie, potem według daty: przeniesione.
+- Przesunięcie zapisuje całą kolejność serii: przeniesione; gry niewidoczne zostają na swoim miejscu zamiast trafiać na koniec.
+- Przywrócenie kolejności według dat, widoczne tylko po zmianie: przeniesione.
+- Gry jednej serii obok siebie w zwykłych zakładkach: pominięte, bo serie mają tu własny widok i własne zakładki.
+
+U innych użytkowników: bez zmian, dopóki sami czegoś nie przesuną.
+
 ### Plan: 8-53 — grafiki iiDB tylko z własnym kluczem gracza
 
 Decyzja użytkownika: iiDB wymaga własnego klucza od każdego gracza, także dla grafik wybranych wcześniej na innym komputerze.

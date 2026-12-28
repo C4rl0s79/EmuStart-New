@@ -116,7 +116,17 @@ Item {
         var plain = function (values, unit) { return values.map(function (v) { return [v, v + unit] }) }
         var toggle = function (name, on, label) { return {label: label, id: "option " + name + " " + !on, checked: on} }
         var line = {label: ""}
-        return [{label: "Otwórz EmuStart", id: "open", main: true}, {label: "Grupy…", id: "groups"}].concat(tab ? [
+        var game = panel.pointedGame
+        var moves = []  // 8-54: gra pod kursorem w zakładce serii
+        if (tab && tab.series && game && AppState.deck.count > 1) {
+            moves = [{label: "Wcześniej w serii: " + game.title, id: "series -1 " + game.gameId},
+                     {label: "Później w serii: " + game.title, id: "series 1 " + game.gameId}]
+            var order = AppState.settings.seriesOrder
+            if (order && JSON.parse(order)[key.substring(4)] !== undefined)
+                moves.push({label: "Przywróć kolejność według dat", id: "series 0 " + game.gameId})
+            moves.push(line)
+        }
+        return moves.concat([{label: "Otwórz EmuStart", id: "open", main: true}, {label: "Grupy…", id: "groups"}]).concat(tab ? [
             {label: "Wygląd zakładki: " + tab.label, items: [
                 {label: "Kształt kafla", items: pick("look", "shape", square ? "square" : "portrait", [["portrait", "Okładka 2:3"], ["square", "Kwadrat"]])},
                 {label: "Kafli w wierszu", items: pick("look", "cols", columns, plain([3, 4, 5, 6, 8, 10, 12, 16], ""))},
@@ -149,6 +159,7 @@ Item {
         if (part[0] === "look") change("tabs", key, part[1], JSON.parse(part[2]))
         else if (part[0] === "screen") change("screens", screenKey, part[1], JSON.parse(part[2]))
         else if (part[0] === "option") store("options", Object.assign({}, layout.options, {[part[1]]: JSON.parse(part[2])}))
+        else if (part[0] === "series") AppState.moveInSeries(part[2], Number(part[1]), true)
         else if (id === "all") eachTab({cols: columns, shape: square ? "square" : "portrait", fit: fit})
         else if (id === "reset") layout = {active: "", order: [], tabs: {}, options: {}, screens: layout.screens}
         else if (id === "groups") openGroups()

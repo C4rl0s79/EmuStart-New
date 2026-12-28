@@ -10,7 +10,8 @@ Window {
     readonly property int naturalHeight: header.height + list.contentHeight + grip.height + gap
     readonly property real tileWidth: (list.width - gap * (host.columns - 1)) / host.columns
     property real sharpWidth: tileWidth  // rozmiar obrazów: dopiero po zakończeniu zmiany kolumn
-    property string pointed              // tytuł gry pod kursorem
+    property var pointedGame: null       // gra pod kursorem
+    readonly property string pointed: pointedGame ? pointedGame.title : ""
     property real shown: 0
     readonly property real target: host.open ? 1 : 0
 
@@ -118,7 +119,7 @@ Window {
             property int revision: 0
             Connections {
                 target: AppState.deck
-                function onModelReset() { ++list.revision; panel.pointed = "" }
+                function onModelReset() { ++list.revision; panel.pointedGame = null }
                 function onDataChanged() { ++list.revision }
             }
             Connections {
@@ -208,7 +209,7 @@ Window {
                                     id: mouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    onContainsMouseChanged: panel.pointed = containsMouse ? cell.game.title : ""
+                                    onContainsMouseChanged: panel.pointedGame = containsMouse ? cell.game : null
                                     onDoubleClicked: panel.host.play(cell.game, tile)
                                 }
                             }

@@ -123,6 +123,8 @@ public:
     [[nodiscard]] LibraryModel* deck() noexcept { return &deck_; }
     [[nodiscard]] QVariantList deckTabs() const { return deck_tabs_; }
     Q_INVOKABLE void showDeckTab(const QString& key);
+    // 8-54: `by` = -1 wcześniej, 1 później, 0 = znowu według dat; `deck` = w otwartej zakładce Decka.
+    Q_INVOKABLE void moveInSeries(const QString& gameId, int by, bool deck = false);
     Q_INVOKABLE void setDeckMoving(bool on);  // okładki w otwartym panelu mogą się ruszać
     [[nodiscard]] bool autostart() const;
     void setAutostart(bool on);

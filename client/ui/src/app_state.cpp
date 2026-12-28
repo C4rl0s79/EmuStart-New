@@ -131,6 +131,16 @@ void AppState::showDeckTab(const QString& key) {
     deck_.showTab(key, deck_series_.value(key));
 }
 
+void AppState::moveInSeries(const QString& gameId, int by, bool deck) {
+    const LibraryModel& from = deck && whole_ ? *whole_ : library_;
+    const QString name = deck ? deck_key_.section(QLatin1Char(':'), 1)
+                              : library_.seriesPlace(gameId).value(QStringLiteral("name")).toString();
+    if (!name.isEmpty()) {
+        const QStringList shown = deck ? deck_.shownIds() : library_.shownInSeries(gameId);
+        setSetting(QStringLiteral("library.series_order"), from.movedInSeries(name, shown, gameId, by));
+    }
+}
+
 bool AppState::autostart() const {
     return autostart_ && autostart_->on();
 }
@@ -161,6 +171,7 @@ void AppState::setLibrary(std::vector<api::LibraryItem> items, const std::vector
             whole_->setGroups(groups_);
             connect(whole_.get(), &LibraryModel::grouped, this, &AppState::rebuildDeckTabs);
             whole_->setSeriesArt(series_art_);
+            whole_->setSeriesOrder(settings_.value(QStringLiteral("seriesOrder")).toString());
         }
         whole_->setArt({}, logos_art_);
         whole_->setItems(*whole);
@@ -879,6 +890,7 @@ void AppState::setSettings(const QVariantMap& settings) {
     const std::uint32_t flags = hidden_flags(settings_);
     library_.setSort(settings_.value(QStringLiteral("sort")).toString());
     library_.setFilters(settings_.value(QStringLiteral("filters")).toString());
+    library_.setSeriesOrder(settings_.value(QStringLiteral("seriesOrder")).toString());
     library_.setShow(settings_.value(QStringLiteral("show")).toString());
     motion_.setOn(settings_.value(QStringLiteral("animations")).toString() != QStringLiteral("0"));
     if (hidden != before || flags != flags_before || series_changed) {
@@ -898,6 +910,7 @@ void AppState::setSettings(const QVariantMap& settings) {
     deck_.setSort(settings_.value(QStringLiteral("sort")).toString());
     for (LibraryModel* m : {&deck_, whole_.get()}) {
         if (m != nullptr) {
+            m->setSeriesOrder(settings_.value(QStringLiteral("seriesOrder")).toString());
             m->setHidden(hidden);
             m->setHiddenFlags(flags);
         }
@@ -1053,6 +1066,7 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("library.hidden"), QStringLiteral("hidden")},
             {QStringLiteral("library.hide"), QStringLiteral("hide")},
             {QStringLiteral("library.hidden_series"), QStringLiteral("hiddenSeries")},
+            {QStringLiteral("library.series_order"), QStringLiteral("seriesOrder")},
             {QStringLiteral("library.sort"), QStringLiteral("sort")},
             {QStringLiteral("library.filters"), QStringLiteral("filters")},
             {QStringLiteral("account.languages"), QStringLiteral("languages")},

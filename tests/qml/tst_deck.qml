@@ -283,6 +283,17 @@ TestCase {
         if (Samples.shotDir() !== "") { wait(400); grabImage(window("deckPanel").contentItem).save(Samples.shotDir() + "/deck_seria.png") }
         choose("Ilustracja serii")
         compare(picture.source.toString(), "")
+        // 8-54: przesuwanie gry spod kursora; druga gra zakładki przechodzi na początek i wraca do dat.
+        var pane = window("deckPanel")
+        compare(find(deck.menuItems(), "Wcześniej w serii"), null)
+        pane.pointedGame = AppState.deck.get(1)
+        compare(find(deck.menuItems(), "Przywróć kolejność"), null)
+        choose("Wcześniej w serii")
+        compare(AppState.deck.get(0).gameId, "gog:3")
+        pane.pointedGame = AppState.deck.get(0)  // nowa lista zaczyna bez wskazanej gry
+        choose("Przywróć kolejność")
+        compare(AppState.deck.get(0).gameId, "gog:20")
+        pane.pointedGame = null
         AppState.setInstalled(["gog:3", "gog:4", "gog:20", "gog:43"])
         compare(AppState.deck.count, 3)             // otwarta seria widzi nową grę
         deck.select("sys:snes")
