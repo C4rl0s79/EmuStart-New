@@ -94,12 +94,14 @@ public slots:
     void startEnroll();
     void cancelEnroll();
     void stopEnroll();  // przerywa łączenie, formularz zostaje
-    void measureInstall(const QString& package, const QStringList& languages, const QVariant& dlcs,
-                        double extrasBytes);
+    // `dlcs`: gotowa lista, nie QVariant z QML — ten bywa żywym obiektem ekranu i nie wolno go czytać w tym
+    // wątku.
+    void measureInstall(const QString& package, const QStringList& languages,
+                        const std::optional<QStringList>& dlcs, double extrasBytes);
     void openGame(const QString& gameId);
     // `extrasSkipped` / `skipped`: ścieżki plików extras odznaczone przez gracza.
     void install(const QString& gameId, const QStringList& languages, bool withExtras,
-                 const QStringList& extrasSkipped, const QVariant& dlcs);
+                 const QStringList& extrasSkipped, const std::optional<QStringList>& dlcs);
     void adopt(const QString& gameId);
     void installExtras(const QString& gameId, const QStringList& skipped);
     void chooseExtras(const QString& gameId, const QStringList& skipped);

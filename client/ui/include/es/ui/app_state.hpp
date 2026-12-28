@@ -232,6 +232,8 @@ public:
     Q_INVOKABLE [[nodiscard]] static QString clipboardText();  // tylko po naciśnięciu „Wklej”
     Q_INVOKABLE void measureInstall(const QString& package, const QStringList& languages,
                                     const QVariant& dlcs, double extrasBytes);
+    // Wybór DLC z ekranu jako zwykła lista; brak (undefined) = wszystkie. Tylko w wątku ekranu.
+    [[nodiscard]] static std::optional<QStringList> chosenDlcs(const QVariant& dlcs);
     [[nodiscard]] bool enrollWaiting() const noexcept { return enroll_waiting_; }
     [[nodiscard]] QVariantMap installCost() const { return install_cost_; }
     void setInstallCost(const QVariantMap& cost);

@@ -266,6 +266,11 @@ public:
     }
     // Zrzut do obejrzenia: tylko gdy ustawiono ES_QML_SHOTS.
     Q_INVOKABLE QString shotDir() const { return qEnvironmentVariable("ES_QML_SHOTS"); }
+    // 8-41: wybór DLC tak, jak dostaje go wątek poleceń. Lista z ekranu przychodzi jako żywy QJSValue.
+    Q_INVOKABLE QString chosenDlcs(const QVariant& dlcs) const {
+        const auto list = es::ui::AppState::chosenDlcs(dlcs);
+        return list ? u'[' + list->join(u',') + u']' : QStringLiteral("wszystkie");
+    }
 public slots:
     void qmlEngineAvailable(QQmlEngine* engine) {
         engine->rootContext()->setContextProperty(QStringLiteral("Samples"), this);

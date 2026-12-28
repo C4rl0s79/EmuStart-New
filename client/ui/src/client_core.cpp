@@ -2417,15 +2417,13 @@ void ClientCore::openGame(const QString& gameId) {
         });
 }
 
-void ClientCore::measureInstall(const QString& package, const QStringList& languages, const QVariant& dlcs,
-                                double extrasBytes) {
+void ClientCore::measureInstall(const QString& package, const QStringList& languages,
+                                const std::optional<QStringList>& dlcs, double extrasBytes) {
     if (!link_) {
         return;
     }
     const int turn = ++measure_;
-    const auto chosen = dlcs.isValid() && !dlcs.isNull()
-                            ? std::optional<std::vector<std::string>>(strings(dlcs.toStringList()))
-                            : std::nullopt;
+    const auto chosen = dlcs.transform(strings);
     ask(
         player_net_,
         [this, turn, chosen, package = utf8(package), langs = strings(languages), languages = languages_,
@@ -2741,12 +2739,10 @@ void ClientCore::runJob(
 }
 
 void ClientCore::install(const QString& gameId, const QStringList& languages, bool withExtras,
-                         const QStringList& extrasSkipped, const QVariant& dlcs) {
+                         const QStringList& extrasSkipped, const std::optional<QStringList>& dlcs) {
     const auto langs = strings(languages);
     const auto skipped = strings(extrasSkipped);
-    const auto chosen = dlcs.isValid() && !dlcs.isNull()
-                            ? std::optional<std::vector<std::string>>(strings(dlcs.toStringList()))
-                            : std::nullopt;
+    const auto chosen = dlcs.transform(strings);
     runJob(QStringLiteral("Instalacja"), gameId,
            [this, langs, skipped, chosen, withExtras](const app::GameView& v, const app::InstallOptions& o) {
                return job_.actions->install(v, o, langs, withExtras, skipped, chosen);

@@ -578,10 +578,14 @@ QString AppState::clipboardText() {
     return c != nullptr ? c->text().trimmed().left(2048) : QString();
 }
 
+std::optional<QStringList> AppState::chosenDlcs(const QVariant& dlcs) {
+    return dlcs.isValid() && !dlcs.isNull() ? std::optional(dlcs.toStringList()) : std::nullopt;
+}
+
 void AppState::measureInstall(const QString& package, const QStringList& languages, const QVariant& dlcs,
                               double extrasBytes) {
-    post([c = core_, package, languages, dlcs, extrasBytes] {
-        c->measureInstall(package, languages, dlcs, extrasBytes);
+    post([c = core_, package, languages, chosen = chosenDlcs(dlcs), extrasBytes] {
+        c->measureInstall(package, languages, chosen, extrasBytes);
     });
 }
 
@@ -627,8 +631,8 @@ void AppState::openGame(const QString& gameId) {
 
 void AppState::install(const QString& gameId, const QStringList& languages, bool withExtras,
                        const QStringList& extrasSkipped, const QVariant& dlcs) {
-    post([c = core_, gameId, languages, withExtras, extrasSkipped, dlcs] {
-        c->install(gameId, languages, withExtras, extrasSkipped, dlcs);
+    post([c = core_, gameId, languages, withExtras, extrasSkipped, chosen = chosenDlcs(dlcs)] {
+        c->install(gameId, languages, withExtras, extrasSkipped, chosen);
     });
 }
 
