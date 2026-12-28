@@ -466,6 +466,7 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
     });
     connect(core_, &ClientCore::adminKnown, this, &AppState::setAdmin);
     connect(core_, &ClientCore::descriptionFound, this, &AppState::descriptionFound);
+    connect(core_, &ClientCore::releasesFound, this, &AppState::releasesFound);
     connect(core_, &ClientCore::pendingDevices, this,
             [this](const QVariantList& items) { setPendingDevices(items); });
     {
@@ -1283,6 +1284,14 @@ void AppState::findDescription(const QString& gameId, const QString& query) {
 
 void AppState::setDescription(const QString& gameId, const QString& title, qint64 id) {
     post([c = core_, gameId, title, id] { c->setDescription(gameId, title, id); });
+}
+
+void AppState::findReleases(const QString& gameId, const QString& query) {
+    post([c = core_, gameId, query] { c->findReleases(gameId, query); });
+}
+
+void AppState::setRelease(const QString& releaseId, const QString& mode, const QString& target) {
+    post([c = core_, releaseId, mode, target] { c->setRelease(releaseId, mode, target); });
 }
 
 void AppState::decideDevice(qint64 requestId, bool allow) {

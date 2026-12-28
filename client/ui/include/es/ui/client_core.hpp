@@ -168,6 +168,8 @@ public slots:
     // 8-70: tylko administrator; `query` pusta = obecna nazwa, `title` pusty = automatycznie.
     void findDescription(const QString& gameId, const QString& query);
     void setDescription(const QString& gameId, const QString& title, qint64 id);
+    void findReleases(const QString& gameId, const QString& query);
+    void setRelease(const QString& releaseId, const QString& mode, const QString& target);
 
 signals:
     // Baza otwarta, polecenia przyjmowane (nowa wersja programu potwierdza tym swój start).
@@ -230,6 +232,7 @@ signals:
     void vaultLoaded(const QVariantMap& state);
     void adminKnown(bool admin);
     void descriptionFound(const QString& gameId, const QVariantMap& found);
+    void releasesFound(const QString& gameId, const QVariantMap& found);
     void artMatchesLoaded(const es::cli::app::ArtSync::Matches& matches);
     void achievementsLoaded(const QVariantMap& state);
     // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.

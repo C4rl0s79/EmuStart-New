@@ -827,6 +827,21 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             return no_content();
         }
+        case api::RouteId::setReleaseFix: {
+            const auto key = m->param("id");
+            if (!key || !api::valid_game_key(*key)) {
+                return problem(ErrorCode::validation_failed, "id");
+            }
+            const auto fix = api::parse_release_fix(req.body());
+            if (!fix) {
+                return from_parse(fix);
+            }
+            if (!fix_release_) {
+                return problem(ErrorCode::not_found);
+            }
+            const auto done = fix_release_(*key, *fix, "device:" + std::to_string(principal->device.id));
+            return done ? no_content() : problem(done.error());
+        }
         case api::RouteId::getGame: {
             const auto key = m->param("id");
             if (!key || !api::valid_game_key(*key)) {

@@ -119,6 +119,10 @@ public:
     void set_description_refresh(std::function<bool()> refresh) {
         refresh_descriptions_ = std::move(refresh);
     }
+    // Poprawka wydania gry (8-75): klucz gry, treść, wykonawca.
+    using ReleaseFixer = std::function<std::expected<void, api::ErrorCode>(
+        std::string_view, const api::ReleaseFix&, std::string_view)>;
+    void set_release_fixer(ReleaseFixer fixer) { fix_release_ = std::move(fixer); }
     void set_series_art(infra::SeriesArt* art) { series_art_ = art; }
     void set_saves(infra::SaveStore* saves) { saves_ = saves; }  // bez niego trasy zapisów dają 404
     [[nodiscard]] const WebPortal* portal() const noexcept { return portal_; }
@@ -129,6 +133,7 @@ public:
 
 private:
     std::function<bool()> refresh_descriptions_;
+    ReleaseFixer fix_release_;
     [[nodiscard]] Response saves_route(const RouteMatch& m, const Request& req, const app::Principal& who,
                                        std::optional<FileSlice>* stream);
     [[nodiscard]] std::optional<Response> check_host_and_origin(const Request& request) const;

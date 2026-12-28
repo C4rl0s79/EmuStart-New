@@ -48,4 +48,6 @@ TEST_CASE("DeviceApprovals: admin zatwierdza zgloszenie z klienta, zwykle konto 
     CHECK(app::DeviceApprovals(user).set_description(game, {"Gra", {}}).error().message.contains("403"));
     CHECK(approvals.find_description(game, "").error().message.contains("404"));
     CHECK(approvals.set_description(game, {"Gra", {}}).error().message.contains("404"));
+    CHECK(app::DeviceApprovals(user).set_release(game, {}).error().message.contains("403"));
+    CHECK(approvals.set_release(game, {}).error().message.contains("404"));
 }

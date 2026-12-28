@@ -194,6 +194,7 @@ TEST_CASE("8-11: wydanie dolaczone do innej gry - lista, instalacja, kolekcja i 
     REQUIRE(installed.size() == 1);
     CHECK(installed.front().id == key);
     CHECK(c.cache.release_titles().value() == std::map<std::string, std::string>{{key, "Sand II"}});
+    CHECK(c.cache.releases_of(key).value() == std::vector<api::GameRelease>{{old, key, "Sand II"}});
     const auto rpg = app::load_collections(c.db).value();
     REQUIRE(rpg.size() == 1);
     CHECK(rpg.front().game == key);

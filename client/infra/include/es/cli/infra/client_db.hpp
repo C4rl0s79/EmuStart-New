@@ -78,6 +78,8 @@ public:
     [[nodiscard]] db::DbResult<bool> has_release(const std::vector<api::LibraryItem>& items);
     // Klucz gry → tytuły jej innych wydań, każdy w osobnej linii (szukanie).
     [[nodiscard]] db::DbResult<std::map<std::string, std::string>> release_titles();
+    // Wydania dołączone do gry, według tytułu.
+    [[nodiscard]] db::DbResult<std::vector<api::GameRelease>> releases_of(const std::string& main);
 
 private:
     db::DbResult<void> clear();  // w transakcji wołającego

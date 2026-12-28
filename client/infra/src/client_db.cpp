@@ -688,6 +688,27 @@ db::DbResult<std::map<std::string, std::string>> LibraryCache::release_titles() 
     }
 }
 
+db::DbResult<std::vector<api::GameRelease>> LibraryCache::releases_of(const std::string& main) {
+    auto s = db_->prepare("SELECT game_id, title FROM releases WHERE main_id = ?1 ORDER BY title, game_id");
+    if (!s) {
+        return std::unexpected(std::move(s.error()));
+    }
+    if (auto b = s->bind_text(1, main); !b) {
+        return std::unexpected(std::move(b.error()));
+    }
+    std::vector<api::GameRelease> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (!*row) {
+            return out;
+        }
+        out.push_back({s->column_text(0), main, s->column_text(1)});
+    }
+}
+
 db::DbResult<std::int64_t> PlayLog::add(const std::string& game_id, std::int64_t started_at,
                                         std::int64_t ended_at) {
     auto s = db_->prepare(

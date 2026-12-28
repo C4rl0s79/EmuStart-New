@@ -639,6 +639,54 @@ Item {
             AppState.setAdmin(false)
         }
 
+        // 8-75: tylko administrator; wydanie z listy, osobna gra, automat albo połączenie z inną grą.
+        function test_admin_corrects_releases() {
+            var v = {gameId: "emu:snes:1", package: "rom:7", state: "none", description: ""}
+            verify(!hasMore(details(v, false), "releases"))
+            AppState.setAdmin(true)
+            var page = details(v, false)
+            page.game = {gameId: "emu:snes:1", title: "Gra", system: "SNES"}
+            var both = [{id: "emu:snes:1", title: "Gra"}, {id: "emu:snes:2", title: "Obca gra"}]
+            function open() {
+                more(page, "releases")
+                var m = null
+                tryVerify(function () { m = findChild(page, "releaseMenu"); return m && m.activeFocus })
+                compare(m.note, "Szukam…")
+                return m
+            }
+            var m = open()
+            AppState.releasesFound("emu:snes:9", {query: "", releases: both, items: []})
+            compare(m.note, "Szukam…")  // odpowiedź dla innej gry
+            AppState.releasesFound("emu:snes:1", {query: "", releases: both, items: []})
+            compare(m.items.map(function (i) { return i.label }), ["Gra", "Obca gra"])
+            compare(m.placeholder, "")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(m.release.id, "emu:snes:2")
+            compare(m.items.map(function (i) { return i.key }), ["alone", "auto"])
+            if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/popraw_wydania.png") }
+            m.typed("Quest")
+            AppState.releasesFound("emu:snes:1", {query: "Quest", releases: both, items: []})
+            verify(m.note.indexOf("Nie ma takiej gry") === 0)
+            m.typed("Druga")
+            AppState.releasesFound("emu:snes:1", {query: "Druga", releases: both, items: [{id: "emu:snes:3", title: "Druga"}]})
+            compare(m.items.map(function (i) { return i.key }), ["to:emu:snes:3"])
+            var closed = 0
+            page.closed.connect(function () { ++closed })
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(page, "releaseMenu") === null })
+            compare(closed, 0)
+            // Jedyne wydanie nie ma czego rozłączać; po połączeniu tej gry strona się zamyka.
+            m = open()
+            AppState.releasesFound("emu:snes:1", {query: "", releases: [both[0]], items: []})
+            compare(m.items.map(function (i) { return i.key }), ["auto"])
+            m.typed("Druga")
+            AppState.releasesFound("emu:snes:1", {query: "Druga", releases: [both[0]], items: [{id: "emu:snes:3", title: "Druga"}]})
+            keyClick(Qt.Key_Return)
+            compare(closed, 1)
+            AppState.setAdmin(false)
+        }
+
         // 7-34: pole tekstowe w TV: A otwiera klawiaturę, B niczego nie zmienia, „Gotowe” zatwierdza jak Enter.
         function test_text_field_opens_screen_keyboard() {
             AppState.tv = true

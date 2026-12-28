@@ -303,6 +303,13 @@ TEST_CASE("DTO 8-58: pytanie o gry Steam", "[fast][dto]") {
     CHECK(parse_description_match(R"({"title":""})").has_value());
     CHECK_FALSE(parse_description_match(R"({"title":"","id":7})").has_value());
     CHECK_FALSE(parse_description_match(R"({"title":"Gra","id":0})").has_value());
+    for (const ReleaseFix& fix :
+         {ReleaseFix{true, {}}, ReleaseFix{false, {}}, ReleaseFix{false, "emu:snes:0123456789abcdef"}}) {
+        CHECK(parse_release_fix(to_json(fix)).value() == fix);
+    }
+    CHECK_FALSE(parse_release_fix(R"({"automatic":true,"main":"emu:snes:0123456789abcdef"})").has_value());
+    CHECK_FALSE(parse_release_fix(R"({"automatic":false,"main":"../x"})").has_value());
+    CHECK_FALSE(parse_release_fix("{}").has_value());
     const SeriesLookup ask{{{"steam:7", "Zażółć"}}};
     CHECK(parse_series_lookup(to_json(ask)).value() == ask);
     CHECK_FALSE(parse_series_lookup(R"({"games":[]})").has_value());

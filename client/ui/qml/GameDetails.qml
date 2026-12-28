@@ -27,6 +27,7 @@ FocusScope {
     property bool artOpen: false
     property string grouping: ""  // collections / series
     property bool describing: false  // poprawianie dopasowania opisu (8-70)
+    property bool regrouping: false  // rozłączanie i łączenie wydań (8-75)
     property bool savesOpen: false
     property string picking: ""  // version / emulator
 
@@ -55,7 +56,7 @@ FocusScope {
         var now = loaded ? view.gameId + "|" + view.state + "|" + (view.found || "") : ""
         var other = now !== openFor
         openFor = now
-        if (other) { dialogKind = ""; picking = ""; askTranslation = false; describing = false }
+        if (other) { dialogKind = ""; picking = ""; askTranslation = false; describing = false; regrouping = false }
         var start = awaited !== "" && loaded && view.versionChoice === awaited
         if (other || start) awaited = ""
         if (start) Qt.callLater(page.runMain)
@@ -205,7 +206,10 @@ FocusScope {
         add("collections", "Kolekcje")
         add("series", "Seria")
         add("art", "Grafiki")
-        if (AppState.admin && page.game && page.game.gameId.indexOf("emu:") === 0) add("description", "Popraw opis")
+        if (AppState.admin && page.game && page.game.gameId.indexOf("emu:") === 0) {
+            add("description", "Popraw opis")
+            add("releases", "Popraw wydania")
+        }
         if (!jobActive && versions.length > 1)
             add("version", "Wydanie gry")
         if (idle && installed && launchTasks.length > 1)
@@ -237,6 +241,7 @@ FocusScope {
         else if (key === "art") artOpen = true
         else if (key === "saves") savesOpen = true
         else if (key === "description") describing = true
+        else if (key === "releases") regrouping = true
         else if (key === "collections" || key === "series") grouping = key
         else if (key === "version" || key === "emulator") picking = key
         else openDialog(key === "uninstall" || key === "remove_extras" ? "remove" : key)
@@ -270,7 +275,7 @@ FocusScope {
     // Fokus wraca na przycisk, który otworzył okno; gdy go już nie ma, na główną akcję.
     property string focusKey: ""
     // Funkcja, nie właściwość: `onDialogKindChanged` czytałoby jeszcze starą wartość.
-    function covered() { return dialogKind !== "" || artOpen || savesOpen || picking !== "" || grouping !== "" || askTranslation || describing }
+    function covered() { return dialogKind !== "" || artOpen || savesOpen || picking !== "" || grouping !== "" || askTranslation || describing || regrouping }
     function restoreFocus() {
         if (covered())
             return
@@ -706,8 +711,70 @@ FocusScope {
                         .concat(describeMenu.asked !== "" ? [{key: "typed", label: "Szukaj pod nazwą: " + describeMenu.asked, value: ""}] : [])
                         .concat(result.manual ? [{key: "auto", label: "Dopasuj automatycznie", value: ""}] : [])
                     describeMenu.current = 0
-                    if (describeMenu.items.length > 0) describeMenu.forceActiveFocus()
+                    if (describeMenu.items.length > 0) describeMenu.toList()
                     else describeMenu.toField()
+                }
+            }
+        }
+        onLoaded: if (!item.activeFocus) item.forceActiveFocus()
+        onActiveChanged: if (!active) page.restoreFocus()
+    }
+
+    // 8-75: administrator rozłącza wydania i łączy je z inną grą; działa u wszystkich graczy.
+    Loader {
+        anchors.fill: parent
+        active: page.regrouping
+        sourceComponent: MoreMenu {
+            id: releaseMenu
+            readonly property string gameId: page.game ? page.game.gameId : ""
+            property var found: null
+            property var release: null  // wybrane wydanie; null = lista wydań
+            property string asked: ""
+            objectName: "releaseMenu"
+            title: "POPRAW WYDANIA"
+            size: page.bodySize
+            placeholder: release ? "Połącz z grą: wpisz jej nazwę" : ""
+            note: found === null ? "Szukam…"
+                  : !release ? "Wybierz wydanie, które jest w złym miejscu."
+                  : asked === "" ? release.title + ". Zmiana działa u wszystkich graczy. Pliki i zapisy zostają."
+                  : found.items.length > 0 ? release.title + ". Wybierz grę, do której należy."
+                  : "Nie ma takiej gry na tej platformie, wpisz inną nazwę."
+            function search(text) { asked = text; found = null; items = []; AppState.findReleases(gameId, text) }
+            function show() {
+                if (!release) {
+                    items = found.releases.map(function (r) { return {key: r.id, label: r.title, value: ""} })
+                } else if (asked !== "") {
+                    items = found.items.map(function (g) { return {key: "to:" + g.id, label: g.title, value: ""} })
+                } else {
+                    items = (found.releases.length > 1 ? [{key: "alone", label: "Pokaż jako osobną grę", value: ""}] : [])
+                        .concat([{key: "auto", label: "Łącz automatycznie", value: ""}])
+                }
+                current = 0
+                if (items.length > 0) toList()
+                else toField()
+            }
+            onChosen: (key) => {
+                if (!release) {
+                    release = found.releases.filter(function (r) { return r.id === key })[0]
+                    show()
+                    return
+                }
+                var moved = release.id
+                page.regrouping = false
+                if (key.indexOf("to:") === 0) AppState.setRelease(moved, "join", key.substring(3))
+                else AppState.setRelease(moved, key)
+                if (key.indexOf("to:") === 0 && moved === gameId) page.closed()  // tej gry nie ma już na liście
+            }
+            onTyped: (text) => search(text)
+            onClosed: page.regrouping = false
+            Component.onCompleted: search("")
+            Connections {
+                target: AppState
+                function onReleasesFound(id, result) {
+                    if (id !== releaseMenu.gameId || result.query !== releaseMenu.asked) return
+                    releaseMenu.found = result
+                    if (result.releases.length === 1) releaseMenu.release = result.releases[0]
+                    releaseMenu.show()
                 }
             }
         }

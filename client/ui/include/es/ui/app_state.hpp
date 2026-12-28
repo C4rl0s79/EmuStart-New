@@ -323,6 +323,10 @@ public:
     Q_INVOKABLE void installProgram();
     Q_INVOKABLE void findDescription(const QString& gameId, const QString& query);
     Q_INVOKABLE void setDescription(const QString& gameId, const QString& title, qint64 id);
+    // Wydania gry i, przy niepustym `query`, gry tego samego systemu do połączenia; wynik w `releasesFound`.
+    Q_INVOKABLE void findReleases(const QString& gameId, const QString& query);
+    // `mode`: auto, alone albo join (wtedy `target`).
+    Q_INVOKABLE void setRelease(const QString& releaseId, const QString& mode, const QString& target = {});
     Q_INVOKABLE void decideDevice(qint64 requestId, bool allow);
     Q_INVOKABLE [[nodiscard]] QString defaultDeviceName() const;
 
@@ -365,6 +369,7 @@ signals:
     void pendingDevicesChanged();
     void adminChanged();
     void descriptionFound(const QString& gameId, const QVariantMap& found);
+    void releasesFound(const QString& gameId, const QVariantMap& found);
 
 private:
     void openEnroll();

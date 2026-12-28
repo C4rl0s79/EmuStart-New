@@ -1878,6 +1878,68 @@ void ClientCore::setDescription(const QString& gameId, const QString& title, qin
         });
 }
 
+void ClientCore::findReleases(const QString& gameId, const QString& query) {
+    const std::string id = utf8(gameId);
+    const auto game = cache_->find(id);
+    const auto releases = cache_->releases_of(id);
+    const auto titles = cache_->release_titles();
+    const auto library = cache_->all();
+    if (!game || !*game || !releases || !titles || !library) {
+        return;
+    }
+    const auto row = [](const std::string& key, const std::string& title) {
+        return QVariantMap{{QStringLiteral("id"), qs(key)}, {QStringLiteral("title"), qs(title)}};
+    };
+    QVariantList own{row(id, (*game)->title)};
+    for (const api::GameRelease& r : *releases) {
+        own.push_back(row(r.id, r.title));
+    }
+    constexpr qsizetype kMaxFound = 50;
+    const QStringList words = query.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QVariantList found;
+    for (const api::LibraryItem& other : *library) {
+        if (words.isEmpty() || found.size() == kMaxFound) {
+            break;
+        }
+        if (other.id == id || other.system_id != (*game)->system_id) {
+            continue;
+        }
+        QString text = qs(other.title);
+        if (const auto more = titles->find(other.id); more != titles->end()) {
+            text += QLatin1Char('\n') + qs(more->second);
+        }
+        if (std::ranges::all_of(words,
+                                [&](const QString& w) { return text.contains(w, Qt::CaseInsensitive); })) {
+            found.push_back(row(other.id, other.title));
+        }
+    }
+    emit releasesFound(gameId, {{QStringLiteral("query"), query},
+                                {QStringLiteral("releases"), own},
+                                {QStringLiteral("items"), found}});
+}
+
+void ClientCore::setRelease(const QString& releaseId, const QString& mode, const QString& target) {
+    api::ReleaseFix fix{mode == QStringLiteral("auto"), std::nullopt};
+    if (mode == QStringLiteral("join")) {
+        fix.main = utf8(target);
+    }
+    ask(
+        player_net_,
+        [release = utf8(releaseId), fix = std::move(fix)](Link& l) {
+            return app::DeviceApprovals(*l.session).set_release(release, fix);
+        },
+        [this](const app::ClientResult<void>& r) {
+            if (!r) {
+                emit jobFinished(false, describe(r.error()));
+                return;
+            }
+            startLibrarySync();
+            if (!shown_game_.isEmpty()) {
+                openGame(shown_game_);
+            }
+        });
+}
+
 void ClientCore::publishLibrary(bool force) {
     const auto rev = cache_->rev();
     if (!rev || (!force && published_rev_ && *rev == published_rev_)) {
