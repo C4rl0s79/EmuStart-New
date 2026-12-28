@@ -39,6 +39,7 @@ qt_add_qml_module(es_ui
     qml/ArtPicker.qml
     qml/AchievementsLogin.qml
     qml/ArtSources.qml
+    qml/VaultPanel.qml
     qml/Backdrop.qml
     qml/ButtonRow.qml
     qml/CoverTile.qml

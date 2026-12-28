@@ -481,12 +481,8 @@ TEST_CASE("DTO paczki kluczy: zapis tam i z powrotem, granice", "[fast][dto][vau
     other.replace(other.find("\"format_version\":1"), 18, "\"format_version\":2");
     CHECK_FALSE(parse_secret_vault(other));
 
-    SecretVaultReset reset{"haslo-testowe-1", std::string(32, 'b'), v};
-    CHECK_FALSE(parse_secret_vault_reset(to_json(reset)));  // nowa paczka zaczyna od 1
-    reset.next->revision = 1;
+    SecretVaultReset reset{"haslo-testowe-1", std::string(32, 'b')};
     CHECK(parse_secret_vault_reset(to_json(reset)).value() == reset);
-    reset.vault_id = v.vault_id;
+    reset.vault_id = "x";
     CHECK_FALSE(parse_secret_vault_reset(to_json(reset)));
-    reset.next.reset();
-    CHECK(parse_secret_vault_reset(to_json(reset)).value() == reset);
 }

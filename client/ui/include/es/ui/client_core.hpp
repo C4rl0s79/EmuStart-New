@@ -19,6 +19,7 @@
 #include "es/cli/app/steam_store.hpp"
 #include "es/cli/app/system_logos.hpp"
 #include "es/cli/app/update_scheduler.hpp"
+#include "es/cli/app/vault_sync.hpp"
 #include "es/cli/infra/accounts.hpp"
 #include "es/net/events_client.hpp"
 #include "es/net/public_https.hpp"
@@ -129,6 +130,15 @@ public slots:
     // Klucz dostawcy grafik (7-4): sprawdzony u dostawcy, zapisany w `keys.bin`.
     void setArtKey(const QString& provider, const QString& key);
     void removeArtKey(const QString& provider);
+    // Te same klucze na wszystkich komputerach gracza (8-65); wynik w `vaultLoaded`.
+    void syncVault();
+    void startVault();
+    void joinVault(const QString& code);
+    void chooseVaultKey(const QString& name, bool mine);
+    void renewVaultCode();
+    void hideVaultCode();
+    void leaveVault();
+    void deleteVault(const QString& password);
     void raLogin(const QString& user, const QString& password);
     void raUse(const QString& family);
     void raLogout();
@@ -202,6 +212,9 @@ signals:
     void playEnded(const QString& gameId, bool ok);
     void settingsLoaded(const QVariantMap& settings);
     void artSourcesLoaded(const QVariantList& sources);
+    // state (unknown, off, waiting, on, locked, missing, conflict, suspicious), busy, code, conflicts
+    // ({name, label}), message, failed.
+    void vaultLoaded(const QVariantMap& state);
     void artMatchesLoaded(const es::cli::app::ArtSync::Matches& matches);
     void achievementsLoaded(const QVariantMap& state);
     // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.
@@ -342,6 +355,12 @@ private:
     void installRuntime(std::vector<api::RuntimePackage> items);
     void keyChecked(const QString& provider, cli::app::KeyCheck r);
     void raChecked(cli::app::KeyCheck r);
+    using VaultResult = cli::app::ClientResult<cli::app::VaultSync>;
+    // `work` z siecią i liczeniem klucza poza wątkiem poleceń; kolejne prośby czekają na poprzednią.
+    void vaultDo(std::function<VaultResult(Link&, const cli::app::VaultState&)> work,
+                 std::function<void(const VaultResult&)> done);
+    void vaultNext();
+    void publishVault(const QString& message = {}, bool failed = false);
     void publishEmuSettings(const cli::app::ClientResult<std::vector<cli::app::Launcher::EmuSettings>>& all);
     struct Pumped {
         bool failed = false;  // próba połączenia
@@ -417,8 +436,15 @@ private:
     std::unique_ptr<cli::app::SeriesArt> series_art_;
     std::vector<api::SeriesArtItem> series_art_queue_;
     bool series_art_busy_ = false;
-    std::size_t series_art_total_ = 0;              // 0 = nic się nie pobiera
-    std::optional<storage::SecretStore> keys_;      // brak = plik uszkodzony albo z innego komputera
+    std::size_t series_art_total_ = 0;          // 0 = nic się nie pobiera
+    std::optional<storage::SecretStore> keys_;  // brak = plik uszkodzony albo z innego komputera
+    std::int64_t account_id_ = 0;               // 0 = jeszcze nie wiadomo, czyje to konto
+    std::optional<cli::app::VaultStatus> vault_status_;
+    std::vector<std::string> vault_conflicts_;
+    cli::app::VaultChoices vault_choices_;
+    storage::SecretValue vault_code_{""};  // pokazywany, dopóki gracz go nie zapisze
+    bool vault_busy_ = false;
+    std::deque<std::function<void()>> vault_next_;
     es::api::SystemEmulatorList system_emulators_;  // ostatnio pokazane, z nich wybiera gracz
     // Emulatory, rdzenie i BIOS-y w tle, po jednym pakiecie (ADR 0018).
     std::vector<api::RuntimePackage> runtime_queue_;

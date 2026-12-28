@@ -35,8 +35,8 @@ constexpr std::int64_t kSearchAgain = 30 * kDay;  // „brak serii” wygasa: se
 
 // Gry z listy biblioteki (bez wersji innych gier i dem WHDLoad, których tytuł bywa taki sam jak tytuł gry) i
 // gry ze Steama, o które pytali klienci. `bare` = gra biblioteki bez opisu z innego źródła (`NOT IN` jest tu
-// 6 razy szybsze niż `NOT EXISTS`). `plain` = bez okładki sklepu i wspólnej grafiki od dostawcy; iiDB się nie
-// liczy, bo bez klucza gracza jej nie widać. `due` = brakuje serii, opisu albo okładki, a gra jest nowa albo
+// 6 razy szybsze niż `NOT EXISTS`). `plain` = bez okładki sklepu i wspólnej grafiki od dostawcy; te, których
+// bez klucza gracza nie widać, się nie liczą. `due` = brakuje serii, opisu albo okładki, a gra jest nowa albo
 // minął jej termin. ?2 = serwer pobiera okładki.
 #define ES_IGDB_GAMES                                                                                        \
     "WITH g AS (SELECT id, title, coalesce(system_id, '') AS system, source, (SELECT x.source || ':' || "    \
@@ -47,7 +47,8 @@ constexpr std::int64_t kSearchAgain = 30 * kDay;  // „brak serii” wygasa: se
     "WHERE deleted = 0 AND main_id IS NULL AND coalesce(system_id, '') <> 'amigawhddemos' "                  \
     "UNION ALL SELECT 0, title, '', 'steam', game, 0, 0 FROM igdb_titles), "                                 \
     "p AS (SELECT id, title, system, source, key, bare, plain AND key NOT IN (SELECT target FROM "           \
-    "art_choice WHERE user_id = 0 AND kind = 'cover' AND animated = 0 AND provider <> 'iidb') AS plain "     \
+    "art_choice WHERE user_id = 0 AND kind = 'cover' AND animated = 0 AND provider NOT IN ('iidb', "         \
+    "'steamgriddb', 'thegamesdb')) AS plain "                                                                \
     "FROM g WHERE key IS NOT NULL), "                                                                        \
     "q AS (SELECT p.*, s.retry_at, (s.game IS NULL OR coalesce(s.retry_at <= ?1, 0)) AND (bare OR plain "    \
     "OR NOT EXISTS(SELECT 1 FROM game_series r WHERE r.target = p.key AND r.user_id = 0 AND (r.series <> "   \

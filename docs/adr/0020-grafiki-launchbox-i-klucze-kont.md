@@ -154,3 +154,14 @@ Zmienia zasadę „klucze API są tylko u klienta” dla jednego dostawcy, decyz
 - Gry ze Steama (8-58): serwer nie zna biblioteki Steam gracza, więc klient podaje numery i tytuły zainstalowanych gier. Serwer pamięta je bez nazwy konta, a wynik oddaje tylko w odpowiedzi na pytanie o te gry.
 - Opisy (8-59): gra bez opisu z innego źródła dostaje angielski opis z IGDB, z podpisem „Dane: IGDB.com”. Opis GOG, Steam i LaunchBox ma pierwszeństwo, także gdy pojawi się później.
 - Okładki (8-60): ROM bez okładki na serwerze i bez wspólnej grafiki od dostawcy (poza iiDB) dostaje okładkę z IGDB, z podpisem „Okładka: IGDB.com”. Serwer pobiera plik bez klucza z `images.igdb.com` i dekoduje go w `es-imgdec`. Okładka ustępuje wyborowi gracza i grafice znalezionej jego kluczem.
+
+## Dopisek 2026-12-28 (8-64, 8-65): te same klucze na komputerach gracza
+
+Zmienia zasadę „klucze API są tylko u klienta”: gracz może włączyć przenoszenie ich między swoimi komputerami. Domyślnie wyłączone.
+
+- Serwer trzyma jedną zaszyfrowaną paczkę na konto (`user_secret_vaults`). Szyfruje i otwiera ją wyłącznie klient. Serwer nie zna treści ani kodu odzyskiwania i nie umie ich odtworzyć.
+- Paczka obejmuje tylko klucze SteamGridDB, iiDB, IGDB i TheGamesDB. RetroAchievements, PIN, dane urządzenia i logowania zostają na komputerze.
+- Nowy komputer potrzebuje kodu odzyskiwania raz. Zgubiony kod zastępuje się nowym na komputerze, który ma klucze.
+- Zmiany z kilku komputerów łączą się według ostatniej wspólnej wersji. Przy sprzecznych zmianach tego samego klucza wybiera gracz.
+- Starszy serwer: klucze działają lokalnie jak dotąd, bez wysyłania w innej postaci.
+- Pliki SteamGridDB i TheGamesDB, tak jak iiDB, pobiera tylko gracz z własnym kluczem do serwisu. To zastępuje zdanie „Klient bez klucza korzysta z wyboru zapisanego przez inny klient”.

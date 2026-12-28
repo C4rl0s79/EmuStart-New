@@ -151,7 +151,9 @@ TEST_CASE("8-53: pliki iiDB tylko z wlasnym, przyjetym kluczem", "[fast][client]
     for (const SecretStore* store : {static_cast<const SecretStore*>(nullptr), &std::as_const(keys)}) {
         const auto none = files(store);
         CHECK(get(none, kFile) == 401);
-        CHECK(get(none, "https://cdn2.steamgriddb.com/a.png") == 200);
+        CHECK(get(none, "https://cdn2.steamgriddb.com/a.png") == 401);  // 8-65
+        CHECK(get(none, "https://cdn.thegamesdb.net/images/a.png") == 401);
+        CHECK(get(none, "https://images.igdb.com/a.png") == 200);
     }
     CHECK(asked == 0);
     CHECK(fetched == 2);
@@ -162,6 +164,15 @@ TEST_CASE("8-53: pliki iiDB tylko z wlasnym, przyjetym kluczem", "[fast][client]
     CHECK(get(own, kFile) == 200);
     CHECK(asked == 1);
     CHECK(fetched == 4);
+    CHECK(get(own, "https://cdn2.steamgriddb.com/a.png") == 401);
+    {
+        auto more = SecretStore::open(t.path / "inne.bin").value();
+        REQUIRE(more.set(app::art_key_name(ArtProvider::steamgriddb), es::storage::SecretValue("klucz")));
+        const auto one = files(&more);
+        CHECK(get(one, "https://cdn2.steamgriddb.com/a.png") == 200);
+        CHECK(get(one, "https://cdn.thegamesdb.net/images/a.png") == 401);
+        fetched = 4;
+    }
     for (const std::optional<unsigned> bad :
          {std::optional(401U), std::optional(403U), std::optional(429U), std::optional<unsigned>()}) {
         now += std::chrono::minutes(11);

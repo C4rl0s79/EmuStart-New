@@ -1182,25 +1182,21 @@ TEST_CASE("8-64: paczka kluczy gracza - wlasna, z kolejnymi wersjami, usuwana ha
     CHECK(got[bhttp::field::cache_control] == "no-store");
     CHECK(get(admin).result() == bhttp::status::not_found);  // konto administratora też widzi tylko swoją
 
-    const auto reset = [&](const std::string& password, char id,
-                           std::optional<es::api::SecretVault> next = std::nullopt) {
+    const auto reset = [&](const std::string& password, char id) {
         return s
             .call(bhttp::verb::post, path + "/reset",
-                  es::api::to_json(es::api::SecretVaultReset{password, std::string(32, id), std::move(next)}),
-                  alice)
+                  es::api::to_json(es::api::SecretVaultReset{password, std::string(32, id)}), alice)
             .result();
     };
     CHECK(reset("zupelnie-inne-haslo", 'a') == bhttp::status::forbidden);
     CHECK(reset(kHasloTestowe, 'b') == bhttp::status::conflict);
     CHECK(get(alice).result() == bhttp::status::ok);
-    CHECK(reset(kHasloTestowe, 'a', vault('b', 1, 'n')) == bhttp::status::no_content);
-    CHECK(es::api::parse_secret_vault(get(alice).body()).value() == vault('b', 1, 'n'));
-    CHECK(put(vault('a', 3, 'z'), alice) == bhttp::status::conflict);  // spóźniony zapis starej paczki
-    CHECK(reset(kHasloTestowe, 'b') == bhttp::status::no_content);
+    CHECK(reset(kHasloTestowe, 'a') == bhttp::status::no_content);
     CHECK(get(alice).result() == bhttp::status::not_found);
-    CHECK(put(vault('b', 1, 'n'), alice) == bhttp::status::conflict);
-    CHECK(put(vault('b', 2, 'n'), alice) == bhttp::status::conflict);
-    CHECK(put(vault('c', 1, 'n'), alice) == bhttp::status::no_content);
+    CHECK(put(vault('a', 1, 'x'), alice) == bhttp::status::conflict);  // spóźnione zapisy usuniętej paczki
+    CHECK(put(vault('a', 3, 'z'), alice) == bhttp::status::conflict);
+    CHECK(put(vault('b', 1, 'n'), alice) == bhttp::status::no_content);
+    CHECK(es::api::parse_secret_vault(get(alice).body()).value() == vault('b', 1, 'n'));
 
     REQUIRE(s.db.execute("DELETE FROM users WHERE login = 'alice'").has_value());
     CHECK(s.db.query_text("SELECT CAST(count(*) AS TEXT) FROM user_secret_vaults").value() == "0");

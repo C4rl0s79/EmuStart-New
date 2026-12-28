@@ -698,37 +698,19 @@ MediaResult<bool> MediaStore::save_secret_vault(Id user_id, const api::SecretVau
     return *row;
 }
 
-MediaResult<bool> MediaStore::reset_secret_vault(Id user_id, const std::string& vault_id,
-                                                 const std::optional<api::SecretVault>& next) {
+MediaResult<bool> MediaStore::reset_secret_vault(Id user_id, const std::string& vault_id) {
     const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
-    auto tx = db_->begin();
-    if (!tx) {
-        return db_fail(tx.error());
+    auto s = db_->prepare(
+        "UPDATE user_secret_vaults SET envelope = NULL WHERE user_id = ?1 AND vault_id = ?2 RETURNING 1");
+    if (s) {
+        ES_TRY(s->bind_int(1, user_id).transform_error(as_media));
+        ES_TRY(s->bind_text(2, vault_id).transform_error(as_media));
     }
-    {
-        auto s = db_->prepare(
-            "UPDATE user_secret_vaults SET envelope = NULL WHERE user_id = ?1 AND vault_id = ?2 RETURNING 1");
-        if (s) {
-            ES_TRY(s->bind_int(1, user_id).transform_error(as_media));
-            ES_TRY(s->bind_text(2, vault_id).transform_error(as_media));
-        }
-        const auto row = first_row(s);
-        if (!row) {
-            return db_fail(row.error());
-        }
-        if (!*row) {
-            return false;
-        }
+    const auto row = first_row(s);
+    if (!row) {
+        return db_fail(row.error());
     }
-    if (next) {
-        if (auto saved = save_secret_vault(user_id, *next); !saved || !*saved) {
-            return saved;
-        }
-    }
-    if (auto c = tx->commit(); !c) {
-        return db_fail(c.error());
-    }
-    return true;
+    return *row;
 }
 
 MediaResult<std::optional<api::MediaSource>> MediaStore::default_source(Id game_id, api::MediaKind kind) {

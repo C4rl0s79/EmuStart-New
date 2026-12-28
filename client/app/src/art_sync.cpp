@@ -368,25 +368,34 @@ ClientResult<bool> ArtSync::begin() {
             "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'cover' AND l.game_id "
             "NOT LIKE 'emu:%') OR "  // zgodnie z `replaces_store`
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'cover' AND "
-            "c.animated = 0 AND (c.provider <> ?1 OR c.displayed_sha256 IS NOT NULL OR EXISTS(SELECT 1 FROM "
+            "c.animated = 0 AND (instr(?1, ',' || c.provider || ',') = 0 OR c.displayed_sha256 IS NOT NULL "
+            "OR EXISTS(SELECT 1 FROM "
             "art_image i WHERE i.provider = c.provider AND i.ref = c.ref AND i.sha256 IS NOT NULL))), "
             "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'background'), "
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'hero' AND c.animated "
-            "= 0 AND (c.provider <> ?1 OR c.displayed_sha256 IS NOT NULL OR EXISTS(SELECT 1 FROM "
+            "= 0 AND (instr(?1, ',' || c.provider || ',') = 0 OR c.displayed_sha256 IS NOT NULL OR "
+            "EXISTS(SELECT 1 FROM "
             "art_image i WHERE i.provider = c.provider AND i.ref = c.ref AND i.sha256 IS NOT NULL))), "
             "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'logo'), "
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'logo' AND c.animated "
-            "= 0 AND (c.provider <> ?1 OR c.displayed_sha256 IS NOT NULL OR EXISTS(SELECT 1 FROM "
+            "= 0 AND (instr(?1, ',' || c.provider || ',') = 0 OR c.displayed_sha256 IS NOT NULL OR "
+            "EXISTS(SELECT 1 FROM "
             "art_image i WHERE i.provider = c.provider AND i.ref = c.ref AND i.sha256 IS NOT NULL))) "
             "FROM library l ORDER BY l.sort_title");
         if (!s) {
             return from_db(s.error());
         }
-        // Bez klucza iiDB jego grafika, której nie ma na dysku, jest nie do pobrania: gra szuka zastępczej.
-        const bool iidb =
-            std::ranges::contains(options_.providers, api::ArtProvider::iidb, &ArtProviderClient::provider);
-        if (auto b = s->bind_text(1, iidb ? std::string_view() : api::to_string(api::ArtProvider::iidb));
-            !b) {
+        // Bez klucza do serwisu jego grafika, której nie ma na dysku, jest nie do pobrania: gra szuka
+        // zastępczej.
+        std::string closed = ",";
+        for (const auto p :
+             {api::ArtProvider::iidb, api::ArtProvider::steamgriddb, api::ArtProvider::thegamesdb}) {
+            if (!std::ranges::contains(options_.providers, p, &ArtProviderClient::provider)) {
+                closed += api::to_string(p);
+                closed += ',';
+            }
+        }
+        if (auto b = s->bind_text(1, closed); !b) {
             return from_db(b.error());
         }
         for (;;) {

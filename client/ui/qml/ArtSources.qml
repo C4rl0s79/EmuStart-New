@@ -1,18 +1,18 @@
 import QtQuick
 
-// Źródła grafik (7-4): klucz gracza u dostawcy, sprawdzany przed zapisem. Klucz zostaje na tym komputerze.
+// Źródła grafik (7-4): klucz gracza u dostawcy, sprawdzany przed zapisem.
 // Góra/dół między pozycjami, B wraca.
 FocusScope {
     id: page
 
     property real size: 18
-    property int start: 0  // od którego serwisu zacząć
+    property int start: 0  // od którego serwisu zacząć; za ostatnim: klucze na innych komputerach
     signal closed()
 
     function focusables() {
         var out = []
         for (var i = 0; i < rows.count; ++i) out = out.concat(rows.itemAt(i).order)
-        return out.concat([back])
+        return out.concat(vault.order).concat([back])
     }
     function move(step) {
         var all = focusables().filter(function (i) { return i.visible })
@@ -24,7 +24,14 @@ FocusScope {
         }
         all[0].forceActiveFocus()
     }
-    Component.onCompleted: Qt.callLater(function () { var r = rows.itemAt(page.start); if (r) r.order[0].forceActiveFocus(); else move(1) })
+    Component.onCompleted: {
+        AppState.syncVault()
+        Qt.callLater(function () {
+            var r = rows.itemAt(page.start)
+            if (r) r.order[0].forceActiveFocus()
+            else if (rows.count === 0 || !vault.focusFirst()) move(1)
+        })
+    }
 
     Keys.onPressed: (event) => {
         switch (Input.action(event)) {
@@ -74,7 +81,8 @@ FocusScope {
             Text {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: "Klucz zostaje zaszyfrowany na tym komputerze i jest wysyłany tylko do swojego serwisu."
+                text: vault.shared ? "Klucze są zaszyfrowane na Twoich komputerach i na serwerze, który nie umie ich odczytać. Każdy trafia tylko do swojego serwisu."
+                                   : "Klucz zostaje zaszyfrowany na tym komputerze i jest wysyłany tylko do swojego serwisu."
                 color: Theme.textMuted
                 font.family: Theme.bodyFont
                 font.pixelSize: page.size
@@ -155,7 +163,7 @@ FocusScope {
                             objectName: "artDrop" + row.index
                             visible: row.source.ready === true
                             primary: false
-                            text: "USUŃ KLUCZ"
+                            text: vault.shared ? "USUŃ NA WSZYSTKICH KOMPUTERACH" : "USUŃ KLUCZ"
                             size: page.size
                             onActivated: { save.forceActiveFocus(); AppState.removeArtKey(row.source.id) }
                         }
@@ -172,6 +180,11 @@ FocusScope {
                         textFormat: Text.PlainText
                     }
                 }
+            }
+            VaultPanel {
+                id: vault
+                width: parent.width
+                size: page.size
             }
             ActionButton {
                 id: back

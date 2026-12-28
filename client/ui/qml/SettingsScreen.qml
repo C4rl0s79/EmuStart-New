@@ -160,7 +160,10 @@ FocusScope {
             choice("xenia.full_version", "xeniaFull", "Pełna wersja gier Xbox 360 ze sklepu", [["0", "Wyłączona"], ["1", "Włączona"]],
                    "Bez tego gry ze sklepu mogą uruchamiać się jako wersje próbne. Włącz, jeśli masz kupione pełne wersje. Dotyczy następnej uruchomionej gry.")]
             .concat(AppState.artSources.map(function (s, i) {
-            return {key: "art", start: i, group: "Dodatkowe grafiki (opcjonalne)", label: s.label, opens: true, value: s.ready ? "połączone" : "niepołączone", help: s.about + " Niepotrzebne do grania: gry mają już grafiki z serwera."} }))},
+            return {key: "art", start: i, group: "Dodatkowe grafiki (opcjonalne)", label: s.label, opens: true, value: s.ready ? "połączone" : "niepołączone", help: s.about + " Niepotrzebne do grania: gry mają już grafiki z serwera."} }))
+            .concat([{key: "art", start: AppState.artSources.length, group: "Dodatkowe grafiki (opcjonalne)", label: "Klucze na innych komputerach", opens: true,
+                      value: ({on: "włączone", waiting: "włączone", locked: "czekają na kod", conflict: "wybierz klucz", suspicious: "wymaga uwagi"})[AppState.vault.state] || "wyłączone",
+                      help: "Klucze serwisów wpisane raz działają na wszystkich Twoich komputerach. Nowy komputer wczyta je po podaniu kodu odzyskiwania."}])},
         {key: "help", label: "Pomoc", items: [
             {key: "copyProblems", label: "Kopiuj szczegóły dla administratora", value: copied ? "skopiowane" : "",
              help: "Kopiuje wersję programu i ostatnie błędy, bez haseł, kluczy i nazwy konta Windows. Wklej je w wiadomości do osoby, która prowadzi serwer."}]

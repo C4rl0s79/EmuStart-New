@@ -227,6 +227,61 @@ Item {
             }
         }
 
+        // 8-65: każdy stan kluczy na innych komputerach da się obsłużyć samym padem i nic nie ginie z ekranu.
+        function test_vault_states_by_keys_data() {
+            return [{tag: "off", first: "vaultStart"}, {tag: "missing", first: "vaultStart"},
+                    {tag: "on", first: "vaultRenew"}, {tag: "waiting", first: "vaultLeave"},
+                    {tag: "locked", first: "vaultCodeField"}, {tag: "suspicious", first: "vaultLeave"},
+                    {tag: "conflict", first: "vaultMine0"}]
+        }
+        function test_vault_states_by_keys(data) {
+            var list = [{id: "s0", label: "Serwis", about: "Okładki", keyPage: "https://x", ready: true}]
+            AppState.setArtSources(list)
+            AppState.setVault({state: data.tag, busy: false, code: "", message: "", failed: false,
+                               conflicts: data.tag === "conflict" ? [{name: "art.s0", label: "Serwis"}, {name: "art.s1", label: "Inny"}] : []})
+            var s = createTemporaryObject(sourcesC, host, {start: 1})
+            tryVerify(function () { return findChild(s, data.first).activeFocus })
+            compare(findChild(s, "artDrop0").text, ["on", "waiting", "conflict", "suspicious"].indexOf(data.tag) >= 0
+                    ? "USUŃ NA WSZYSTKICH KOMPUTERACH" : "USUŃ KLUCZ")
+            verify(findChild(s, "vaultState").text.length > 20)
+            shot("klucze_" + data.tag)
+            var seen = {}
+            for (var i = 0; i < 20; ++i) {
+                keyClick(Qt.Key_Right)
+                var item = Input.focused(s.focusables())
+                verify(item && item.visible, "krok " + i)
+                seen[item.objectName] = true
+            }
+            verify(seen["artBack"])
+            if (data.tag === "conflict") verify(seen["vaultTheirs1"])
+            if (["on", "locked", "conflict", "suspicious"].indexOf(data.tag) >= 0) {
+                findChild(s, "vaultRemove").activated()
+                tryVerify(function () { return findChild(s, "vaultPassword").activeFocus })
+                verify(findChild(s, "vaultPassword").password)
+                verify(!findChild(s, "vaultRemove").visible)
+                findChild(s, "vaultKeep").forceActiveFocus()
+                keyClick(Qt.Key_Return)
+                tryVerify(function () { return Input.focused(s.focusables()) !== null && !findChild(s, "vaultPassword").visible })
+            }
+            AppState.setVault({})
+            AppState.setArtSources([])
+        }
+
+        function test_vault_code_shown_until_saved() {
+            AppState.setVault({state: "off", busy: false, code: "", conflicts: []})
+            var s = createTemporaryObject(sourcesC, host, {start: 0})
+            tryVerify(function () { return findChild(s, "vaultStart").activeFocus })
+            keyClick(Qt.Key_Return)
+            AppState.setVault({state: "on", busy: false, code: "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789", conflicts: []})
+            tryVerify(function () { return findChild(s, "vaultCopy").activeFocus })  // przycisk WŁĄCZ zniknął
+            compare(findChild(s, "vaultCode").text, "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789")
+            verify(!findChild(s, "vaultRenew").visible)
+            shot("klucze_kod")
+            AppState.setVault({state: "on", busy: false, code: "", conflicts: []})
+            verify(findChild(s, "vaultRenew").visible)
+            AppState.setVault({})
+        }
+
         function test_two_part_key() {
             AppState.setArtSources([{id: "igdb", label: "IGDB", about: "Serie", keyPage: "https://x", ready: false,
                                      keyLabel: "Client ID", secretLabel: "Client Secret"}])

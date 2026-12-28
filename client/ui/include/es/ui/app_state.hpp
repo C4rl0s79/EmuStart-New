@@ -87,6 +87,8 @@ class AppState : public QObject {
     Q_PROPERTY(QString padKind MEMBER pad_kind_ NOTIFY padKindChanged)
     // Wszystkie systemy i sklepy biblioteki do wyboru widocznych (6b-18): key, label, games, shown.
     Q_PROPERTY(QVariantList artSources READ artSources NOTIFY artSourcesChanged)
+    // Klucze na innych komputerach (8-65): pola jak w `ClientCore::vaultLoaded`.
+    Q_PROPERTY(QVariantMap vault READ vault NOTIFY vaultChanged)
     // RetroAchievements: `user`, `found` ({family, label, user}), `checking`, `message`, `failed`.
     // Gracze na tym komputerze (6d-1): lista do wyboru i bieżący {name, pin, others}.
     Q_PROPERTY(QVariantList players READ players NOTIFY playersChanged)
@@ -165,6 +167,8 @@ public:
     [[nodiscard]] QVariantList systems() const;
     // Źródła grafik: id, label, about, keyPage, ready, checking, message, failed (7-4).
     [[nodiscard]] QVariantList artSources() const { return art_sources_; }
+    [[nodiscard]] QVariantMap vault() const { return vault_; }
+    Q_INVOKABLE void setVault(const QVariantMap& state);
     [[nodiscard]] QVariantList players() const { return players_; }
     [[nodiscard]] QString playersMessage() const { return players_message_; }
     [[nodiscard]] QVariantMap player() const { return player_; }
@@ -285,6 +289,15 @@ public:
     // Grafika z przeglądarki dla gry; pusty `ref` = z powrotem domyślna.
     Q_INVOKABLE void chooseArt(const QString& gameId, const QString& kind, bool animated, const QString& ref);
     Q_INVOKABLE void removeArtKey(const QString& provider);
+    Q_INVOKABLE void syncVault();
+    Q_INVOKABLE void startVault();
+    Q_INVOKABLE void joinVault(const QString& code);
+    Q_INVOKABLE void chooseVaultKey(const QString& name, bool mine);
+    Q_INVOKABLE void renewVaultCode();
+    Q_INVOKABLE void copyVaultCode() const;
+    Q_INVOKABLE void hideVaultCode();
+    Q_INVOKABLE void leaveVault();
+    Q_INVOKABLE void deleteVault(const QString& password);
     Q_INVOKABLE void raLogin(const QString& user, const QString& password);
     Q_INVOKABLE void raUse(const QString& family);  // konto wpisane już w emulatorze
     Q_INVOKABLE void raLogout();
@@ -324,6 +337,7 @@ signals:
     void installProgramRequested();
     void systemsChanged();
     void artSourcesChanged();
+    void vaultChanged();
     void playersChanged();
     void playerChanged();
     void achievementsChanged();
@@ -407,6 +421,7 @@ private:
     double new_version_bytes_ = 0;
     QVariantList pending_devices_;
     QVariantList art_sources_;
+    QVariantMap vault_;
     QVariantList players_;
     QString players_message_;
     QVariantMap player_;

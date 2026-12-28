@@ -162,7 +162,7 @@ std::expected<void, api::ErrorCode> MediaService::save_secret_vault(std::int64_t
 
 std::expected<void, api::ErrorCode> MediaService::reset_secret_vault(std::int64_t user_id,
                                                                      const api::SecretVaultReset& reset) {
-    const auto done = store_->reset_secret_vault(user_id, reset.vault_id, reset.next);
+    const auto done = store_->reset_secret_vault(user_id, reset.vault_id);
     if (!done || !*done) {
         return std::unexpected(done ? api::ErrorCode::conflict : api::ErrorCode::internal);
     }

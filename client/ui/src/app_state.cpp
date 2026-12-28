@@ -23,6 +23,7 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLocale>
+#include <QMimeData>
 #include <QSysInfo>
 #include <QTimer>
 #include <QUrl>
@@ -447,6 +448,7 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
     });
     connect(core_, &ClientCore::achievementsLoaded, this, &AppState::setAchievements);
     connect(core_, &ClientCore::artSourcesLoaded, this, [this](const QVariantList& l) { setArtSources(l); });
+    connect(core_, &ClientCore::vaultLoaded, this, &AppState::setVault);
     connect(core_, &ClientCore::updatesChecked, this, [this](const QString& summary) {
         updates_summary_ = summary;
         emit updatesSummaryChanged();
@@ -1100,6 +1102,58 @@ void AppState::setSetting(const QString& key, const QString& value) {
 void AppState::setArtSources(const QVariantList& sources) {
     art_sources_ = sources;
     emit artSourcesChanged();
+}
+
+void AppState::setVault(const QVariantMap& state) {
+    vault_ = state;
+    emit vaultChanged();
+}
+
+void AppState::syncVault() {
+    post([c = core_] { c->syncVault(); });
+}
+
+void AppState::startVault() {
+    post([c = core_] { c->startVault(); });
+}
+
+void AppState::joinVault(const QString& code) {
+    post([c = core_, code] { c->joinVault(code); });
+}
+
+void AppState::chooseVaultKey(const QString& name, bool mine) {
+    post([c = core_, name, mine] { c->chooseVaultKey(name, mine); });
+}
+
+void AppState::renewVaultCode() {
+    post([c = core_] { c->renewVaultCode(); });
+}
+
+void AppState::copyVaultCode() const {
+    auto* c = QGuiApplication::clipboard();
+    const QString code = vault_.value(QStringLiteral("code")).toString();
+    if (c == nullptr || code.isEmpty()) {
+        return;
+    }
+    auto* data = new QMimeData;  // NOLINT(cppcoreguidelines-owning-memory): przejmuje go schowek
+    data->setText(code);
+    // Historia schowka Windows i jej kopia w chmurze pomijają ten wpis.
+    data->setData(QStringLiteral("application/x-qt-windows-mime;value="
+                                 "\"ExcludeClipboardContentFromMonitorProcessing\""),
+                  QByteArray(4, '\0'));
+    c->setMimeData(data);
+}
+
+void AppState::hideVaultCode() {
+    post([c = core_] { c->hideVaultCode(); });
+}
+
+void AppState::leaveVault() {
+    post([c = core_] { c->leaveVault(); });
+}
+
+void AppState::deleteVault(const QString& password) {
+    post([c = core_, password] { c->deleteVault(password); });
 }
 
 void AppState::setAchievements(const QVariantMap& state) {
