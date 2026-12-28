@@ -152,7 +152,8 @@ TEST_CASE("8-48: rdzen dostaje caly folder plikow systemowych", "[fast][server][
     write_zip(f.dir / "ra.zip", {{"RetroArch-Win64/retroarch.exe", "ra"}});
     write_zip(f.dir / "info.zip",
               {{"bluemsx_libretro.info",
-                "firmware0_path = \"Machines/Shared Roms/MSX.rom\"\nfirmware0_opt = \"false\"\n"}});
+                "firmware0_path = \"Machines/Shared Roms/MSX.rom\"\nfirmware0_opt = \"false\"\n"
+                "firmware1_path = \"fbneo/pgm.zip\"\nfirmware2_path = \"dc/bios.rom\"\n"}});
     f.files = {{"RetroArch.7z", f.dir / "ra.zip"}, {"info.zip", f.dir / "info.zip"}};
     const NeededItem ra{"retroarch", {}, {"msx2"}};
     REQUIRE_FALSE(f.check(ra).starts_with("blad"));
@@ -162,15 +163,20 @@ TEST_CASE("8-48: rdzen dostaje caly folder plikow systemowych", "[fast][server][
     write(dir / "Machines/Shared Roms/msx.ROM", "rom");  // ta sama nazwa inną wielkością liter: jeden plik
     write(dir / "Machines/MSX2 - Philips/config.ini", "ini");
     write(dir / "Machines inne/x.rom", "x");
+    write(dir / "mame/PGM.zip", "pgm");
+    write(dir / "inna konsola/bios.rom", "x");
     REQUIRE(set_bios_folder(f.db, es::common::utf8_of(dir)).has_value());
     const auto list = bios_items(f.db, f.store, f.catalog).value();
     REQUIRE(find(list, "Machines/MSX2 - Philips/config.ini") != nullptr);
     CHECK(find(list, "Machines/MSX2 - Philips/config.ini")->folder == "Machines");
     CHECK(find(list, "Machines/Shared Roms/MSX.rom")->folder.empty());
     CHECK(find(list, "Machines inne/x.rom") == nullptr);
+    // 8-62: archiwum wystarczy w jednym miejscu, a sama nazwa zwykłego pliku niczego nie dowodzi.
+    CHECK(find(list, "fbneo/pgm.zip")->source == fs::path("mame/PGM.zip").make_preferred());
+    CHECK_FALSE(find(list, "dc/bios.rom")->size.has_value());
     REQUIRE(find(list, "Databases/*") != nullptr);  // brakujący folder widać w panelu
     CHECK(find(list, "Databases/*")->file.required);
-    CHECK(package_bios(f.db, f.store, f.catalog, 1).value() == "spakowane pliki: 2");
+    CHECK(package_bios(f.db, f.store, f.catalog, 1).value() == "spakowane pliki: 3");
     CHECK(f.package_files("bios:all").contains("Machines/MSX2 - Philips/config.ini"));
 }
 
@@ -184,7 +190,7 @@ TEST_CASE("8-61: pliki systemowe MAME z folderu BIOS-ow", "[fast][server][emu]")
                 .has_value());
     REQUIRE(f.db.execute("INSERT INTO arcade_sets(name, title, parent, romof, support) VALUES "
                          "('mslug', 'M', '', 'neogeo', 1), ('mslugb', 'M', 'mslug', 'mslug', 1), "
-                         "('orlegend', 'O', '', 'pgm', 1)")
+                         "('orlegend', 'O', '', 'pgm', 1), ('gutsn', 'G', '', 'skns', 1)")
                 .has_value());
     const fs::path dir = f.dir / "bios";
     write(dir / "mame/NeoGeo.zip", "stary");
@@ -193,6 +199,7 @@ TEST_CASE("8-61: pliki systemowe MAME z folderu BIOS-ow", "[fast][server][emu]")
     write(dir / "mame/mslug.zip", "rodzic, nie plik systemowy");
     write(dir / "mame/artwork/pgm.zip", "x");
     write(dir / "fbneo/neogeo.zip", "inna wersja");
+    write(dir / "skns.zip", "jedna kopia");  // poza folderem MAME, 8-62
     REQUIRE(set_bios_folder(f.db, es::common::utf8_of(dir)).has_value());
     const auto list = bios_items(f.db, f.store, f.catalog).value();
     REQUIRE(find(list, "mame/bios/neogeo.zip") != nullptr);
@@ -201,7 +208,8 @@ TEST_CASE("8-61: pliki systemowe MAME z folderu BIOS-ow", "[fast][server][emu]")
     REQUIRE(find(list, "mame/bios/pgm.zip") != nullptr);
     CHECK_FALSE(find(list, "mame/bios/pgm.zip")->file.required);
     CHECK(find(list, "mame/bios/mslug.zip") == nullptr);
-    CHECK(package_bios(f.db, f.store, f.catalog, 1).value() == "spakowane pliki: 2");
+    CHECK(find(list, "mame/bios/skns.zip")->source == fs::path("skns.zip"));
+    CHECK(package_bios(f.db, f.store, f.catalog, 1).value() == "spakowane pliki: 3");
     CHECK(f.package_files("bios:all").contains("mame/bios/pgm.zip"));
 }
 

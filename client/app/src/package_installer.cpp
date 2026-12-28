@@ -1,6 +1,7 @@
 #include "es/cli/app/package_installer.hpp"
 
 #include "es/api/dto.hpp"
+#include "es/cli/app/emu_config.hpp"
 #include "es/cli/app/gog_script.hpp"
 #include "es/cli/infra/package_files.hpp"
 #include "es/common/error_text.hpp"
@@ -14,11 +15,14 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -829,10 +833,54 @@ ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> load_installed(
 
 }  // namespace
 
+namespace {
+
+// Ten sam plik systemowy pod kilkoma nazwami i w kilku pakietach BIOS to jedna kopia na dysku (8-62).
+void share_system_files(infra::PackageStore& store, const infra::ClientRoot& root,
+                        const std::string& changed) {
+    if (api::package_kind_of(changed) != api::PackageKind::bios_set) {
+        return;
+    }
+    // Do tych plików emulator pisze: wspólna kopia mieszałaby dane różnych konsol.
+    constexpr std::array<std::string_view, 3> kWritten{".nvm", ".ini", ".cfg"};
+    std::map<crypto::Sha256Digest, fs::path> first;
+    const auto packages = store.installed();
+    if (!packages) {
+        return;
+    }
+    for (const infra::PackageRef& p : *packages) {
+        if (api::package_kind_of(p.package_id) != api::PackageKind::bios_set) {
+            continue;
+        }
+        const auto pkg = load_installed(store, root, p.package_id);
+        if (!pkg) {
+            continue;  // naprawi go sprawdzanie pakietu
+        }
+        const fs::path dir = root.root / common::path_of(pkg->first.rel_dir).make_preferred();
+        for (const mf::File& f : pkg->second.files) {
+            const fs::path file = file_in(dir, f.path);
+            std::string ext = common::utf8_of(file.extension());
+            std::ranges::transform(ext, ext.begin(),
+                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (f.size == 0 || std::ranges::contains(kWritten, ext)) {
+                continue;
+            }
+            if (const auto [it, fresh] = first.emplace(f.sha256, file); !fresh) {
+                share_file(it->second, file);
+            }
+        }
+    }
+}
+
+}  // namespace
+
 ClientResult<void> PackageInstaller::install(const std::string& package_id, const std::string& requested_dir,
                                              const mf::Selection& selection, const InstallOptions& options) {
     for (int attempt = 0;; ++attempt) {
         auto r = install_once(package_id, requested_dir, selection, options);
+        if (r) {
+            share_system_files(store_, root_, package_id);
+        }
         if (r || r.error().code != ClientErrc::version_gone || attempt == 2) {
             return r;
         }
@@ -1248,6 +1296,9 @@ ClientResult<api::UpdateCheckResponse> PackageInstaller::check() {
 ClientResult<void> PackageInstaller::update(const std::string& package_id, const InstallOptions& options) {
     for (int attempt = 0;; ++attempt) {
         auto r = update_once(package_id, options, nullptr);
+        if (r) {
+            share_system_files(store_, root_, package_id);
+        }
         if (r || r.error().code != ClientErrc::version_gone || attempt == 2) {
             return r;
         }

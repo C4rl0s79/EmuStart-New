@@ -145,7 +145,7 @@ void install_kickstarts(const fs::path& bios_dir, const fs::path& save_dir) {
     fs::create_directories(target, ec);
     for (const char* name : {"kick33180.A500", "kick34005.A500", "kick37175.A500", "kick40063.A600",
                              "kick40068.A1200", "kick40068.A4000"}) {
-        fs::copy_file(bios_dir / name, target / name, fs::copy_options::skip_existing, ec);
+        share_file(bios_dir / name, target / name);
     }
 }
 

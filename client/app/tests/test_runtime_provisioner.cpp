@@ -182,6 +182,36 @@ TEST_CASE("8-43: brak pliku i gra z innego serwera nie zaslaniaja ekranu gry", "
     CHECK(read_file(rom) == "tresc gry");
 }
 
+TEST_CASE("8-62: jeden plik systemowy to jedna kopia dla wszystkich emulatorow", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    publish(f,
+            {{"coleco.rom", {"rom"}},
+             {"fbneo/a.zip", {"rom"}},
+             {"inny.rom", {"cos"}},
+             {"pcsx2/bios/a.nvm", {"pamiec"}},
+             {"pcsx2/bios/b.nvm", {"pamiec"}}},
+            "b1", 60'000, "bios:all", "bios");
+    publish(f, {{"mcpx.bin", {"rom"}}}, "x1", 60'000, "bios:xemu", "bios xemu");
+    Client c(f);
+    REQUIRE_OK(c.provisioner.install("bios:all", {}));
+    REQUIRE_OK(c.provisioner.install("bios:xemu", {}));
+    const fs::path bios = f.dir.path / "klient" / "bios";
+    CHECK(fs::equivalent(bios / "all/coleco.rom", bios / "all/fbneo/a.zip"));
+    CHECK(fs::equivalent(bios / "all/coleco.rom", bios / "xemu/mcpx.bin"));
+    CHECK(fs::hard_link_count(bios / "all/inny.rom") == 1);
+    CHECK_FALSE(fs::equivalent(bios / "all/pcsx2/bios/a.nvm", bios / "all/pcsx2/bios/b.nvm"));
+
+    // Nowa wersja jednej nazwy nie zmienia pozostałych.
+    publish(f, {{"coleco.rom", {"nowy"}}, {"fbneo/a.zip", {"rom"}}}, "b2", 60'000, "bios:all", "bios");
+    REQUIRE_OK(c.installer.update("bios:all"));
+    CHECK(read_file(bios / "all/coleco.rom") == "nowy");
+    CHECK(read_file(bios / "all/fbneo/a.zip") == "rom");
+    CHECK(read_file(bios / "xemu/mcpx.bin") == "rom");
+    REQUIRE_OK(c.installer.uninstall("bios:xemu"));
+    CHECK(read_file(bios / "all/fbneo/a.zip") == "rom");
+}
+
 TEST_CASE("6b-11b: katalogi pakietow emulatorow i gier", "[fast][client]") {
     CHECK(app::runtime_dir("emu:retroarch:nightly") == "emulators/retroarch/nightly");
     CHECK(app::runtime_dir("core:snes9x:nightly") == "cores/nightly");
