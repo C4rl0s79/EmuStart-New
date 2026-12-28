@@ -40,6 +40,11 @@ std::int64_t now_ms() {
         .count();
 }
 
+std::string report_owner(const Session& session) {
+    const auto& id = session.identity();
+    return id.server_id + ":" + std::to_string(id.device_id) + ":";
+}
+
 }  // namespace
 
 bool write_atomic(const std::filesystem::path& file, std::string_view body) {
@@ -94,6 +99,63 @@ ClientResult<void> MediaSync::forget() {
     return {};
 }
 
+ClientResult<void> MediaSync::remember_report() {
+    auto save = db_->prepare(
+        "INSERT OR REPLACE INTO meta(key,value) SELECT 'media_report', ?1 || count(*) "
+        "FROM images WHERE source='server' AND reported=1 AND length(sha256)=32");
+    if (!save || !save->bind_text(1, report_owner(*session_)) || !save->step()) {
+        return fail(ClientErrc::storage, "grafiki: zapis stanu raportu urządzenia");
+    }
+    return {};
+}
+
+ClientResult<void> MediaSync::reconcile() {
+    const auto report = db_->query_text("SELECT value FROM meta WHERE key='media_report'");
+    if (!report) {
+        return from_db(report.error());
+    }
+    std::vector<std::string> files;
+    {
+        auto list = db_->prepare("SELECT lower(hex(sha256)), reported FROM images WHERE source='server'");
+        if (!list) {
+            return from_db(list.error());
+        }
+        for (;;) {
+            const auto row = list->step();
+            if (!row) {
+                return from_db(row.error());
+            }
+            if (!*row) {
+                break;
+            }
+            // Niezgłoszone pominięte: serwer sam zaproponuje je w planie.
+            auto sha = list->column_text(0);
+            if (sha.size() == 64 && list->column_int(1) == 1) {
+                files.push_back(std::move(sha));
+            }
+        }
+    }
+    // Sprawdzenie katalogu po zamknięciu kursora. Niedostępny wolumen nie oznacza utraty plików.
+    bool repair = *report != report_owner(*session_) + std::to_string(files.size());
+    for (const auto& sha : files) {
+        std::error_code ec;
+        const auto status = std::filesystem::status(dir_ / sha, ec);
+        if (std::filesystem::is_regular_file(status)) {
+            continue;
+        }
+        if (status.type() != std::filesystem::file_type::not_found ||
+            !std::filesystem::is_directory(dir_, ec)) {
+            return fail(ClientErrc::storage, "grafiki: brak dostępu do pliku lub katalogu");
+        }
+        repair = true;
+        break;
+    }
+    if (!repair) {
+        return {};
+    }
+    return forget();
+}
+
 ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanItem> items) {
     std::error_code ec;
     std::filesystem::create_directories(dir_, ec);
@@ -104,7 +166,12 @@ ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanIt
     api::DeviceMediaReport report;
     for (const api::MediaPlanItem& item : items) {
         const auto file = dir_ / item.sha256;  // 64 znaki hex sprawdzone w parse_media_plan_page
-        if (!std::filesystem::exists(file, ec)) {
+        const bool present = std::filesystem::exists(file, ec);
+        if (ec || (present && !std::filesystem::is_regular_file(file, ec)) ||
+            (!present && !std::filesystem::is_directory(dir_, ec))) {
+            return fail(ClientErrc::storage, "grafiki: brak dostępu do pliku lub katalogu");
+        }
+        if (!present) {
             auto img = session_->send(net::Request{
                 http::verb::get,
                 "/api/v1/media/" + item.sha256 + "?v=" + std::string(api::to_string(item.variant)),
@@ -136,7 +203,9 @@ ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanIt
             "INSERT INTO images(game_id, kind, sha256, variant, rel_path, source, reported, fetched_at) "
             "VALUES(?1, ?2, ?3, ?4, ?5, 'server', 0, ?6) ON CONFLICT(game_id, kind) DO UPDATE SET "
             "sha256 = excluded.sha256, variant = excluded.variant, rel_path = excluded.rel_path, "
-            "source = excluded.source, reported = 0, fetched_at = excluded.fetched_at");
+            "source = excluded.source, reported = 0, fetched_at = excluded.fetched_at "
+            "WHERE images.sha256 IS NOT excluded.sha256 OR images.variant IS NOT excluded.variant "
+            "OR images.rel_path IS NOT excluded.rel_path");
         if (!s || !sha || !s->bind_text(1, item.game_id) || !s->bind_text(2, api::to_string(item.kind)) ||
             !s->bind_blob(3, std::as_bytes(std::span(*sha))) ||
             !s->bind_text(4, api::to_string(item.variant)) || !s->bind_text(5, "images/" + item.sha256) ||
@@ -145,6 +214,9 @@ ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanIt
         }
         if (auto r = s->step(); !r) {
             return from_db(r.error());
+        }
+        if (db_->changes() != 0) {
+            ++batch.changed;
         }
         report.items.push_back({item.game_id, item.kind, item.sha256, api::MediaFetchSource::server});
     }
@@ -163,9 +235,27 @@ ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanIt
             return fail(ClientErrc::protocol,
                         "grafiki: raport odrzucony (" + std::to_string(put->result_int()) + ")");
         }
+        auto tx = db_->begin();
+        if (!tx) {
+            return from_db(tx.error());
+        }
+        for (const auto& item : part.items) {
+            auto mark = db_->prepare(
+                "UPDATE images SET reported = 1 WHERE game_id = ?1 AND kind = ?2 "
+                "AND lower(hex(sha256)) = ?3 AND reported = 0");
+            if (!mark || !mark->bind_text(1, item.game_id) ||
+                !mark->bind_text(2, api::to_string(item.kind)) || !mark->bind_text(3, item.sha256) ||
+                !mark->step()) {
+                return fail(ClientErrc::storage, "grafiki: zapis potwierdzenia");
+            }
+        }
+        if (auto c = tx->commit(); !c) {
+            return from_db(c.error());
+        }
     }
-    if (auto r = db_->execute("UPDATE images SET reported = 1 WHERE reported = 0"); !r) {
-        return from_db(r.error());
+    // Także gdy część grafik jest niedostępna: bez tego każdy start zgłaszałby wszystko od nowa.
+    if (auto saved = remember_report(); !saved) {
+        return std::unexpected(std::move(saved.error()));
     }
     return batch;
 }
@@ -201,8 +291,10 @@ ClientResult<std::size_t> MediaSync::sync(const Progress& progress) {
     return fetched;
 }
 
-ClientResult<std::map<std::string, std::string>> MediaSync::images(std::string_view kind) {
-    auto s = db_->prepare("SELECT game_id, sha256 FROM images WHERE kind = ?1 AND length(sha256) = 32");
+ClientResult<std::map<std::string, std::string>> MediaSync::images(db::Database& db,
+                                                                   const std::filesystem::path& dir,
+                                                                   std::string_view kind) {
+    auto s = db.prepare("SELECT game_id, sha256 FROM images WHERE kind = ?1 AND length(sha256) = 32");
     if (!s) {
         return from_db(s.error());
     }
@@ -222,10 +314,12 @@ ClientResult<std::map<std::string, std::string>> MediaSync::images(std::string_v
         crypto::Sha256Digest d{};
         std::memcpy(d.data(), blob.data(), d.size());
         const std::string hex = crypto::to_hex(d);
-        if (std::filesystem::exists(dir_ / hex)) {
-            out.emplace(s->column_text(0), hex);
-        }
+        out.emplace(s->column_text(0), hex);
     }
+    std::erase_if(out, [&](const auto& entry) {
+        std::error_code ec;
+        return !std::filesystem::is_regular_file(dir / entry.second, ec);
+    });
     return out;
 }
 

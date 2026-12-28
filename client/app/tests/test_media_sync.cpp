@@ -116,10 +116,41 @@ TEST_CASE("MediaSync 5c-20: serwer mysli, ze urzadzenie ma grafike, a pliku nie 
     CHECK(sync.sync().value() == 1);
     CHECK(sync.images("background").value().at("gog:7") ==
           crypto::to_hex(crypto::sha256(std::string("tlo"))));
-    // Plik już jest: po kolejnym forget tylko zgłoszenie, bez pobierania.
+    // Odbudowa powiązania przy istniejącym pliku i odczyt bez sesji.
+    REQUIRE(cdb.execute("DELETE FROM images").has_value());
+    REQUIRE(cdb.execute("INSERT INTO images(game_id, kind, reported) VALUES('gog:8','logo',0)").has_value());
     REQUIRE(sync.forget().has_value());
-    CHECK(sync.sync().value() == 0);
+    const auto items = sync.plan().value();
+    const auto batch = sync.fetch(items).value();
+    CHECK(batch.downloaded == 0);
+    CHECK(batch.changed == 1);
+    CHECK(app::MediaSync::images(cdb, dir, "background").value().contains("gog:7"));
+    CHECK(cdb.query_text("SELECT reported FROM images WHERE game_id = 'gog:8'").value() == "0");
+    CHECK(sync.fetch(items).value().changed == 0);
     CHECK(sync.plan().value().empty());
+    // Po potwierdzeniu kompletnego indeksu kolejny start nie zeruje raportu serwera.
+    REQUIRE(sync.remember_report().has_value());
+    REQUIRE(sync.reconcile().has_value());
+    CHECK(sync.plan().value().empty());
+    // Wiersz, którego serwer już nie proponuje, nie powoduje zgłaszania wszystkiego od nowa.
+    REQUIRE(cdb.execute("INSERT INTO images(game_id, kind, sha256, source, reported) "
+                        "VALUES('gog:9', 'logo', randomblob(32), 'server', 0)")
+                .has_value());
+    REQUIRE(sync.reconcile().has_value());
+    CHECK(sync.plan().value().empty());
+    const auto detached = f.dir.path / "odlaczony";
+    std::filesystem::rename(dir, detached);
+    CHECK_FALSE(sync.reconcile().has_value());
+    CHECK(sync.plan().value().empty());
+    std::filesystem::rename(detached, dir);
+    REQUIRE(cdb.execute("DELETE FROM images WHERE game_id='gog:7'").has_value());
+    REQUIRE(sync.reconcile().has_value());
+    REQUIRE(sync.plan().value().size() == 1);
+    CHECK(sync.sync().value() == 0);
+    REQUIRE(sync.remember_report().has_value());
+    std::filesystem::remove(dir / items.front().sha256);
+    REQUIRE(sync.reconcile().has_value());
+    CHECK(sync.sync().value() == 1);
 }
 
 TEST_CASE("MediaSync: plan i fetch porcjami daja to samo co sync", "[fast][client][media]") {

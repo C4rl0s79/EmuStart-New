@@ -179,8 +179,12 @@ TEST_CASE("7-5: brakujace grafiki znalezione, pobrane i widoczne dla drugiego ko
           covers.at("gog:1").sha256);
     CHECK(r.files == 4);
 
-    // Skasowany katalog grafik pobiera się od nowa.
+    // Brak katalogu (np. odłączony wolumen) nie kasuje indeksu. Brak plików w dostępnym katalogu już tak.
     std::filesystem::remove_all(r.images);
+    auto unavailable = r.sync(other, false);
+    CHECK_FALSE(unavailable.begin().has_value());
+    CHECK(app::ArtSync::pictures(other, api::MediaKind::cover).value().contains("gog:1"));
+    std::filesystem::create_directories(r.images);
     auto repair = r.sync(other, false);
     REQUIRE(repair.begin().value());
     CHECK(drain(repair).done);
@@ -358,7 +362,10 @@ TEST_CASE("7-44: automat pomija logo innym alfabetem", "[fast][client][media]") 
                        "VALUES('x', 'logo', 0, 1, 'steamgriddb', 'reczne.png')")
                 .has_value());
     REQUIRE(db.execute("DROP TABLE setting_pending").has_value());
-    for (const auto sql : {es::db::Sql("ALTER TABLE library DROP COLUMN developer"),
+    for (const auto sql : {es::db::Sql("DROP VIEW local_bindings"), es::db::Sql("DROP TABLE rom_origins"),
+                           es::db::Sql("DROP TABLE runtime_intent"),
+                           es::db::Sql("ALTER TABLE art_choice DROP COLUMN displayed_sha256"),
+                           es::db::Sql("ALTER TABLE library DROP COLUMN developer"),
                            es::db::Sql("ALTER TABLE library DROP COLUMN regions_json"),
                            es::db::Sql("ALTER TABLE library DROP COLUMN size")}) {
         REQUIRE(db.execute(sql).has_value());
@@ -441,6 +448,10 @@ TEST_CASE("7-6: wybor gracza trafia na serwer, a przywrocenie domyslnej go usuwa
     REQUIRE_OK(app::ArtSync::choose(r.session, db, mine));
     CHECK(run(db).at("gog:1").manual);
     CHECK(run(other).at("gog:1").manual);
+    const auto previous = app::ArtSync::pictures(db, api::MediaKind::cover).value().at("gog:1").sha256;
+    mine.ref = "grid/nowa.png";
+    REQUIRE_OK(app::ArtSync::choose(r.session, db, mine));
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().at("gog:1").sha256 == previous);
     mine.provider.reset();
     mine.ref.clear();
     REQUIRE_OK(app::ArtSync::choose(r.session, db, mine));

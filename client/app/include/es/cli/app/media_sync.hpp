@@ -35,12 +35,17 @@ public:
         bool limited = false;        // serwer odmówił (429): reszta porcji później
         std::size_t reported = 0;    // pozycje zapisane i zgłoszone (nowe pliki i już obecne)
         std::size_t downloaded = 0;  // nowe pliki
+        std::size_t changed = 0;     // zmienione powiązania widoczne w bibliotece
     };
 
     // Pozycje do pobrania (najwyżej `kMaxMediaPlanItems`); pusty = urządzenie ma wszystko.
     [[nodiscard]] ClientResult<std::vector<api::MediaPlanItem>> plan();
     // `DELETE /devices/me/media`: serwer zapomina, co urządzenie ma (następny plan = wszystkie grafiki).
     [[nodiscard]] ClientResult<void> forget();
+    // Pierwszy plan sesji: odbuduj raport tylko dla nowego urządzenia lub niepełnego indeksu.
+    [[nodiscard]] ClientResult<void> reconcile();
+    // Po wyczerpaniu planu zwiąż potwierdzone wpisy z tym urządzeniem.
+    [[nodiscard]] ClientResult<void> remember_report();
     // Pobranie, zapis i raport części planu (porcje dla wątku z pętlą zdarzeń). Limit serwera (`limited`)
     // kończy porcję przed odrzuconą pozycją.
     [[nodiscard]] ClientResult<Batch> fetch(std::span<const api::MediaPlanItem> items);
@@ -49,7 +54,11 @@ public:
     // zaczyna od planu.
     [[nodiscard]] ClientResult<std::size_t> sync(const Progress& progress = {});
     // Grafiki danego rodzaju (`cover`, `background`, `logo`) zapisane lokalnie: game_id → sha256 (hex).
-    [[nodiscard]] ClientResult<std::map<std::string, std::string>> images(std::string_view kind);
+    [[nodiscard]] static ClientResult<std::map<std::string, std::string>> images(
+        db::Database& db, const std::filesystem::path& dir, std::string_view kind);
+    [[nodiscard]] ClientResult<std::map<std::string, std::string>> images(std::string_view kind) {
+        return images(*db_, dir_, kind);
+    }
     [[nodiscard]] ClientResult<std::map<std::string, std::string>> covers() { return images("cover"); }
 
 private:

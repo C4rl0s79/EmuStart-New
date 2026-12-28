@@ -227,6 +227,54 @@ TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala bibliote
     CHECK(games == all);
 }
 
+TEST_CASE("8-43: zainstalowane gry widac, zanim serwer potwierdzi gracza", "[fast][client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+    Fixture f;
+    const auto root = f.dir.path / "klient";
+    {
+        const auto client = infra::ClientRoot::open(root).value();
+        auto dead = enrolled(f);
+        dead.endpoints.front().port = 1;  // serwer zamilkł zaraz po rejestracji
+        REQUIRE(infra::save_device(client.device_file(), dead).has_value());
+        auto db = infra::open_client_db(client.data() / "client.sqlite").value();
+        REQUIRE(db.execute("INSERT INTO settings(key, value) VALUES('account.check', '1')").has_value());
+        REQUIRE(db.execute("INSERT INTO packages_installed(package_id, state) VALUES('gog:100', 'installed')")
+                    .has_value());
+        es::api::LibraryItem have;
+        have.id = "gog:100";
+        have.title = have.sort_title = "Mam";
+        es::api::LibraryItem other;
+        other.id = "gog:101";
+        other.title = other.sort_title = "Nie mam";
+        es::api::LibraryPage page;
+        page.upserts = {have, other};
+        REQUIRE(infra::LibraryCache(db).apply(page, true).has_value());
+    }
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
+    QString phase;
+    std::vector<std::string> games;
+    int lists = 0;
+    QObject::connect(&core, &es::ui::ClientCore::phaseChanged,
+                     [&](const QString& p, const QString&) { phase = p; });
+    QObject::connect(&core, &es::ui::ClientCore::libraryLoaded, [&](const es::ui::LibraryItems& items) {
+        ++lists;
+        games.clear();
+        for (const auto& g : *items) {
+            games.push_back(g.id);
+        }
+    });
+    core.start(QString::fromStdWString(root.wstring()));
+    REQUIRE(pump([&] { return phase == QStringLiteral("offline"); }));
+    CHECK(games == std::vector<std::string>{"gog:100"});
+    pump([] { return false; }, std::chrono::seconds(4));  // pierwsza próba i zegar 3 s już za nami
+    const int before = lists;
+    pump([] { return false; }, std::chrono::seconds(2));  // kolejne próby nie przeładowują listy
+    CHECK(lists == before);
+}
+
 TEST_CASE("7-7b: kolekcje i poprawka serii bez polaczenia", "[fast][client]") {
     int argc = 1;
     char name[] = "es_ui_core_tests";

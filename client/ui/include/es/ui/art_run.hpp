@@ -35,6 +35,7 @@ public:
         std::string error;
         std::optional<api::ArtProvider> rejected;
         std::chrono::seconds wait{0};
+        bool changed = false;
         bool nothing = false;  // nie było czego szukać
         bool over = false;
         bool settled = false;

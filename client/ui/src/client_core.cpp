@@ -454,6 +454,8 @@ void ClientCore::openAccount() {
     client_root_->account = accounts_->folder(*id);
     cache_ = std::make_unique<infra::LibraryCache>(*db_);
     updates_ = std::make_unique<infra::UpdateStore>(*db_);
+    const auto pending = updates_->setting(kCheckAccount);
+    verifying_account_ = !pending || (*pending && **pending == "1");
     const auto keys_file = client_root_->account_dir() / "keys.bin";
     auto keys = storage::SecretStore::open(keys_file);
     if (!keys && keys.error().code == storage::SecretErrc::corrupt) {
@@ -475,11 +477,13 @@ void ClientCore::openAccount() {
     publishPlayer();
     publishSettings();
     publishArtSources();
-    if (const auto matches = app::ArtSync::matches(*db_)) {
-        emit artMatchesLoaded(*matches);
+    if (!verifying_account_) {
+        if (const auto matches = app::ArtSync::matches(*db_)) {
+            emit artMatchesLoaded(*matches);
+        }
+        publishAchievements();
+        publishGroups();
     }
-    publishAchievements();
-    publishGroups();
     series_art_ = std::make_unique<app::SeriesArt>(client_root_->data() / "images",
                                                    client_root_->data() / "series-art.json");
     publishSeriesArt();
@@ -621,6 +625,10 @@ void ClientCore::openSession() {
                                  "urządzenie ponownie."));
         return;
     }
+    if (const auto scoped = cache_->server(id->server_id, mixedServers(id->server_id)); !scoped) {
+        emit phaseChanged(QStringLiteral("offline"), qs(scoped.error().message));
+        return;
+    }
     const auto open = [this] { return infra::open_client_db(client_root_->data() / "client.sqlite"); };
     auto player_db = open();
     auto back_db = open();
@@ -637,6 +645,7 @@ void ClientCore::openSession() {
     closeLink();
     prefs_.reset();
     session_ = std::make_shared<app::Session>(std::move(*id));
+    session_->hold(verifying_account_);
     const auto link =
         std::make_shared<Link>(session_, std::move(*player_db), std::move(*back_db), client_root_->data());
     link->player = makeServices(link->player_db);
@@ -652,23 +661,119 @@ void ClientCore::openSession() {
     job_updates_ = std::make_unique<infra::UpdateStore>(*job_db_);
     launcher_->recover();
     applyLanguages();
-    media_ = std::make_unique<app::MediaSync>(*session_, *db_, client_root_->data() / "images");
+    media_resynced_ = media_changed_ = art_changed_ = false;
     scheduler_ = std::make_unique<app::UpdateScheduler>(*job_.installer, *job_updates_);
     program_check_ = {};
-    (void)installer_->recover();  // dziennik aktualizacji po awarii
+    if (auto recovered = installer_->recover(); !recovered) {
+        emit jobFinished(false, describe(recovered.error()));
+    } else if (auto bindings = job_.provisioner->recover_bindings(); !bindings) {
+        emit jobFinished(false, describe(bindings.error()));
+    }
     online_ = false;
-    ask(
-        back_net_, [](Link& l) { return l.sync.sync(); },
-        [this](const app::ClientResult<std::int64_t>& synced) { opened(synced); });
+    if (verifying_account_) {
+        showLocalSoon();
+        verifyAccount(true);
+        return;
+    }
+    startLibrarySync();
+}
+
+void ClientCore::showLocalSoon() {
     // Serwer, który milczy, nie zasłania gier z tego komputera.
-    QTimer::singleShot(std::chrono::seconds(3), this, [this, wait = std::weak_ptr(link)] {
+    QTimer::singleShot(std::chrono::seconds(3), this, [this, wait = std::weak_ptr(link_)] {
         const auto rev = cache_->rev();
-        if (wait.lock() == link_ && link_ && !link_open_ && rev && *rev) {
+        const auto local = cache_->all(true);
+        if (wait.lock() == link_ && link_ && !link_open_ && ((rev && *rev) || (local && !local->empty()))) {
             emit phaseChanged(QStringLiteral("offline"), QStringLiteral("Łączę się z serwerem…"));
             publishInstalled();
             publishLibrary(true);
         }
     });
+}
+
+void ClientCore::verifyAccount(bool first) {
+    ask(
+        back_net_,
+        [](Link& l) -> app::ClientResult<void> {
+            if (auto token = l.session->access_token(); !token) {
+                return std::unexpected(token.error());
+            }
+            return {};
+        },
+        [this, first](const app::ClientResult<void>& valid) {
+            if (!valid && valid.error().code == app::ClientErrc::network) {
+                // Serwer chwilowo milczy: rejestracja jest ważna, więc próba wraca sama, a gry z tego
+                // komputera działają.
+                emit phaseChanged(QStringLiteral("offline"), describe(valid.error()));
+                if (first) {  // ponowienia nie odświeżają listy, którą gracz właśnie przewija
+                    publishInstalled();
+                    publishLibrary(true);
+                }
+                QTimer::singleShot(reconnect_base_, this, [this, wait = std::weak_ptr(link_)] {
+                    if (link_ && wait.lock() == link_) {
+                        verifyAccount(false);
+                    }
+                });
+                return;
+            }
+            if (playing_) {
+                // Gra zaczęta przed odpowiedzią serwera kończy się na dotychczasowym koncie.
+                QTimer::singleShot(reconnect_base_, this, [this, wait = std::weak_ptr(link_)] {
+                    if (link_ && wait.lock() == link_) {
+                        verifyAccount(false);
+                    }
+                });
+                return;
+            }
+            session_->hold(false);
+            if (!valid || session_->login().empty()) {
+                endSession(QStringLiteral("Nie udało się potwierdzić gracza. Połącz się ponownie."));
+            } else if (confirmAccount()) {
+                publishGroups();
+                publishAchievements();
+                if (const auto matches = app::ArtSync::matches(*db_)) {
+                    emit artMatchesLoaded(*matches);
+                }
+                startLibrarySync();
+            }
+        });
+}
+
+// Czy któryś z pozostałych graczy na tym komputerze ma inny serwer (albo nie da się tego odczytać).
+bool ClientCore::mixedServers(const std::string& server) {
+    const auto active = accounts_->active();
+    const auto players = accounts_->list();
+    if (!active || !players) {
+        return true;
+    }
+    return std::ranges::any_of(*players, [&](const infra::Account& player) {
+        if (player.id == *active) {
+            return false;
+        }
+        const auto device = infra::load_device(accounts_->folder(player.id) / "device.bin");
+        return device ? device->server_id != server : device.error().code != infra::DeviceFileErrc::missing;
+    });
+}
+
+void ClientCore::startLibrarySync() {
+    ask(
+        back_net_,
+        [folder = client_root_->account_dir()](Link& l) {
+            auto synced = l.sync.sync();
+            db::DbResult<void> restored;
+            if (synced && !l.session->login().empty()) {
+                restored = infra::restore_art(l.back_db, folder, l.session->identity().server_id,
+                                              l.session->login());
+            }
+            return std::pair{std::move(synced), std::move(restored)};
+        },
+        [this](const auto& result) {
+            if (!result.second) {
+                remember_problem(QStringLiteral("Odtwarzanie grafik"), qs(result.second.error().message));
+            }
+            opened(result.first);
+        });
+    showLocalSoon();
 }
 
 // Po połączeniu od nowa nazwę konta zna dopiero serwer (link z kodem jej nie ma). Niewysłane czasy gry
@@ -678,7 +783,7 @@ bool ClientCore::confirmAccount() {
     if (login.empty()) {
         return true;
     }
-    if (const auto check = updates_->setting(kCheckAccount); check && *check && **check == "1") {
+    if (verifying_account_) {
         const auto before = db_->query_text(
             "SELECT a.name FROM accounts a JOIN settings s ON s.key = 'accounts.active' AND a.id = "
             "CAST(s.value AS INTEGER) UNION ALL SELECT name FROM accounts LIMIT 1");
@@ -687,9 +792,17 @@ bool ClientCore::confirmAccount() {
                 endSession(describe(r.error()));
                 return false;
             }
+            if (auto cleared = cache_->forget(); !cleared) {
+                endSession(qs(cleared.error().message));
+                return false;
+            }
             publishSettings();
         }
-        (void)updates_->set_setting(kCheckAccount, "0");
+        if (auto ready = updates_->set_setting(kCheckAccount, "0"); !ready) {
+            endSession(qs(ready.error().message));
+            return false;
+        }
+        verifying_account_ = false;
     }
     if (accounts_->rename(login)) {
         publishPlayer();
@@ -718,8 +831,7 @@ void ClientCore::opened(const app::ClientResult<std::int64_t>& synced) {
         }
     }
     online_ = synced.has_value();
-    // Wymuszone: pierwsza publikacja (przed sesją) była bez okładek, a rewizja zwykle się nie zmienia; z tego
-    // samego powodu pobieranie grafik trzeba uruchomić jawnie.
+    // Po połączeniu zmienia się zakres widocznych gier, nawet przy tej samej rewizji.
     publishInstalled();
     publishLibrary(true);
     reconnect_ = reconnect_base_;
@@ -1038,6 +1150,7 @@ void ClientCore::chooseArt(const QString& gameId, const QString& kind, bool anim
                 return;
             }
             art_chosen_ = true;
+            backupArt();
             publishLibrary(true);
             restartArt();
             emit jobFinished(true, note);
@@ -1395,7 +1508,7 @@ void ClientCore::publishLibrary(bool force) {
         }
     }
     emit libraryLoaded(std::make_shared<const std::vector<api::LibraryItem>>(std::move(*items)), whole);
-    if (changed && !force) {
+    if (changed && !force && !verifying_account_) {
         syncMedia();
         syncArt();
     }
@@ -1652,17 +1765,29 @@ void ClientCore::planMedia(bool first) {
     media_busy_ = true;
     ask(
         back_net_,
-        // Raz na uruchomienie (5c-20): serwer zapomina, co urządzenie ma, i planuje od zera; pliki obecne na
-        // dysku tylko się zgłaszają, brakujące (zgubiona baza, ręcznie usunięte) pobierają się ponownie.
+        // Po zmianie urządzenia albo utracie indeksu ponownie zgłaszamy istniejące pliki bez pobierania.
         [again = !media_resynced_](Link& l) {
-            const bool forgot = again && l.media.forget().has_value();
-            return Plan{forgot, l.media.plan()};
+            if (again) {
+                if (auto reset = l.media.reconcile(); !reset) {
+                    return Plan{false, std::unexpected(reset.error())};
+                }
+            }
+            auto items = l.media.plan();
+            if (items && items->empty()) {
+                if (auto saved = l.media.remember_report(); !saved) {
+                    return Plan{false, std::unexpected(saved.error())};
+                }
+            }
+            return Plan{again, std::move(items)};
         },
         [this, first](Plan plan) {
             media_busy_ = false;
             media_resynced_ = media_resynced_ || plan.forgot;
-            if (!plan.items || plan.items->empty()) {
-                // Serwer niedostępny albo nic do pobrania: bez komunikatu (biblioteka działa offline).
+            if (!plan.items) {
+                mediaOver(false, describe(plan.items.error()));
+                return;
+            }
+            if (plan.items->empty()) {
                 mediaOver(true, {}, first);
                 return;
             }
@@ -1677,14 +1802,31 @@ void ClientCore::planMedia(bool first) {
         });
 }
 
+void ClientCore::backupArt() {
+    if (!link_ || verifying_account_ || session_->login().empty()) {
+        return;
+    }
+    ask(
+        back_net_,
+        [folder = client_root_->account_dir()](Link& l) {
+            return infra::backup_art(l.back_db, folder, l.session->identity().server_id, l.session->login());
+        },
+        [](const db::DbResult<void>& result) {
+            if (!result) {
+                remember_problem(QStringLiteral("Kopia powiązań grafik"), qs(result.error().message));
+            }
+        });
+}
+
 void ClientCore::mediaOver(bool ok, const QString& message, bool quiet) {
     media_running_ = false;
     media_queue_.clear();
     if (!quiet) {
         emit jobFinished(ok, message);
     }
-    if (media_downloaded_ > 0) {
+    if (std::exchange(media_changed_, false)) {
         publishLibrary(true);
+        backupArt();
     }
     startRuntime();
 }
@@ -1713,6 +1855,7 @@ void ClientCore::mediaStep(const app::ClientResult<app::MediaSync::Batch>& batch
     constexpr int kMaxRounds = 100;
     media_busy_ = false;
     if (!batch) {
+        media_changed_ = true;  // błąd raportu mógł nastąpić już po zatwierdzeniu powiązań
         mediaOver(false, describe(batch.error()));
         return;
     }
@@ -1720,11 +1863,12 @@ void ClientCore::mediaStep(const app::ClientResult<app::MediaSync::Batch>& batch
     media_done_ += batch->done;
     media_reported_ += batch->reported;
     media_downloaded_ += batch->downloaded;
+    media_changed_ = media_changed_ || batch->changed != 0 || batch->downloaded != 0;
     const std::size_t total = media_done_ + (media_queue_.size() - media_pos_);
     emit jobProgress(QStringLiteral("Pobieranie grafik"), static_cast<double>(media_done_),
                      static_cast<double>(total), QStringLiteral("items"), true);
     if (batch->limited) {
-        if (batch->downloaded > 0) {
+        if (std::exchange(media_changed_, false)) {
             publishLibrary(true);  // pobrane okładki widać od razu, nie dopiero po całości
         }
         QTimer::singleShot(std::chrono::seconds(5), this, &ClientCore::mediaSlice);
@@ -1744,11 +1888,9 @@ void ClientCore::mediaStep(const app::ClientResult<app::MediaSync::Batch>& batch
 
 // Grafika sklepu, chyba że gracz wybrał inną albo dostawca ma pierwszeństwo; bez niej grafika od dostawcy.
 std::map<std::string, std::string> ClientCore::pictures(api::MediaKind kind) {
-    std::map<std::string, std::string> out;
-    if (media_) {
-        out = media_->images(kind == api::MediaKind::hero ? "background" : api::to_string(kind))
-                  .value_or(std::map<std::string, std::string>{});
-    }
+    const auto role = kind == api::MediaKind::hero ? "background" : api::to_string(kind);
+    auto out = app::MediaSync::images(*db_, client_root_->data() / "images", role)
+                   .value_or(std::map<std::string, std::string>{});
     if (const auto art = app::ArtSync::pictures(*db_, kind)) {
         for (const auto& [target, picture] : *art) {
             if (picture.manual || !out.contains(target) || app::replaces_store(target, kind)) {
@@ -1967,6 +2109,17 @@ void ClientCore::artStep(const ArtRun::Step& s) {
                           QStringLiteral("Serwis nie przyjmuje już tego klucza. Wpisz nowy."), true);
     }
     art_step_ = s;
+    if (s.over && s.error.empty()) {
+        backupArt();
+    }
+    art_changed_ = art_changed_ || s.changed;
+    const auto now = std::chrono::steady_clock::now();
+    if ((art_changed_ && (s.over || s.nothing || s.wait.count() > 0 || now >= art_refresh_)) ||
+        (art_chosen_ && s.settled)) {
+        art_changed_ = art_chosen_ = false;
+        art_refresh_ = now + std::chrono::seconds(30);
+        publishLibrary(true);
+    }
     if (s.nothing) {
         stopArt();
         art_over_ = series;
@@ -1975,12 +2128,6 @@ void ClientCore::artStep(const ArtRun::Step& s) {
             art_timer_->start(std::chrono::milliseconds(500));
         }
         return;
-    }
-    // Nowe grafiki widać w trakcie, co 25, a nie dopiero po całej bibliotece.
-    if (s.downloaded / 25 != s.before / 25 || (s.over && s.downloaded % 25 != 0) ||
-        (art_chosen_ && s.settled)) {
-        art_chosen_ = false;
-        publishLibrary(true);
     }
     if (s.over) {
         stopArt();
@@ -2044,6 +2191,7 @@ void ClientCore::startRuntime() {
 void ClientCore::installRuntime(std::vector<api::RuntimePackage> items) {
     runtime_queue_ = std::move(items);
     runtime_pos_ = runtime_failed_ = 0;
+    runtime_error_.clear();
     runtime_done_ = runtime_total_ = runtime_no_space_ = 0;
     for (const api::RuntimePackage& p : runtime_queue_) {
         runtime_total_ += static_cast<double>(p.size);
@@ -2069,34 +2217,70 @@ void ClientCore::runtimeSlice() {
             message = QStringLiteral("Nie udało się zainstalować emulatorów: %1. Ponowię za godzinę.")
                           .arg(runtime_failed_);
         }
+        if (!runtime_error_.isEmpty()) {
+            message += QStringLiteral(" ") + runtime_error_;
+        }
         emit jobFinished(runtime_no_space_ == 0 && runtime_failed_ == 0, message);
         return;
     }
     const auto r = std::make_shared<std::optional<app::ClientResult<void>>>();
     const api::RuntimePackage p = runtime_queue_[runtime_pos_];
-    const auto work = [this, r, p, before = runtime_done_, total = runtime_total_] {
+    const QString label =
+        QStringLiteral("%1 (%2/%3)").arg(qs(p.package)).arg(runtime_pos_ + 1).arg(runtime_queue_.size());
+    const auto stage = std::make_shared<QString>(QStringLiteral("Instalacja"));
+    const auto work = [this, r, p, label, stage, before = runtime_done_, total = runtime_total_] {
         auto last = std::chrono::steady_clock::time_point{};
         app::InstallOptions o;
         o.pause = [this] { return yield_ || stopping_; };
+        o.stage = [&](const std::string& value) {
+            *stage = qs(value);
+            emit jobProgress(label + QStringLiteral(" • ") + *stage, before, total, QStringLiteral("bytes"),
+                             true);
+        };
+        o.stage("Instalacja");
         o.progress = [&](std::uint64_t done, std::uint64_t) {
             const auto now = std::chrono::steady_clock::now();
             if (now - last >= std::chrono::milliseconds(250)) {
                 last = now;
-                emit jobProgress(QStringLiteral("Przygotowuję gry na konsole"),
-                                 before + static_cast<double>(done), total, QStringLiteral("bytes"), true);
+                emit jobProgress(label + QStringLiteral(" • ") + *stage, before + static_cast<double>(done),
+                                 total, QStringLiteral("bytes"), true);
             }
         };
         *r = job_.provisioner->install(p.package, o);
     };
-    const auto done = [this, r, p] {
+    const auto done = [this, r, p, stage, label] {
         if (!runtime_running_ || stopping_) {
             return;
         }
         const auto code = **r ? std::nullopt : std::optional((*r)->error().code);
-        if (code == app::ClientErrc::network) {
-            runtime_running_ = false;  // serwer niedostępny: stan zostaje, następna próba za godzinę
-            emit jobFinished(true, {});
-            return;
+        if (code && code != app::ClientErrc::paused) {
+            // Dane odpowiedzi, ścieżki i URL są prywatne. Zachowujemy tylko kody i znane opisy.
+            QString reason;
+            switch (*code) {
+                case app::ClientErrc::disk:
+                    reason = QStringLiteral("Błąd odczytu lub zapisu pliku.");
+                    break;
+                case app::ClientErrc::protocol:
+                    reason = (*r)->error().message.ends_with("ma inną treść niż w manifeście")
+                                 ? QStringLiteral("Niezgodna suma kontrolna pliku.")
+                                 : QStringLiteral("Nieprawidłowa odpowiedź serwera lub uszkodzony pakiet.");
+                    break;
+                case app::ClientErrc::version_gone:
+                    reason = QStringLiteral("Serwer wycofał wersję pakietu.");
+                    break;
+                default:
+                    reason = short_text({*code, {}});
+                    break;
+            }
+            runtime_error_ = QStringLiteral("%1 • %2 • %3 (kod %4)")
+                                 .arg(label, *stage, reason)
+                                 .arg(static_cast<int>(*code));
+            remember_problem(label, runtime_error_);
+            if (code == app::ClientErrc::network || code == app::ClientErrc::cancelled) {
+                runtime_running_ = false;
+                emit jobFinished(false, runtime_error_);
+                return;
+            }
         }
         if (code != app::ClientErrc::paused) {
             if (code == app::ClientErrc::no_space) {
@@ -2106,8 +2290,7 @@ void ClientCore::runtimeSlice() {
             }
             runtime_done_ += static_cast<double>(p.size);
             ++runtime_pos_;
-            emit jobProgress(QStringLiteral("Przygotowuję gry na konsole"), runtime_done_, runtime_total_,
-                             QStringLiteral("bytes"), true);
+            emit jobProgress(label, runtime_done_, runtime_total_, QStringLiteral("bytes"), true);
         }
         exclusive([this] { runtimeSlice(); });  // za poleceniami gracza, które już czekają
     };
@@ -2323,20 +2506,28 @@ void ClientCore::enrolled(const infra::DeviceIdentity& id) {
     std::error_code ec;
     if (fs::exists(client_root_->device_file(), ec) || ec) {
         const auto old = infra::load_device(client_root_->device_file());
-        if (old && old->server_id != id.server_id) {
+        if (!old || old->server_id != id.server_id) {
+            // Nieczytelny plik urządzenia: ostatni znany serwer, a w bazie sprzed zapisu pochodzenia nowy.
+            const auto known = db_->query_text("SELECT value FROM meta WHERE key = 'server_id'");
+            const std::string before = old ? old->server_id : known && *known ? **known : id.server_id;
+            if (auto scoped = cache_->server(before, mixedServers(before)); !scoped) {
+                emit enrollFailed(qs(scoped.error().message));
+                return;
+            }
             if (const auto r = app::forget_account(*db_); !r) {
                 emit enrollFailed(describe(r.error()));
                 return;
             }
-        } else if (const auto r = updates_->set_setting(kCheckAccount, "1"); !r) {
+            if (auto forgot = cache_->forget(); !forgot) {
+                emit enrollFailed(qs(forgot.error().message));
+                return;
+            }
+        }
+        if (const auto r = updates_->set_setting(kCheckAccount, "1"); !r) {
             emit enrollFailed(qs(r.error().message));
             return;
         }
-        if (auto forgot = cache_->forget(); !forgot) {
-            emit enrollFailed(QStringLiteral("Nie da się wyczyścić biblioteki poprzedniego serwera: ") +
-                              qs(forgot.error().message));
-            return;
-        }
+        verifying_account_ = true;
     }
     if (auto saved = infra::save_device(client_root_->device_file(), id); !saved) {
         emit enrollFailed(QStringLiteral("Nie da się zapisać pliku urządzenia: ") +

@@ -14,6 +14,12 @@
 
 namespace es::cli::infra {
 
+// Kopia wyłącznie powiązań grafik. Przywracanie wymaga potwierdzonego serwera i loginu.
+[[nodiscard]] db::DbResult<void> backup_art(db::Database& db, const std::filesystem::path& folder,
+                                            const std::string& server, const std::string& login);
+[[nodiscard]] db::DbResult<void> restore_art(db::Database& db, const std::filesystem::path& folder,
+                                             const std::string& server, const std::string& login);
+
 struct Account {
     std::int64_t id = 0;
     std::string name;  // login; pusty do pierwszego połączenia

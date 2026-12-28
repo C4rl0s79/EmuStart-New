@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-43 — pobrane gry i wybrane grafiki zostają po ponownym połączeniu z serwerem
+
+Dalszy ciąg pracy z Codeksem z 2026-12-27. Dziś ponowna rejestracja komputera kasuje wiedzę o tym, które gry z ROM-ów są pobrane, choć pliki dalej leżą na dysku.
+
+- Pobrane gry, ich powiązania z emulatorem i położenia zapisów zostają po ponownej rejestracji. Program zapamiętuje, z którego serwera pochodzi gra.
+- Przerwana instalacja kończy się przy następnym połączeniu; dawna instalacja bez powiązania odzyskuje je sama, jeżeli ma komplet plików.
+- Brak pliku gry nie zasłania jej ekranu. Miejsce zajęte przez grę z innego serwera: ekran podaje powód, a „Odinstaluj” usuwa tylko tamtą grę.
+- Zainstalowane gry widać i da się uruchomić zawsze, także gdy serwer zamilknie zaraz po ponownej rejestracji komputera albo zmianie gracza. Do potwierdzenia gracza zapisy i czas gry zostają na komputerze i nie trafiają na cudze konto.
+- Gra pobrana przed tą wersją dostaje serwer gracza; gdy gracze na komputerze mają różne serwery, jej pochodzenie zostaje nieustalone zamiast zgadywanego.
+- Grafiki: program nie zgłasza serwerowi wszystkiego od nowa przy każdym starcie, tylko po zmianie urządzenia albo utracie danych. Odłączony dysk nie kasuje listy grafik. Poprzednia grafika zostaje widoczna, dopóki nowa się nie pobierze.
+- Kopia wybranych grafik leży obok danych gracza i wraca po utracie bazy; nie zawiera ustawień ani kluczy.
+- Przygotowanie emulatorów pokazuje nazwę pakietu, etap, miejsce w kolejce i prawdziwy błąd; błąd sieci nie kończy się już jako sukces.
+- Baza klienta: migracja 18.
+
+Zakres systemowy: wszystkie gry z ROM-ów na wszystkich platformach, wszystkie grafiki i wszyscy gracze na komputerze; gry GOG i Steam trzymają stan osobno i się nie zmieniają.
+
+Poprzednie wersje: `emustart/cache.py` (EmustartNXT). Przeniesione: o pobranej grze decydują pliki na dysku. Pominięte: porównywanie daty pliku, bo tu każdy plik ma zapisany rozmiar i sumę.
+
+U innych użytkowników: działa tak samo przy jednym i wielu serwerach oraz graczach; nic nie zależy od nazw folderów ani dysków.
+
 ### Plan: 8-42 — gra z ROM-u pobiera się od razu, bez przygotowywania na serwerze
 
 Ustalenie użytkownika z 2026-12-26: paczki, chunki i manifesty ma tylko GOG. Pozostałe platformy dostają gotowe pliki, a kliknięcie „Pobierz” nie uruchamia liczenia sum całego obrazu. Kod powstał w pracy z Codeksem 2026-12-27; ten krok przenosi z niego samo pobieranie.
