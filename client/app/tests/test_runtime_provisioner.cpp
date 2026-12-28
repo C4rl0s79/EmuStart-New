@@ -233,6 +233,27 @@ TEST_CASE("8-62: jeden plik systemowy to jedna kopia dla wszystkich emulatorow",
     CHECK(read_file(bios / "all/fbneo/a.zip") == "rom");
 }
 
+TEST_CASE("8-72: sam emulator otwiera sie bez gry i nie liczy czasu gry", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    const std::string probe = read_file(fs::path(ES_LAUNCH_PROBE));  // program testowy udaje emulator
+    publish(f, {{"retroarch.exe", {probe}}, {"retroarch.cfg", {"domyslne"}, false, true}}, "r1", 60'000,
+            "emu:retroarch:nightly", "RetroArch");
+    Client c(f);
+    CHECK_FALSE(c.launcher.open_emulator("emu:retroarch:nightly").has_value());  // jeszcze niepobrany
+    REQUIRE_OK(c.provisioner.install("emu:retroarch:nightly", {}));
+    std::vector<std::string> stages;
+    REQUIRE_OK(c.launcher.open_emulator("emu:retroarch:nightly",
+                                        [&](const std::string& s) { stages.push_back(s); }));
+    CHECK(stages.back() == "Emulator otwarty");
+    // Program testowy zapisuje swoje argumenty do pliku o nazwie pierwszego z nich.
+    const std::string args = read_file(f.dir.path / "klient/emulators/retroarch/nightly/-f");
+    CHECK(args.contains("--appendconfig"));
+    CHECK(args.ends_with("--menu|"));
+    CHECK(c.db.query_text("SELECT count(*) FROM play_sessions").value() == "0");
+    CHECK_FALSE(fs::exists(f.dir.path / "klient/data/tmp/gra/retroarch_session.cfg"));
+}
+
 TEST_CASE("6b-11b: katalogi pakietow emulatorow i gier", "[fast][client]") {
     CHECK(app::runtime_dir("emu:retroarch:nightly") == "emulators/retroarch/nightly");
     CHECK(app::runtime_dir("core:snes9x:nightly") == "cores/nightly");

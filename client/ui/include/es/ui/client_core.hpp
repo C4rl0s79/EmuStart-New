@@ -117,6 +117,8 @@ public slots:
     // Emulatory platform i wybór gracza (8-31); `key` pusty = wybór serwera.
     void openSystemEmulators();
     // 8-71: eksport do Batocery. Najpierw plan z rozmiarem, potem start jako zadanie w tle.
+    // 8-72: emulator bez gry; `key` jak w wyborze emulatora.
+    void openEmulator(const QString& key);
     void planExport(const QStringList& games);
     void startExport();
     void stopExport() { export_stop_ = true; }  // z dowolnego wątku

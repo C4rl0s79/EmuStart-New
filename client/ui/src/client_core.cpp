@@ -3582,6 +3582,45 @@ void ClientCore::chooseEmulator(const QString& gameId, const QString& key) {
     });
 }
 
+void ClientCore::openEmulator(const QString& key) {
+    const QStringList part = key.split(QLatin1Char('|'));
+    if (part.size() != 3) {
+        return;
+    }
+    if (busy()) {
+        emit jobFinished(false, QStringLiteral("Trwa inne zadanie. Emulator otworzysz, gdy się skończy."));
+        return;
+    }
+    // Rdzeń działa w RetroArchu, a ten jest tylko z jednego kanału.
+    const std::string package = part[1].isEmpty() ? "emu:" + utf8(part[0]) + ":" + utf8(part[2])
+                                                  : std::string("emu:retroarch:nightly");
+    const auto found = infra::PackageStore(*db_).find(package);
+    if (!found || !*found || (*found)->state != "installed") {
+        emit jobFinished(false, QStringLiteral("Tego emulatora nie ma jeszcze na tym komputerze. Pobiera się "
+                                               "z pierwszą grą, która go używa."));
+        return;
+    }
+    exclusive([this, package] {
+        if (stopping_ || !job_.launcher) {
+            return;
+        }
+        const auto r = std::make_shared<app::ClientResult<void>>();
+        const auto work = [this, r, package] {
+            const auto say = [this](const std::string& text) {
+                emit jobProgress(qs(text), 0, 0, QString(), false);
+            };
+            *r = job_.launcher->open_emulator(
+                package, say, [this](const std::string& text) { emit jobFinished(false, qs(text)); });
+        };
+        const auto done = [this, r] {
+            if (!*r) {
+                emit jobFinished(false, describe(r->error()));
+            }
+        };
+        startJob({.work = work, .done = done, .playing = true});
+    });
+}
+
 fs::path ClientCore::exportDir() const {
     return client_root_->root / "Export" / "Batocera";
 }

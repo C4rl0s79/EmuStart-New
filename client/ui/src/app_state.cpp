@@ -786,6 +786,10 @@ void AppState::setBatocera(const QVariantMap& state) {
     emit batoceraChanged();
 }
 
+void AppState::openEmulator(const QString& key) {
+    post([c = core_, key] { c->openEmulator(key); });
+}
+
 void AppState::planExport(const QString& favorites) {
     if (!batocera_.contains(QStringLiteral("running"))) {
         setBatocera({});
