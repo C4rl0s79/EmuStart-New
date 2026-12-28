@@ -20,6 +20,8 @@ namespace es::cli::app {
 
 inline constexpr std::string_view kRaHost = "retroachievements.org";
 
+inline constexpr std::string_view kRaKey = "retroachievements";  // wpis w `keys.bin`: „nazwa:token”
+
 struct RaAccount {
     std::string user;
     storage::SecretValue token;

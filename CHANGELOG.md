@@ -14,7 +14,7 @@ W „Dodatkowe grafiki” dochodzi część „Klucze na innych komputerach”. 
 - **Kilka komputerów:** nowy, zmieniony i usunięty klucz trafia na pozostałe przy połączeniu z serwerem. Zmiany różnych kluczy łączą się same. Gdy ten sam klucz zmieniono w dwóch miejscach, wybiera gracz.
 - **Dalej:** nowy kod, wyłączenie na jednym komputerze, usunięcie z serwera po podaniu hasła konta. Klucze na komputerze zostają.
 - Bez połączenia i ze starszym serwerem klucze działają jak dotąd.
-- Klucze należą do konta: gdy na tym samym profilu zaloguje się ktoś inny, klucze poprzedniej osoby są odkładane i wracają razem z nią.
+- Klucze serwisów i logowanie RetroAchievements należą do konta na danym serwerze. Po „Połącz z serwerem od nowa” z innym kontem albo serwerem są odkładane, a po powrocie wracają. O tym, czyje są, decyduje numer serwera i konta, nie nazwa.
 - **Grafiki SteamGridDB i TheGamesDB** pobiera już tylko gracz z własnym kluczem, tak jak iiDB. Pobrane wcześniej zostają. Bez klucza gra dostaje grafikę zastępczą, a ROM bez okładki okładkę z IGDB z serwera.
 - `POST /me/secret-vault/reset` nie przyjmuje już paczki zastępczej: usunięcie i ponowne włączenie daje to samo.
 

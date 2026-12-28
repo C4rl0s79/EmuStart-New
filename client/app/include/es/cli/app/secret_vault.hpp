@@ -29,6 +29,7 @@ using VaultResult = std::expected<T, VaultErrc>;
 struct VaultOwner {
     std::string server_id;  // 32 znaki hex
     std::int64_t user_id = 0;
+    friend bool operator==(const VaultOwner&, const VaultOwner&) = default;
 };
 
 // Nazwa sekretu z sejfu klienta (`art.<serwis>`) → wartość. Pusta wartość = klucz usunięty przez gracza;

@@ -481,7 +481,7 @@ void ClientCore::openAccount() {
     }
     if (keys) {
         keys_.emplace(std::move(*keys));
-        keys_claimed_ = !verifying_account_ || !app::has_owner(*keys_);
+        keys_claimed_ = !verifying_account_ || !app::keys_owner(*keys_);
     }
     publishPlayer();
     publishSettings();
@@ -807,23 +807,17 @@ bool ClientCore::confirmAccount() {
         return true;
     }
     account_id_ = session_->user_id();
-    if (keys_ && account_id_ != 0) {
-        const auto claimed = app::claim_keys(*keys_, {session_->identity().server_id, account_id_}, login);
-        keys_claimed_ = claimed.has_value();
-        if (!claimed) {
-            account_id_ = 0;  // klucze zostają tutaj: nie wiadomo, czyje są
-            publishVault(QStringLiteral("Nie da się zapisać kluczy na dysku tego komputera."), true);
-        } else if (*claimed) {
-            publishArtSources();
-            stopSeries();
-            restartArt();
-        }
-    }
+    const app::VaultOwner owner{session_->identity().server_id, account_id_};
     if (verifying_account_) {
-        const auto before = db_->query_text(
-            "SELECT a.name FROM accounts a JOIN settings s ON s.key = 'accounts.active' AND a.id = "
-            "CAST(s.value AS INTEGER) UNION ALL SELECT name FROM accounts LIMIT 1");
-        if (!before || !*before || qs(**before).compare(qs(login), Qt::CaseInsensitive) != 0) {
+        const auto keys_of = keys_ ? app::keys_owner(*keys_) : std::nullopt;
+        bool other = keys_of && account_id_ != 0 && *keys_of != owner;
+        if (!keys_of || account_id_ == 0) {  // dane sprzed 8-65 znają tylko nazwę
+            const auto before = db_->query_text(
+                "SELECT a.name FROM accounts a JOIN settings s ON s.key = 'accounts.active' AND a.id = "
+                "CAST(s.value AS INTEGER) UNION ALL SELECT name FROM accounts LIMIT 1");
+            other = !before || !*before || qs(**before).compare(qs(login), Qt::CaseInsensitive) != 0;
+        }
+        if (other) {
             if (const auto r = app::forget_account(*db_); !r) {
                 endSession(describe(r.error()));
                 return false;
@@ -834,7 +828,25 @@ bool ClientCore::confirmAccount() {
             }
             publishSettings();
         }
-        if (auto ready = updates_->set_setting(kCheckAccount, "0"); !ready) {
+    }
+    bool claimed = true;
+    if (keys_ && account_id_ != 0) {
+        const auto moved = app::claim_keys(*keys_, owner);
+        claimed = keys_claimed_ = moved.has_value();
+        if (!claimed) {
+            account_id_ = 0;  // klucze zostają tutaj: nie wiadomo, czyje są
+            publishVault(QStringLiteral("Nie da się zapisać kluczy na dysku tego komputera."), true);
+        } else if (*moved) {
+            ++key_try_[kAccountTry];
+            publishArtSources();
+            publishAchievements();
+            stopSeries();
+            restartArt();
+        }
+    }
+    if (verifying_account_) {
+        // Nieprzejęte klucze: po ponownym uruchomieniu sprawdzenie od nowa.
+        if (auto ready = updates_->set_setting(kCheckAccount, claimed ? "0" : "1"); !ready) {
             endSession(qs(ready.error().message));
             return false;
         }
@@ -995,17 +1007,21 @@ void ClientCore::publishArtSources(const QString& provider, const QString& messa
     emit artSourcesLoaded(out);
 }
 
-// Po połączeniu od nowa w sejfie mogą jeszcze leżeć klucze poprzedniej osoby.
+// Po połączeniu od nowa w sejfie mogą jeszcze leżeć klucze poprzedniego konta. Pusty = można je zmieniać.
+QString ClientCore::keysBlocked() const {
+    return keys_claimed_ ? QString()
+           : online_     ? QStringLiteral(
+                               "Nie da się zapisać kluczy na dysku tego komputera. Zwolnij miejsce i "
+                               "uruchom program ponownie.")
+                         : QStringLiteral("Najpierw połącz się z serwerem.");
+}
+
 bool ClientCore::keysMine(const QString& provider) {
-    if (keys_claimed_) {
-        return true;
+    const QString why = keysBlocked();
+    if (!why.isEmpty()) {
+        publishArtSources(provider, why, true);
     }
-    publishArtSources(provider,
-                      online_ ? QStringLiteral("Nie da się zapisać kluczy na dysku tego komputera. Zwolnij "
-                                               "miejsce i uruchom program ponownie.")
-                              : QStringLiteral("Najpierw połącz się z serwerem."),
-                      true);
-    return false;
+    return why.isEmpty();
 }
 
 void ClientCore::setArtKey(const QString& provider, const QString& key) {
@@ -1339,7 +1355,7 @@ void ClientCore::deleteVault(const QString& password) {
 }
 
 void ClientCore::publishAchievements(const QString& message, bool failed) {
-    const auto account = keys_ ? app::ra_account(*keys_) : std::nullopt;
+    const auto account = keys_ && keys_claimed_ ? app::ra_account(*keys_) : std::nullopt;
     QVariantList found;
     if (!account) {
         for (const app::RaFound& f : app::ra_found(client_root_->root / "emulators")) {
@@ -1363,6 +1379,10 @@ void ClientCore::raLogin(const QString& user, const QString& password) {
         publishAchievements(QStringLiteral("Nie da się otworzyć pliku kluczy na tym komputerze."), true);
         return;
     }
+    if (const QString why = keysBlocked(); !why.isEmpty()) {
+        publishAchievements(why, true);
+        return;
+    }
     const int turn = ++key_try_[kAccountTry];
     using Found = std::expected<app::RaAccount, app::KeyCheck>;
     const auto found = std::make_shared<Found>(std::unexpected(app::KeyCheck::unavailable));
@@ -1378,7 +1398,7 @@ void ClientCore::raLogin(const QString& user, const QString& password) {
             app::ra_check(name, secret.reveal(), [&](const net::PublicRequest& q) { return http.send(q); });
     };
     away(player_net_, work, [this, turn, found] {
-        if (key_try_.value(kAccountTry) != turn || !keys_) {
+        if (key_try_.value(kAccountTry) != turn || !keys_ || !keys_claimed_) {
             return;  // w tym czasie inne logowanie albo wylogowanie
         }
         raChecked(!*found                         ? found->error()
@@ -1409,6 +1429,10 @@ void ClientCore::raChecked(app::KeyCheck r) {
 }
 
 void ClientCore::raUse(const QString& family) {
+    if (const QString why = keysBlocked(); !why.isEmpty()) {
+        publishAchievements(why, true);
+        return;
+    }
     bool ok = false;
     ++key_try_[kAccountTry];
     for (const app::RaFound& f : app::ra_found(client_root_->root / "emulators")) {
@@ -1420,6 +1444,10 @@ void ClientCore::raUse(const QString& family) {
 }
 
 void ClientCore::raLogout() {
+    if (const QString why = keysBlocked(); !why.isEmpty()) {
+        publishAchievements(why, true);
+        return;
+    }
     ++key_try_[kAccountTry];
     const bool ok = keys_ && app::ra_logout(*keys_);
     exclusive([this] {
@@ -3225,7 +3253,7 @@ void ClientCore::startJob(Job job) {
         job_.actions->set_languages(languages_);
         job_.launcher->follow_shown(shown_saves_);
     }
-    job_account_ = keys_ ? app::ra_account(*keys_) : std::nullopt;
+    job_account_ = keys_ && keys_claimed_ ? app::ra_account(*keys_) : std::nullopt;
     if (job_account_) {
         const auto on = updates_->setting("achievements.hardcore");
         job_account_->hardcore = on && *on && **on == "1";

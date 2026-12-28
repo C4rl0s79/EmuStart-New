@@ -1,6 +1,7 @@
 // 8-65: klucze na dwóch komputerach przeciw prawdziwemu es-server. Wyłącznie zmyślone klucze.
 #include "server_fixture.hpp"
 
+#include "es/cli/app/achievements.hpp"
 #include "es/cli/app/vault_sync.hpp"
 
 #include <algorithm>
@@ -231,26 +232,35 @@ TEST_CASE("8-65: klucze poprzedniej osoby nie przechodza na inne konto", "[fast]
     const app::VaultOwner jan{std::string(32, 'a'), 8};
     REQUIRE(keys.set("art.iidb", SecretValue("oli")));
     REQUIRE(keys.set("player.pin", SecretValue("1234")));
-    CHECK(app::claim_keys(keys, ola, "Ola") == false);  // klucze sprzed 8-65 należą do obecnego konta
+    REQUIRE(keys.set(app::kRaKey, SecretValue("Ola:token")));
+    CHECK(app::claim_keys(keys, ola) == false);  // klucze sprzed 8-65 należą do obecnego konta
     const auto code = app::make_recovery_code().value();
     REQUIRE(app::save_vault(keys, app::start_vault(app::load_vault(keys, ola), code.reveal()).value()));
 
-    CHECK(app::claim_keys(keys, jan, "Jan") == true);
+    CHECK(app::claim_keys(keys, jan) == true);
     CHECK(app::load_vault(keys, jan).local.empty());
     CHECK_FALSE(app::has_vault(keys));
     CHECK(keys.contains("player.pin"));
+    CHECK_FALSE(app::ra_account(keys));
     REQUIRE(keys.set("art.igdb", SecretValue("jana")));
-    CHECK(app::claim_keys(keys, jan, "Jan") == false);
+    CHECK(app::claim_keys(keys, jan) == false);
 
-    CHECK(app::claim_keys(keys, ola, "ola") == true);  // wraca: własne klucze i otwarta paczka
+    CHECK(app::claim_keys(keys, ola) == true);  // wraca: własne klucze i otwarta paczka
     const auto back = app::load_vault(keys, ola);
     CHECK(back.local.size() == 1);
     CHECK(back.local.at("art.iidb").reveal() == "oli");
     CHECK(back.key.has_value());
+    CHECK(app::ra_account(keys).value().user == "Ola");
 
-    // Serwer postawiony od nowa, ta sama nazwa konta: klucze zostają w użyciu.
-    CHECK(app::claim_keys(keys, {std::string(32, 'b'), 1}, "OLA") == false);
+    // Inny serwer to inne konto, także z tym samym numerem; powrót przywraca wszystko.
+    const app::VaultOwner other_server{std::string(32, 'b'), 7};
+    CHECK(app::claim_keys(keys, other_server) == true);
+    CHECK(app::keys_owner(keys) == other_server);
+    CHECK_FALSE(keys.contains("art.iidb"));
+    CHECK_FALSE(app::ra_account(keys));
+    CHECK(app::claim_keys(keys, ola) == true);
     CHECK(keys.contains("art.iidb"));
+    CHECK(app::ra_account(keys).has_value());
 }
 
 TEST_CASE("8-65: dobra paczka przywrocona przed wyslaniem nowej nie jest uznana za cofnieta",
