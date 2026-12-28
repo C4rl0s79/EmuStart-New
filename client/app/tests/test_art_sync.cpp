@@ -36,7 +36,9 @@ struct Rig {
     bool with_logo = false;
     bool foreign_logo = false;  // pierwsze logo innym alfabetem
     unsigned file_status = 200;
-    std::string no_key;  // pliki spod tego adresu wymagają klucza
+    std::string down;             // pliki spod tego adresu: serwis prosi o przerwę
+    app::ArtSync::Pauses pauses;  // z poprzedniej rundy
+    std::string no_key;           // pliki spod tego adresu wymagają klucza
     std::optional<app::ArtFail> fail;
     bool second_provider = false;  // zna obie gry, nie zna limitów
     bool second_slow = false;      // ma te same grafiki co pierwszy, ale z odstępem
@@ -110,7 +112,9 @@ struct Rig {
             ++files;
             with_headers += q.headers.empty() ? 0 : 1;
             net::Response res;
-            res.result(!no_key.empty() && q.url.starts_with(no_key) ? 401U : file_status);
+            res.result(!no_key.empty() && q.url.starts_with(no_key) ? 401U
+                       : !down.empty() && q.url.starts_with(down)   ? 429U
+                                                                    : file_status);
             res.body() = q.url;
             return res;
         };
@@ -122,6 +126,7 @@ struct Rig {
         };
         o.now = [this] { return now; };
         o.searches = o.downloads = parallel;
+        o.pauses = pauses;
         return {session, db, images, std::move(o)};
     }
 };
@@ -291,6 +296,50 @@ TEST_CASE("7-36: limit jednego serwisu nie zatrzymuje drugiego", "[fast][client]
     r.fail.reset();
     CHECK(drain(sync).done);
     CHECK(sync.position() == sync.total());
+}
+
+TEST_CASE("8-81: przerwa serwisu przechodzi do nastepnej rundy, a pozostale sprawdzaja nowe gry",
+          "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    r.second_provider = true;
+    r.fail = app::ArtFail{app::ArtFail::Why::limited, std::chrono::seconds(90)};
+    auto first = r.sync(db);
+    REQUIRE(first.begin().value());
+    CHECK(drain(first).wait.count() > 0);
+    REQUIRE(first.pauses().size() == 1);
+    r.pauses = first.pauses();
+
+    REQUIRE(db.execute("INSERT INTO library(game_id, title, sort_title, source, rev) "
+                       "VALUES('gog:3', 'Gamma', 'gamma', 'gog', 1)")
+                .has_value());
+    r.identified = 0;
+    auto next = r.sync(db);
+    REQUIRE(next.begin().value());
+    const auto wait = drain(next).wait;
+    CHECK(wait > std::chrono::seconds(60));
+    CHECK(wait <= std::chrono::seconds(90));
+    CHECK(r.identified == 1);  // nowa gra w drugim serwisie; wstrzymany nie dostał pytania
+}
+
+TEST_CASE("8-81: przerwa serwisu plikow odklada tylko jego pliki", "[fast][client][media]") {
+    Rig r;
+    auto db = r.client("a.sqlite");
+    const auto add = [&](const std::string& target, api::ArtProvider p, const std::string& ref) {
+        REQUIRE(app::ArtSync::choose(r.session, db, {target, api::MediaKind::cover, false, p, ref, true})
+                    .has_value());
+    };
+    add("gog:1", api::ArtProvider::iidb, "a.png");
+    add("gog:2", api::ArtProvider::steamgriddb, "b.png");
+    REQUIRE(app::art_url(api::ArtProvider::iidb, "a.png").has_value());
+    r.down = *app::art_url(api::ArtProvider::iidb, "a.png");
+    auto sync = r.sync(db, false);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).done);
+    CHECK(r.files == 2);
+    const auto got = app::ArtSync::pictures(db, api::MediaKind::cover).value();
+    CHECK(got.contains("gog:2"));
+    CHECK_FALSE(got.contains("gog:1"));
 }
 
 TEST_CASE("7-38: gra wskazana przez gracza wazniejsza niz szukanie po tytule", "[fast][client][media]") {

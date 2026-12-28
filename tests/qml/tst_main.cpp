@@ -71,11 +71,17 @@ es::ui::ArtBrowser::Backend fake_art(const std::filesystem::path& dir) {
     app::ArtProviderClient p;
     p.animated = true;
     p.identify = [](const app::ArtGame& g) -> std::expected<std::optional<std::string>, app::ArtFail> {
+        if (g.title == "Przerwa") {
+            return std::unexpected(app::ArtFail{app::ArtFail::Why::limited, std::chrono::seconds(60)});
+        }
         return g.title == "Nieznana" ? std::nullopt : std::optional<std::string>("1");
     };
     p.search = [](const app::ArtGame& game) -> std::expected<std::vector<app::ArtCandidate>, app::ArtFail> {
         if (game.title == "awaria") {
             return std::unexpected(app::ArtFail{});
+        }
+        if (game.title == "Przerwa") {
+            return std::unexpected(app::ArtFail{app::ArtFail::Why::limited, std::chrono::seconds(60)});
         }
         return std::vector<app::ArtCandidate>{{"1", "Gra A", 1990}, {"2", "Gra B", {}}};
     };
@@ -98,8 +104,13 @@ es::ui::ArtBrowser::Backend fake_art(const std::filesystem::path& dir) {
     p.provider = es::api::ArtProvider::igdb;  // drugi serwis: jedna strona, inne numery, bez logo i animacji
     p.animated = false;
     p.kinds = {es::api::MediaKind::cover, es::api::MediaKind::hero};
-    p.identify = [](const app::ArtGame&) -> std::expected<std::optional<std::string>, app::ArtFail> {
-        return "9";
+    p.identify = [](const app::ArtGame& g) -> std::expected<std::optional<std::string>, app::ArtFail> {
+        return g.title == "Przerwa" ? std::nullopt : std::optional<std::string>("9");
+    };
+    p.search = [other = p.search](
+                   const app::ArtGame& g) -> std::expected<std::vector<app::ArtCandidate>, app::ArtFail> {
+        return g.title == "Przerwa" ? std::vector<app::ArtCandidate>{{"7", "Przerwa na kawę", 1990}}
+                                    : other(g);
     };
     p.art = [](const std::string& id, const app::ArtAsk&) -> std::expected<app::ArtPage, app::ArtFail> {
         return app::ArtPage{

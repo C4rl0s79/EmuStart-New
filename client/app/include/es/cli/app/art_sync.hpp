@@ -34,6 +34,7 @@ class ArtSync {
 public:
     using Decode = std::function<imgdec::MediaResult<imgdec::ReencodedImage>(std::span<const std::uint8_t>,
                                                                              const imgdec::DecodeRequest&)>;
+    using Pauses = std::map<api::ArtProvider, std::chrono::steady_clock::time_point>;
     struct Options {
         std::vector<ArtProviderClient> providers;  // kolejność = pierwszeństwo; z `interval` na końcu
         ArtSend download;                          // pliki; bez kluczy
@@ -42,6 +43,7 @@ public:
         // Naraz; przy więcej niż 1 `providers`, `download` i `decode` są wołane z wielu wątków.
         std::size_t searches = 1;
         std::size_t downloads = 1;
+        Pauses pauses;  // o które serwisy prosiły w poprzedniej rundzie
     };
     ArtSync(Session& session, db::Database& db, std::filesystem::path dir, Options options)
         : session_(&session), db_(&db), dir_(std::move(dir)), options_(std::move(options)) {}
@@ -73,8 +75,9 @@ public:
     }
     [[nodiscard]] std::size_t downloaded() const noexcept { return downloaded_; }
 
-    // Wybrane pliki są na dysku albo serwis plików nie odpowiada: teraz nic więcej nie przybędzie.
-    [[nodiscard]] bool files_settled() const noexcept { return files_done_ || files_blocked_; }
+    // Wybrane pliki są na dysku albo ich serwisy nie odpowiadają: teraz nic więcej nie przybędzie.
+    [[nodiscard]] bool files_settled() const noexcept { return files_done_; }
+    [[nodiscard]] const Pauses& pauses() const noexcept { return options_.pauses; }
 
     // Wybór gracza od razu na serwer i do bazy; bez dostawcy = wybór usunięty.
     [[nodiscard]] static ClientResult<void> choose(Session& session, db::Database& db,
@@ -163,7 +166,6 @@ private:
     std::size_t files_ = 0;
     std::size_t files_total_ = 0;
     bool files_done_ = false;
-    bool files_blocked_ = false;
     bool look_for_files_ = true;  // od ostatniego sprawdzenia coś się zmieniło
     std::size_t finished_ = 0;
     std::size_t extra_ = 0;  // gry, które doszły do serwisu dodatkowego

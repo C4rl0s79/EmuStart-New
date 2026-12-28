@@ -315,11 +315,17 @@ ClientResult<bool> ArtSync::begin() {
     }
     downloads_.clear();
     at_ = finished_ = extra_ = extra_done_ = downloaded_ = files_ = files_total_ = 0;
-    files_done_ = files_blocked_ = false;
+    files_done_ = false;
     look_for_files_ = true;
     closed_.clear();
     off_.assign(options_.providers.size(), false);
     free_at_.assign(options_.providers.size(), {});
+    for (std::size_t p = 0; p < free_at_.size(); ++p) {
+        if (const auto it = options_.pauses.find(options_.providers[p].provider);
+            it != options_.pauses.end()) {
+            free_at_[p] = it->second;
+        }
+    }
     if (auto r = check_files(); !r) {
         return std::unexpected(std::move(r.error()));
     }
@@ -583,7 +589,7 @@ ClientResult<void> ArtSync::save_file(const Download& d, const File& file) {
         return {};
     }
     if (file.unavailable) {
-        files_blocked_ = true;  // reszta w następnej rundzie
+        closed_.insert(d.provider);  // jego pliki w następnej rundzie, pozostałe serwisy pracują dalej
         return {};
     }
     std::string sha;
@@ -726,6 +732,7 @@ ClientResult<ArtSync::Progress> ArtSync::take(Job& job) {
         if (f.why == ArtFail::Why::limited) {
             free_at_[job.provider] =
                 std::max(free_at_[job.provider], std::chrono::steady_clock::now() + f.retry_after);
+            options_.pauses[options_.providers[job.provider].provider] = free_at_[job.provider];
         } else if (!off_[job.provider]) {
             off_[job.provider] = true;
             if (f.why == ArtFail::Why::rejected) {
@@ -794,7 +801,7 @@ bool ArtSync::answered() const {
 }
 
 ClientResult<ArtSync::Progress> ArtSync::next() {
-    if (look_for_files_ && !files_done_ && !files_blocked_) {
+    if (look_for_files_ && !files_done_) {
         if (auto r = start_downloads(); !r) {
             return std::unexpected(std::move(r.error()));
         }
@@ -844,7 +851,7 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
     }
     const bool waits = std::ranges::any_of(waiting_, [](const auto& jobs) { return !jobs.empty(); });
     if (asking_.empty() && downloads_.empty() && !waits) {
-        if (at_ < queue_.size() || (!files_done_ && !files_blocked_)) {
+        if (at_ < queue_.size() || !files_done_) {
             return Progress{};
         }
         if (auto r = push(); !r) {
@@ -860,7 +867,9 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
         }
         const auto left = first - std::chrono::steady_clock::now();
         if (left > std::chrono::seconds(1)) {
-            free_at_.assign(free_at_.size(), {});  // tę przerwę robi wywołujący
+            // Tę przerwę robi wywołujący; dłuższa innego serwisu trwa dalej.
+            std::ranges::replace_if(
+                free_at_, [&](const auto& t) { return t <= first; }, std::chrono::steady_clock::time_point{});
             return Progress{.wait = std::chrono::ceil<std::chrono::seconds>(left)};
         }
     }

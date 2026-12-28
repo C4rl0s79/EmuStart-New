@@ -408,13 +408,20 @@ void ArtBrowser::start(api::ArtProvider provider) {
 void ArtBrowser::settle() {
     if (feeds_.empty()) {
         message_ = QStringLiteral("Ten serwis nie ma grafik tego rodzaju.");
-    } else if (!busy() && items_.empty() && message_.isEmpty()) {
+    } else if (!busy() && items_.empty() &&
+               (message_.isEmpty() || std::ranges::any_of(feeds_, [&](const Feed& f) {
+                    return picks_.contains(f.provider);  // jeden odmówił, inny odpowiedział
+                }))) {
         const bool known = std::ranges::any_of(feeds_, [&](const Feed& f) {
             const auto it = picks_.find(f.provider);
             return it != picks_.end() && !it->second.id.empty();
         });
         if (!known) {
             search(qs(game_.title), true);  // niepewne: najbliższy tytuł i lista do poprawienia
+            return;
+        }
+        if (!message_.isEmpty()) {
+            emit changed();
             return;
         }
         message_ = animated_ ? QStringLiteral("Nie ma animowanych grafik tego rodzaju dla tej gry.")

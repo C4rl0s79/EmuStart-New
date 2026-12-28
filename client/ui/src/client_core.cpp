@@ -232,6 +232,7 @@ void ClientCore::closeLink() {
     runtime_running_ = false;
     series_art_total_ = 0;
     art_busy_ = art_due_ = false;
+    art_pauses_.clear();
     connected_ = pump_busy_ = poll_busy_ = false;
     steam_store_busy_ = false;
     prefs_next_.reset();
@@ -517,7 +518,7 @@ void ClientCore::openAccount() {
             return;
         }
         series_due_ = art_due_ = true;
-        if (!art_busy_ && !art_timer_->isActive()) {
+        if (!art_busy_ && (!art_timer_->isActive() || (art_ && art_step_.wait.count() > 0))) {
             art_over_ = !art_;  // same serie, bez nowej rundy grafik
             art_timer_->start(0);
         }
@@ -1522,7 +1523,7 @@ void ClientCore::chooseArt(const QString& gameId, const QString& kind, bool anim
             art_chosen_ = true;
             backupArt();
             publishLibrary(true);
-            restartArt();
+            restartArt(false);
             emit jobFinished(true, note);
         });
 }
@@ -1535,7 +1536,7 @@ void ClientCore::rememberArt(const app::ArtSync::Matches& changed) {
         }
     }
     if (link_ && online_) {
-        restartArt();
+        restartArt(false);
     }
 }
 
@@ -2398,9 +2399,11 @@ std::map<std::string, std::string> ClientCore::pictures(api::MediaKind kind) {
     return out;
 }
 
-// Po zmianie klucza: trwająca praca trzyma jego kopię, a przerwa po limicie dotyczyła poprzedniego.
-void ClientCore::restartArt() {
-    art_resume_ = {};
+// Trwająca praca trzyma kopię kluczy, a przerwa po limicie dotyczyła poprzedniego klucza.
+void ClientCore::restartArt(bool new_key) {
+    if (new_key) {
+        art_pauses_.clear();
+    }
     stopArt();
     art_timer_->stop();
     syncArt();
@@ -2491,6 +2494,12 @@ void ClientCore::setSeries(const QString& gameId, const QString& mode, const QSt
 }
 
 void ClientCore::syncArt() {
+    // Runda, w której został tylko serwis dodatkowy albo proszący o przerwę, nie może godzinami zasłaniać
+    // nowych gier przed pozostałymi: zrobione jest zapisane, a przerwę nowa runda zna.
+    if (link_ && art_ && (art_step_.wait.count() > 0 || art_step_.extras)) {
+        stopArt();
+        art_timer_->stop();
+    }
     if (link_ && !art_timer_->isActive()) {
         series_due_ = art_due_ = true;
         art_over_ = false;
@@ -2534,13 +2543,19 @@ void ClientCore::artSlice() {
     if (!art_ && !art_over_) {
         art_ = std::make_shared<ArtRun>(
             *link_->session, link_->back_db, keys, client_root_->data(),
-            fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe");
+            fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe", art_pauses_);
         art_step_ = {};
+        art_resume_ = {};  // przerwy serwisów zna sama runda
     }
     // Przerwa dostawcy grafik nie zatrzymuje serii.
-    const auto art = series_ && std::chrono::steady_clock::now() < art_resume_ ? nullptr : art_;
+    const auto left = art_resume_ - std::chrono::steady_clock::now();
+    const auto art = left.count() > 0 ? nullptr : art_;
     if (!series_ && !art) {
-        art_chosen_ = false;
+        if (art_) {
+            art_timer_->start(std::chrono::ceil<std::chrono::milliseconds>(left));
+        } else {
+            art_chosen_ = false;
+        }
         return;
     }
     art_busy_ = true;
@@ -2609,6 +2624,8 @@ void ClientCore::artStep(const ArtRun::Step& s) {
                           QStringLiteral("Serwis nie przyjmuje już tego klucza. Wpisz nowy."), true);
     }
     art_step_ = s;
+    art_pauses_ = s.pauses;
+    art_resume_ = std::chrono::steady_clock::now() + s.wait;
     if (s.over && s.error.empty()) {
         backupArt();
     }
@@ -2640,7 +2657,6 @@ void ClientCore::artStep(const ArtRun::Step& s) {
         return;
     }
     if (series) {
-        art_resume_ = std::chrono::steady_clock::now() + s.wait;
         showArtProgress();
         art_timer_->start(0);
         return;
