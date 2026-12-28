@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-47 — Wii na pełnym ekranie i z padem
+
+Zgłoszenie użytkownika: gry z Wii nie startują na pełnym ekranie i nie reagują na pada. Przyczyny są dwie: program nie włączał Dolphinowi pełnego ekranu, a pada ustawiał tylko dla GameCube.
+
+- Dolphin startuje na pełnym ekranie. To samo dotyczy pozostałych emulatorów, którym brakowało tej opcji: RPCS3, Flycast, Eden i Citron.
+- Pad działa jako pilot Wii z Nunchukiem, do czterech graczy, w kolejności z listy padów.
+  - A i B to A i B (B także pod prawym spustem), 1 i 2 to X i Y, − i + to Select i Start, Home to wciśnięta lewa gałka.
+  - Lewa gałka to gałka Nunchuka, LB to C, lewy spust to Z.
+  - Prawa gałka przesuwa wskaźnik, jej wciśnięcie wraca nim na środek, RB potrząsa pilotem.
+- Sterowanie zmienione przez gracza w Dolphinie zostaje, podobnie jak prawdziwy pilot Wii. Zmieniane są tylko przypisania, które Dolphin wpisał sam.
+- Pad gracza 1 wraca także po grze uruchomionej bez pada, również na GameCube.
+
+Zakres systemowy: sprawdzona cała lista 21 emulatorów. Szesnaście miało już pełny ekran. Pady pozostałych emulatorów bez zmian.
+
+Poprzednie wersje: `emustart/emulators.py`, `emustart/emupolicy.py` i `emustart/ingame.py` starego EmuStartu.
+
+- Start Dolphina samym `-b -e`, bez pełnego ekranu: pominięty, to była ta sama usterka.
+- `remap_pads` przestawiał numer pada tylko w `GCPadNew.ini`: przeniesiony wcześniej, teraz obejmuje też `WiimoteNew.ini`.
+- Pilot Wii: brak odpowiednika, stary program go nie ustawiał.
+
+U innych użytkowników: działa z każdym padem XInput i SDL. Bez pada zostaje przypisanie, które poda Dolphin.
+
 ### Plan: 8-46 — biblioteka w dwóch poziomach
 
 Dalszy ciąg pracy z Codeksem według planu użytkownika `plan-library-navigation.md`. Dziś kategorie, sklepy i wszystkie systemy są na jednej długiej liście.

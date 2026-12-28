@@ -30,11 +30,11 @@ struct EmuArgEntry {
     std::string_view args;
 };
 
-constexpr std::array<EmuArgEntry, 19> kEmuArgs{{
+constexpr std::array<EmuArgEntry, 21> kEmuArgs{{
     {"retroarch", "-f"},
     {"duckstation", "-fullscreen -nogui"},
     {"pcsx2", "-fullscreen -nogui"},
-    {"rpcs3", "--no-gui"},
+    {"rpcs3", "--no-gui --fullscreen"},
     {"dolphin", "-b -e"},
     {"cemu", "-f -g"},
     {"ares", "--fullscreen"},
@@ -46,10 +46,12 @@ constexpr std::array<EmuArgEntry, 19> kEmuArgs{{
     {"xemu", "-full-screen -dvd_path %ROM%"},
     {"shadps4", "--fullscreen true -g %ROM%"},
     {"mame", "-rompath %ROMDIR% -skip_gameinfo %SET%"},
-    {"flycast", ""},
+    {"flycast", "-config window:fullscreen=yes"},
     {"melonds", "-f"},
     {"xenia", "--fullscreen"},
     {"vita3k", "-F"},
+    {"eden", "-f -g"},
+    {"citron", "-f -g"},
 }};
 
 constexpr std::array<std::string_view, 9> kZipNative{
@@ -186,6 +188,7 @@ std::map<std::string, std::string> default_emu_policy(std::string_view family) {
     if (family == "dolphin") {
         return {
             {"Interface|ConfirmStop", "False"},
+            {"Display|Fullscreen", "True"},  // Dolphin nie ma do tego opcji startu
             // Bez pytania o statystyki przy pierwszym starcie.
             {"Analytics|PermissionAsked", "True"},
             {"Analytics|Enabled", "False"},

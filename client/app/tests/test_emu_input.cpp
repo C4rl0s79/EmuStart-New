@@ -257,6 +257,64 @@ TEST_CASE("6b-21: przypisania gracza zostaja", "[es_cli_app][fast]") {
     CHECK(keys.save == "F1");
 }
 
+TEST_CASE("8-47: pilot Wii dziala na padzie, a wlasne sterowanie zostaje", "[es_cli_app][fast]") {
+    using es::cli::infra::GamePad;
+    const TempDir dir;
+    const fs::path file = dir.path / "User" / "Config" / "WiimoteNew.ini";
+    const auto mote = [&](const char* name) { return app::read_ini_section(file, name); };
+    const GamePad x0{true, 0, 0, 0, "", ""};
+    const GamePad x1{true, 1, 0, 0, "", ""};
+    // Plik, który Dolphin zapisał sam przy pierwszym uruchomieniu.
+    const std::string untouched =
+        "[Wiimote1]\nDevice = DInput/0/Keyboard Mouse\nButtons/A = `Click 0`\nButtons/B = `Click 1`\n"
+        "Buttons/1 = `1`\nButtons/2 = `2`\nButtons/- = Q\nButtons/+ = E\nD-Pad/Up = UP\nD-Pad/Down = DOWN\n"
+        "D-Pad/Left = LEFT\nD-Pad/Right = RIGHT\nIR/Up = `Cursor Y-`\nExtension = Nunchuk\n"
+        "Nunchuk/Buttons/C = LCONTROL\nNunchuk/Buttons/Z = LSHIFT\nNunchuk/Stick/Up = W\n"
+        "Nunchuk/Stick/Left = A\nShake/X = `Click 2`\n[Wiimote2]\nDevice = DInput/0/Keyboard Mouse\n";
+    SECTION("pierwsze uruchomienie") {
+        REQUIRE(app::prepare_emu_input("dolphin", dir.path, {x0}).has_value());
+        CHECK(mote("Wiimote1").at("Device") == "XInput/0/Gamepad");
+        CHECK(mote("Wiimote1").at("Source") == "1");
+        CHECK(mote("Wiimote2").empty());
+    }
+    SECTION("ustawienia domyslne Dolphina") {
+        dir.write("User/Config/WiimoteNew.ini", untouched);
+        REQUIRE(app::prepare_emu_input("dolphin", dir.path, {x1, x0}).has_value());
+        CHECK(mote("Wiimote1").at("Device") == "XInput/1/Gamepad");
+        CHECK(mote("Wiimote1").at("Buttons/A") == "`Button A`");
+        CHECK(mote("Wiimote1").at("Nunchuk/Stick/Up") == "`Left Y+`");
+        CHECK(mote("Wiimote2").at("Device") == "XInput/0/Gamepad");
+        CHECK(mote("Wiimote2").at("Source") == "1");
+        REQUIRE(app::prepare_emu_input("dolphin", dir.path, {x0}).has_value());
+        CHECK(mote("Wiimote1").at("Device") == "XInput/0/Gamepad");
+        CHECK(mote("Wiimote2").at("Source") == "0");
+        REQUIRE(app::prepare_emu_input("dolphin", dir.path, {x0, x1}).has_value());
+        CHECK(mote("Wiimote2").at("Device") == "XInput/1/Gamepad");
+    }
+    SECTION("pad wraca po grze bez pada") {
+        REQUIRE(app::prepare_emu_input("dolphin", dir.path, {x0}).has_value());
+        for (const char* pads : {"GCPadNew.ini", "WiimoteNew.ini"}) {
+            const std::string one = std::string(pads) == "GCPadNew.ini" ? "GCPad1" : "Wiimote1";
+            const fs::path ini = file.parent_path() / pads;
+            REQUIRE(app::write_ini_values(ini, {{one + "|Device", ""}}).has_value());
+            REQUIRE(app::prepare_emu_input("dolphin", dir.path, {x1}).has_value());
+            CHECK(app::read_ini_section(ini, one).at("Device") == "XInput/1/Gamepad");
+        }
+    }
+    SECTION("jeden klawisz zmieniony przez gracza") {
+        dir.write("User/Config/WiimoteNew.ini", untouched);
+        REQUIRE(app::write_ini_values(file, {{"Wiimote1|Buttons/1", "Z"}}).has_value());
+        REQUIRE(app::prepare_emu_input("dolphin", dir.path, {x0}).has_value());
+        CHECK(mote("Wiimote1").at("Buttons/A") == "`Click 0`");
+    }
+    SECTION("prawdziwy pilot Wii") {
+        dir.write("User/Config/WiimoteNew.ini", untouched);
+        REQUIRE(app::write_ini_values(file, {{"Wiimote1|Source", "2"}}).has_value());
+        REQUIRE(app::prepare_emu_input("dolphin", dir.path, {x0}).has_value());
+        CHECK(mote("Wiimote1").at("Device") == "DInput/0/Keyboard Mouse");
+    }
+}
+
 TEST_CASE("6b-21: Dolphin ma pada, a Select nalezy do EmuStart", "[es_cli_app][fast]") {
     const TempDir dir;
     const fs::path config = dir.path / "User" / "Config";
