@@ -39,6 +39,7 @@ inline constexpr std::int64_t kClientApplicationId = 0x45534331;  // „ESC1”
 [[nodiscard]] std::string client_schema_0015_script();
 [[nodiscard]] std::string client_schema_0016_script();
 [[nodiscard]] std::string client_schema_0017_script();
+[[nodiscard]] std::string client_schema_0018_script();
 
 // Otwiera i migruje `file` (WAL, klucze obce).
 [[nodiscard]] db::DbResult<db::Database> open_client_db(const std::filesystem::path& file);
@@ -53,9 +54,11 @@ public:
     [[nodiscard]] db::DbResult<void> apply(const api::LibraryPage& page, bool clear_first);
     // Biblioteka innego serwera (nowa rejestracja urządzenia): pusta, bez `rev` — następna synchronizacja to
     // pełna migawka. Bez tego `since` starego serwera mieści się w dzienniku nowego i zostają stare gry.
-    // Czyści też grafiki i wybory poprzedniego serwera (`images`, `art_choice`, `runtime_bindings`,
-    // `save_locations`); instalacje (`packages_installed`, klucz: pakiet) zostają.
+    // Czyści grafiki i wybory poprzedniego konta. Fizyczne instalacje, ich powiązania i zapisy zostają.
     [[nodiscard]] db::DbResult<void> forget();
+    // Bieżący serwer. Pobrane gry bez zapisanego pochodzenia dostają serwer, który zaczął ich pobieranie;
+    // starsze (sprzed zapisu pochodzenia) `id`, a przy `mixed` (gracze z różnych serwerów) zostają bez niego.
+    [[nodiscard]] db::DbResult<void> server(const std::string& id, bool mixed = false);
     // Gry zainstalowane przez Steam (8-22): są tylko na tym komputerze, więc zmiany z serwera ich nie
     // ruszają. Wynik: czy lista się zmieniła.
     [[nodiscard]] db::DbResult<bool> set_steam(const std::vector<api::LibraryItem>& games);

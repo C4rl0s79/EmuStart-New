@@ -64,6 +64,7 @@ ArtRun::Step ArtRun::step() {
     }
     if (!std::exchange(begun_, true)) {
         const auto work = art_->begin();
+        s.changed = art_->take_changes();
         s.nothing = s.over = !work || !*work;
         if (!work) {
             s.error = work.error().message;
@@ -74,6 +75,7 @@ ArtRun::Step ArtRun::step() {
     }
     s.before = art_->downloaded();
     const auto p = art_->next();
+    s.changed = art_->take_changes() || s.changed;
     if (p) {
         s.rejected = p->rejected;
         s.wait = p->wait;

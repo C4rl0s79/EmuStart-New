@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <span>
 #include <system_error>
+#include <tuple>
 #include <utility>
 
 namespace es::cli::infra {
@@ -93,7 +94,130 @@ private:
     db::Database* db_;
 };
 
+// Jawna lista nie zawiera ustawień, tokenów urządzenia ani danych dostawców poza identyfikatorami.
+constexpr db::Sql kSnapshot[] = {
+    db::Sql("CREATE TABLE snapshot.scope(version INTEGER, server TEXT, login TEXT)"),
+    db::Sql("CREATE TABLE snapshot.images AS SELECT * FROM main.images"),
+    db::Sql("CREATE TABLE snapshot.art_choice AS SELECT * FROM main.art_choice"),
+    db::Sql("CREATE TABLE snapshot.art_search AS SELECT * FROM main.art_search"),
+    db::Sql("CREATE TABLE snapshot.art_match AS SELECT * FROM main.art_match"),
+    db::Sql("CREATE TABLE snapshot.art_image AS SELECT * FROM main.art_image")};
+constexpr db::Sql kRestore[] = {
+    db::Sql("INSERT OR IGNORE INTO main.images SELECT * FROM snapshot.images"),
+    db::Sql("INSERT OR IGNORE INTO main.art_choice SELECT * FROM snapshot.art_choice"),
+    db::Sql("INSERT OR IGNORE INTO main.art_search SELECT * FROM snapshot.art_search"),
+    db::Sql("INSERT OR IGNORE INTO main.art_match SELECT * FROM snapshot.art_match"),
+    db::Sql("INSERT OR IGNORE INTO main.art_image SELECT * FROM snapshot.art_image")};
+
+db::DbResult<void> art_copy(db::Database& db, const fs::path& file, const std::string& server,
+                            const std::string& login, bool save) {
+    {
+        auto attach = db.prepare("ATTACH DATABASE ?1 AS snapshot");
+        if (!attach || !attach->bind_text(1, common::utf8_of(file)) || !attach->step()) {
+            return refuse("nie można otworzyć kopii grafik");
+        }
+    }
+    struct Detach {
+        db::Database& db;
+        ~Detach() { std::ignore = db.execute("DETACH DATABASE snapshot"); }
+    } detach{db};
+    auto tx = db.begin();
+    if (!tx) {
+        return std::unexpected(tx.error());
+    }
+    if (save) {
+        if (auto r = run(db, kSnapshot); !r) {
+            return r;
+        }
+        auto scope = db.prepare("INSERT INTO snapshot.scope VALUES(1, ?1, ?2)");
+        if (!scope || !scope->bind_text(1, server) || !scope->bind_text(2, login) || !scope->step()) {
+            return refuse("nie można zapisać właściciela kopii grafik");
+        }
+    }
+    auto check = db.query_text("PRAGMA snapshot.quick_check");
+    if (!check || *check != "ok") {
+        return refuse("uszkodzona kopia grafik");
+    }
+    if (!save) {
+        {
+            auto owner =
+                db.prepare("SELECT 1 FROM snapshot.scope WHERE version=1 AND server=?1 AND login=?2");
+            if (!owner || !owner->bind_text(1, server) || !owner->bind_text(2, login) ||
+                !owner->step().value_or(false)) {
+                return refuse("niezgodny właściciel lub wersja kopii grafik");
+            }
+        }
+        if (auto r = run(db, kRestore); !r) {
+            return r;
+        }
+        if (auto r = db.execute("INSERT OR REPLACE INTO meta VALUES('art_restored','1')"); !r) {
+            return r;
+        }
+    }
+    return tx->commit();
+}
+
 }  // namespace
+
+db::DbResult<void> backup_art(db::Database& db, const fs::path& folder, const std::string& server,
+                              const std::string& login) {
+    if (server.empty() || login.empty()) {
+        return refuse("niepotwierdzony właściciel kopii grafik");
+    }
+    const auto temp = folder / "art-index.tmp";
+    const auto current = folder / "art-index.sqlite";
+    const auto previous = folder / "art-index.previous";
+    std::error_code ec;
+    fs::remove(temp, ec);
+    if (ec) {
+        return refuse("nie można przygotować kopii grafik");
+    }
+    if (auto r = art_copy(db, temp, server, login, true); !r) {
+        return r;
+    }
+    if (fs::exists(current, ec)) {
+        fs::rename(current, previous, ec);
+    }
+    if (!ec) {
+        fs::rename(temp, current, ec);
+    }
+    if (ec) {
+        return refuse("nie można zatwierdzić kopii grafik");
+    }
+    return {};
+}
+
+db::DbResult<void> restore_art(db::Database& db, const fs::path& folder, const std::string& server,
+                               const std::string& login) {
+    if (server.empty() || login.empty()) {
+        return refuse("niepotwierdzony właściciel kopii grafik");
+    }
+    // Tylko utracona baza. Cofnięty wybór albo usunięty obraz nie może wrócić z poprzedniej generacji.
+    const auto known = db.query_text(
+        "SELECT 1 WHERE EXISTS(SELECT 1 FROM meta WHERE key IN ('art_rev','art_restored')) "
+        "OR EXISTS(SELECT 1 FROM art_choice) OR EXISTS(SELECT 1 FROM images) "
+        "OR EXISTS(SELECT 1 FROM art_search) OR EXISTS(SELECT 1 FROM art_match)");
+    if (!known) {
+        return std::unexpected(known.error());
+    }
+    if (*known) {
+        return {};
+    }
+    db::DbResult<void> result;
+    for (const auto* name : {"art-index.sqlite", "art-index.previous"}) {
+        const auto file = folder / name;
+        std::error_code ec;
+        if (fs::is_regular_file(file, ec)) {
+            result = art_copy(db, file, server, login, false);
+            if (result) {
+                break;
+            }
+        } else if (ec && ec != std::errc::no_such_file_or_directory) {
+            return refuse("brak dostępu do kopii grafik");
+        }
+    }
+    return result;
+}
 
 fs::path AccountStore::folder(std::int64_t id) const {
     return id == 1 ? data_ : data_ / "konta" / std::to_string(id);

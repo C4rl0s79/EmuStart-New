@@ -1,5 +1,8 @@
 #include "es/cli/app/runtime_provisioner.hpp"
 
+#include "es/cli/infra/package_files.hpp"
+#include "es/common/path.hpp"
+
 #include <boost/beast/http/verb.hpp>
 #include <boost/json.hpp>
 
@@ -143,14 +146,28 @@ ClientResult<std::size_t> RuntimeProvisioner::prune(const std::vector<std::strin
 
 ClientResult<api::RuntimeResolution> RuntimeProvisioner::resolve(const std::string& game_id) {
     auto rt = ask_runtime(game_id, std::nullopt);
-    if (!rt || rt->variant_source != api::VariantChoiceSource::default_) {
+    if (!rt) {
         return rt;
     }
     const auto bound = binding(game_id);
     if (!bound) {
         return std::unexpected(bound.error());
     }
-    if (!*bound || (*bound)->variant_id == rt->variant_id) {
+    if (!*bound) {
+        // Starsze instalacje: wariant potwierdzony przez serwer, lokalny wpis i komplet plików. Brak pliku
+        // albo gra z innego serwera nie zasłania ekranu gry: powiązanie po prostu się nie zapisuje.
+        if (whole_install(*rt)) {
+            const auto dir = rom_dir(installer_->base_dir(kRomsDirKey, "roms"), *rt);
+            if (auto saved = remember_intent(*rt, dir); !saved) {
+                return std::unexpected(saved.error());
+            }
+            if (auto fixed = recover_bindings(); !fixed) {
+                return std::unexpected(fixed.error());
+            }
+        }
+        return rt;
+    }
+    if (rt->variant_source != api::VariantChoiceSource::default_ || (*bound)->variant_id == rt->variant_id) {
         return rt;
     }
     const auto state = installer_->state_of((*bound)->rom);
@@ -163,6 +180,22 @@ ClientResult<api::RuntimeResolution> RuntimeProvisioner::resolve(const std::stri
     auto kept = ask_runtime(game_id, (*bound)->variant_id);
     // Odmowa = serwer nie ma już tej wersji: zostaje domyślna.
     return kept || kept.error().code != ClientErrc::protocol ? kept : rt;
+}
+
+bool RuntimeProvisioner::whole_install(const api::RuntimeResolution& runtime) {
+    const auto local = installer_->state_of(runtime.rom);
+    if (!local || *local != std::optional<std::string>("installed") || !check_origin(runtime.rom)) {
+        return false;
+    }
+    const auto pkg = installer_->installed(runtime.rom);
+    if (!pkg || pkg->second.files.empty() ||
+        pkg->first.rel_dir != rom_dir(installer_->base_dir(kRomsDirKey, "roms"), runtime)) {
+        return false;
+    }
+    const auto root = installer_->dir_of(pkg->first);
+    return std::ranges::all_of(pkg->second.files, [&](const auto& file) {
+        return infra::size_of(root / common::path_of(file.path)) == file.size;
+    });
 }
 
 ClientResult<api::RuntimeResolution> RuntimeProvisioner::ask_runtime(const std::string& game_id,
@@ -180,6 +213,23 @@ ClientResult<api::RuntimeResolution> RuntimeProvisioner::ask_runtime(const std::
         return fail(ClientErrc::protocol, "uruchomienie gry: odpowiedź spoza kontraktu");
     }
     return std::move(*rt);
+}
+
+ClientResult<void> RuntimeProvisioner::check_origin(const std::string& package) {
+    auto st = db_->prepare("SELECT 1 FROM rom_origins WHERE rom_pkg = ?1 AND server_id <> ?2");
+    if (!st || !st->bind_text(1, package) || !st->bind_text(2, session_->identity().server_id)) {
+        return db_fail("pochodzenie ROM-u");
+    }
+    const auto other = st->step();
+    if (!other) {
+        return db_fail("pochodzenie ROM-u");
+    }
+    if (*other) {
+        return fail(ClientErrc::protocol,
+                    "Miejsce tej gry zajmuje na tym komputerze gra z innego serwera. "
+                    "Odinstaluj ją tutaj, żeby pobrać tę.");
+    }
+    return {};
 }
 
 ClientResult<void> RuntimeProvisioner::choose_variant(const std::string& game_id,
@@ -231,6 +281,9 @@ ClientResult<void> RuntimeProvisioner::put_choice(const std::string& path, std::
 
 ClientResult<void> RuntimeProvisioner::install_game(const api::RuntimeResolution& runtime,
                                                     const InstallOptions& options) {
+    if (auto valid = check_origin(runtime.rom); !valid) {
+        return valid;
+    }
     std::vector<std::string> parts = runtime.bios;
     parts.push_back(runtime.emulator);
     if (runtime.core) {
@@ -241,6 +294,10 @@ ClientResult<void> RuntimeProvisioner::install_game(const api::RuntimeResolution
             return r;
         }
     }
+    const auto dir = rom_dir(installer_->base_dir(kRomsDirKey, "roms"), runtime);
+    if (auto saved = remember_intent(runtime, dir); !saved) {
+        return saved;
+    }
     const auto state = installer_->state_of(runtime.rom);
     if (!state) {
         return std::unexpected(state.error());
@@ -249,16 +306,20 @@ ClientResult<void> RuntimeProvisioner::install_game(const api::RuntimeResolution
         if (options.stage) {
             options.stage("Instalacja");
         }
-        if (auto r = fetch(runtime.rom, rom_dir(installer_->base_dir(kRomsDirKey, "roms"), runtime), options);
-            !r) {
+        if (auto r = fetch(runtime.rom, dir, options); !r) {
             return r;
         }
     }
+    return recover_bindings();
+}
+
+ClientResult<void> RuntimeProvisioner::remember_intent(const api::RuntimeResolution& runtime,
+                                                       const std::string& dir) {
     const json::value whole = json::parse(api::to_json(runtime));
     auto st = db_->prepare(
-        "INSERT OR REPLACE INTO runtime_bindings(game_id, variant_id, rom_pkg, emulator_pkg, core_pkg, "
-        "bios_pkgs_json, launch_profile_json, updated_at) "
-        "VALUES(?1, ?2, ?3, ?4, NULLIF(?5, ''), ?6, ?7, ?8)");
+        "INSERT OR REPLACE INTO runtime_intent(game_id, variant_id, rom_pkg, emulator_pkg, core_pkg, "
+        "bios_pkgs_json, launch_profile_json, updated_at, server_id, rel_dir) "
+        "VALUES(?1, ?2, ?3, ?4, NULLIF(?5, ''), ?6, ?7, ?8, ?9, ?10)");
     const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                          std::chrono::system_clock::now().time_since_epoch())
                          .count();
@@ -267,15 +328,53 @@ ClientResult<void> RuntimeProvisioner::install_game(const api::RuntimeResolution
         !st->bind_text(5, runtime.core.value_or("")) ||
         !st->bind_text(6, json::serialize(json::value_from(runtime.bios))) ||
         !st->bind_text(7, json::serialize(whole.at("launch_profile"))) || !st->bind_int(8, now) ||
-        !st->step()) {
+        !st->bind_text(9, session_->identity().server_id) || !st->bind_text(10, dir) || !st->step()) {
         return db_fail("zestaw gry");
+    }
+    return {};
+}
+
+ClientResult<void> RuntimeProvisioner::recover_bindings() {
+    auto tx = db_->begin();
+    if (!tx) {
+        return db_fail("odtwarzanie zestawów");
+    }
+    const auto& server = session_->identity().server_id;
+    auto origin = db_->prepare(
+        "INSERT OR IGNORE INTO rom_origins SELECT i.rom_pkg, i.server_id "
+        "FROM runtime_intent i JOIN packages_installed p ON p.package_id = i.rom_pkg "
+        "WHERE i.server_id = ?1 AND p.rel_dir = i.rel_dir");
+    if (!origin || !origin->bind_text(1, server) || !origin->step()) {
+        return db_fail("pochodzenie ROM-u");
+    }
+    auto scope = db_->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('server_id', ?1)");
+    if (!scope || !scope->bind_text(1, server) || !scope->step()) {
+        return db_fail("serwer ROM-ów");
+    }
+    auto save = db_->prepare(
+        "INSERT OR REPLACE INTO runtime_bindings(game_id, variant_id, rom_pkg, emulator_pkg, core_pkg, "
+        "bios_pkgs_json, launch_profile_json, updated_at) SELECT i.game_id, i.variant_id, i.rom_pkg, "
+        "i.emulator_pkg, i.core_pkg, i.bios_pkgs_json, i.launch_profile_json, i.updated_at "
+        "FROM runtime_intent i JOIN packages_installed p ON p.package_id = i.rom_pkg "
+        "JOIN rom_origins o ON o.rom_pkg = i.rom_pkg AND o.server_id = i.server_id "
+        "WHERE i.server_id = ?1 AND p.state = 'installed' AND p.rel_dir = i.rel_dir");
+    if (!save || !save->bind_text(1, server) || !save->step()) {
+        return db_fail("zapis zestawu gry");
+    }
+    auto clear = db_->prepare(
+        "DELETE FROM runtime_intent WHERE server_id = ?1 AND EXISTS (SELECT 1 FROM packages_installed p "
+        "WHERE p.package_id = runtime_intent.rom_pkg AND p.rel_dir = runtime_intent.rel_dir "
+        "AND p.state = 'installed' AND EXISTS (SELECT 1 FROM rom_origins o WHERE o.rom_pkg = p.package_id "
+        "AND o.server_id = runtime_intent.server_id))");
+    if (!clear || !clear->bind_text(1, server) || !clear->step() || !tx->commit()) {
+        return db_fail("zatwierdzenie zestawów");
     }
     return {};
 }
 
 ClientResult<std::optional<RuntimeBinding>> RuntimeProvisioner::binding(const std::string& game_id) {
     auto st = db_->prepare(
-        "SELECT rom_pkg, emulator_pkg, core_pkg, variant_id FROM runtime_bindings b WHERE game_id = ?1 OR "
+        "SELECT rom_pkg, emulator_pkg, core_pkg, variant_id FROM local_bindings b WHERE game_id = ?1 OR "
         "game_id IN (SELECT r.game_id FROM releases r WHERE r.main_id = ?1) ORDER BY EXISTS (SELECT 1 FROM "
         "packages_installed p WHERE p.package_id = b.rom_pkg AND p.state = 'installed') DESC, game_id = ?1 "
         "DESC, updated_at DESC LIMIT 1");
@@ -298,10 +397,21 @@ ClientResult<std::optional<RuntimeBinding>> RuntimeProvisioner::binding(const st
 
 ClientResult<void> RuntimeProvisioner::uninstall_game(const std::string& game_id,
                                                       const std::string& rom_pkg) {
+    // Gra z innego serwera pod tym samym numerem: znika tylko ona, bez wersji i zestawów bieżącej gry.
+    if (!check_origin(rom_pkg)) {
+        if (auto r = installer_->uninstall(rom_pkg); !r) {
+            return r;
+        }
+        auto old = db_->prepare("DELETE FROM runtime_bindings WHERE rom_pkg = ?1");
+        if (!old || !old->bind_text(1, rom_pkg) || !old->step()) {
+            return db_fail("zestaw gry");
+        }
+        return {};
+    }
     // Dołączone wydania (8-11) zainstalowane, gdy stały na liście same, leżą we własnych folderach.
     std::vector<std::string> bases{rom_pkg};
     auto joined = db_->prepare(
-        "SELECT DISTINCT b.rom_pkg FROM runtime_bindings b JOIN packages_installed p ON p.package_id = "
+        "SELECT DISTINCT b.rom_pkg FROM local_bindings b JOIN packages_installed p ON p.package_id = "
         "b.rom_pkg "
         "WHERE b.rom_pkg <> ?2 AND (b.game_id = ?1 OR b.game_id IN (SELECT game_id FROM releases WHERE "
         "main_id "
@@ -349,14 +459,16 @@ ClientResult<void> RuntimeProvisioner::uninstall_game(const std::string& game_id
     std::ranges::sort(roms);
     const auto twice = std::ranges::unique(roms);
     roms.erase(twice.begin(), twice.end());
+    std::erase_if(roms, [this](const std::string& id) { return !check_origin(id); });
     for (const std::string& id : roms) {
         if (auto r = installer_->uninstall(id); !r) {
             return r;
         }
     }
     auto st = db_->prepare(
-        "DELETE FROM runtime_bindings WHERE game_id = ?1 OR rom_pkg = ?2 OR game_id IN (SELECT game_id FROM "
-        "releases WHERE main_id = ?1)");
+        "DELETE FROM runtime_bindings WHERE game_id IN (SELECT game_id FROM local_bindings "
+        "WHERE game_id = ?1 OR rom_pkg = ?2 OR game_id IN (SELECT game_id FROM releases WHERE main_id = "
+        "?1))");
     if (!st || !st->bind_text(1, game_id) || !st->bind_text(2, rom_pkg) || !st->step()) {
         return db_fail("zestaw gry");
     }

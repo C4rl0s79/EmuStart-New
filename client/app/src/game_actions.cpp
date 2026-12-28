@@ -224,7 +224,11 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
         }
         if (rt) {
             v.package = rt->rom;
-            v.runtime = std::move(*rt);
+            if (auto own = provisioner_->check_origin(rt->rom); own) {
+                v.runtime = std::move(*rt);
+            } else {
+                v.problem = std::move(own.error().message);  // bez zestawu: nie uruchomi się cudza gra
+            }
         } else if (rt.error().code != ClientErrc::protocol) {
             return std::unexpected(std::move(rt.error()));
         } else {

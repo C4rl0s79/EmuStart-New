@@ -61,14 +61,16 @@ ClientResult<void> save_choice(db::Database& db, const api::ArtChoice& c, bool p
                 "DELETE FROM art_choice WHERE target = ?1 AND kind = ?2 AND animated = ?3 AND manual = ?4"),
             [&](Bind& b) { b.text(c.target).text(api::to_string(c.kind)).num(c.animated).num(c.manual); });
     }
-    return write(
-        db,
-        db::Sql("INSERT OR REPLACE INTO art_choice(target, kind, animated, manual, provider, ref, pending) "
-                "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)"),
-        [&](Bind& b) {
-            b.text(c.target).text(api::to_string(c.kind)).num(c.animated).num(c.manual);
-            b.text(api::to_string(*c.provider)).text(c.ref).num(pending);
-        });
+    return write(db,
+                 db::Sql("INSERT INTO art_choice(target, kind, animated, manual, provider, ref, pending) "
+                         "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(target, kind, animated, manual) "
+                         "DO UPDATE SET displayed_sha256 = COALESCE((SELECT sha256 FROM art_image "
+                         "WHERE provider = art_choice.provider AND ref = art_choice.ref), displayed_sha256), "
+                         "provider = excluded.provider, ref = excluded.ref, pending = excluded.pending"),
+                 [&](Bind& b) {
+                     b.text(c.target).text(api::to_string(c.kind)).num(c.animated).num(c.manual);
+                     b.text(api::to_string(*c.provider)).text(c.ref).num(pending);
+                 });
 }
 
 }  // namespace
@@ -208,6 +210,7 @@ ClientResult<void> ArtSync::pull() {
         if (auto c = tx->commit(); !c) {
             return from_db(c.error());
         }
+        changed_ = changed_ || !page->items.empty();
         if (!page->more) {
             return {};
         }
@@ -398,6 +401,7 @@ ClientResult<bool> ArtSync::begin() {
 
 // Plik zapisany w bazie, a nieobecny na dysku (skasowany katalog), pobierze się ponownie.
 ClientResult<void> ArtSync::check_files() {
+    std::vector<std::string> known;
     std::vector<std::string> lost;
     {
         auto s = db_->prepare("SELECT DISTINCT sha256 FROM art_image WHERE sha256 IS NOT NULL");
@@ -412,11 +416,27 @@ ClientResult<void> ArtSync::check_files() {
             if (!*row) {
                 break;
             }
-            std::error_code ec;
-            if (std::string sha = s->column_text(0); !std::filesystem::exists(dir_ / sha, ec)) {
-                lost.push_back(std::move(sha));
-            }
+            known.push_back(s->column_text(0));
         }
+    }
+    std::error_code ec;
+    for (const auto& sha : known) {
+        if (!crypto::sha256_from_hex(sha)) {
+            return fail(ClientErrc::storage, "grafiki: nieprawidłowy identyfikator");
+        }
+        if (!std::filesystem::exists(dir_ / sha, ec)) {
+            if (ec || !std::filesystem::is_directory(dir_, ec)) {
+                return fail(ClientErrc::storage, "grafiki: brak dostępu do katalogu");
+            }
+            lost.push_back(sha);
+        }
+    }
+    if (lost.empty()) {
+        return {};
+    }
+    auto tx = db_->begin();
+    if (!tx) {
+        return from_db(tx.error());
     }
     for (const std::string& sha : lost) {
         if (auto r = write(*db_, db::Sql("DELETE FROM art_image WHERE sha256 = ?1"),
@@ -425,6 +445,10 @@ ClientResult<void> ArtSync::check_files() {
             return r;
         }
     }
+    if (auto c = tx->commit(); !c) {
+        return from_db(c.error());
+    }
+    changed_ = true;
     return {};
 }
 
@@ -518,10 +542,12 @@ ClientResult<void> ArtSync::save_file(const Download& d, const File& file) {
     }
     files_ = std::min(files_ + 1, files_total_);
     const std::int64_t retry = options_.now() + kDownloadAgain;
-    return write(*db_,
-                 db::Sql("INSERT OR REPLACE INTO art_image(provider, ref, sha256, retry_at) "
-                         "VALUES(?1, ?2, nullif(?3, ''), ?4)"),
-                 [&](Bind& b) { b.text(d.provider).text(d.ref).text(sha).num(retry); });
+    auto saved = write(*db_,
+                       db::Sql("INSERT OR REPLACE INTO art_image(provider, ref, sha256, retry_at) "
+                               "VALUES(?1, ?2, nullif(?3, ''), ?4)"),
+                       [&](Bind& b) { b.text(d.provider).text(d.ref).text(sha).num(retry); });
+    changed_ = changed_ || (saved && !sha.empty());
+    return saved;
 }
 
 ClientResult<void> ArtSync::mark_searched(const Job& job, std::int64_t again) {
@@ -688,6 +714,7 @@ ClientResult<ArtSync::Progress> ArtSync::take(Job& job) {
         !r) {
         return std::unexpected(std::move(r.error()));
     }
+    changed_ = true;
     files_done_ = false;
     look_for_files_ = true;
     job.missing.erase(job.missing.begin() + static_cast<std::ptrdiff_t>(job.kind));
@@ -816,8 +843,9 @@ ClientResult<ArtSync::Progress> ArtSync::next() {
 
 ClientResult<std::map<std::string, ArtSync::Picture>> ArtSync::pictures(db::Database& db, MediaKind kind) {
     auto s = db.prepare(
-        "SELECT c.target, i.sha256, c.manual FROM art_choice c JOIN art_image i ON i.provider = c.provider "
-        "AND i.ref = c.ref WHERE c.kind = ?1 AND c.animated = 0 AND i.sha256 IS NOT NULL ORDER BY c.manual");
+        "SELECT c.target, COALESCE(i.sha256, c.displayed_sha256), c.manual FROM art_choice c "
+        "LEFT JOIN art_image i ON i.provider = c.provider AND i.ref = c.ref WHERE c.kind = ?1 "
+        "AND c.animated = 0 AND COALESCE(i.sha256, c.displayed_sha256) IS NOT NULL ORDER BY c.manual");
     if (!s) {
         return from_db(s.error());
     }

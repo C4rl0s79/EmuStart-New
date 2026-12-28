@@ -578,7 +578,7 @@ ClientResult<PlayResult> Launcher::run(const std::string& game_id, const fs::pat
 }
 
 ClientResult<void> Launcher::remember(const std::string& game_id, const RememberedGame& game) {
-    boost::json::object o{{"details", game.details}};
+    boost::json::object o{{"details", game.details}, {"server", session_->identity().server_id}};
     if (game.runtime) {
         o["runtime"] = api::to_json(*game.runtime);
     }
@@ -596,7 +596,7 @@ std::optional<Launcher::RememberedGame> Launcher::remembered(const std::string& 
     auto s = db_->prepare(
         "WITH g(id) AS (SELECT ?1 UNION SELECT game_id FROM releases WHERE main_id = ?1) "
         "SELECT s.value, g.id FROM g JOIN settings s ON s.key = 'offline_game:' || g.id "
-        "ORDER BY EXISTS (SELECT 1 FROM runtime_bindings b JOIN packages_installed p ON p.package_id = "
+        "ORDER BY EXISTS (SELECT 1 FROM local_bindings b JOIN packages_installed p ON p.package_id = "
         "b.rom_pkg AND p.state = 'installed' WHERE b.game_id = g.id) DESC, g.id = ?1 DESC LIMIT 1");
     if (!s || !s->bind_text(1, game_id)) {
         return std::nullopt;
@@ -610,9 +610,20 @@ std::optional<Launcher::RememberedGame> Launcher::remembered(const std::string& 
     if (ec || !v.is_object()) {
         return std::nullopt;
     }
+    const auto server = text(v.as_object(), "server");
+    // Gra GOG ma ten sam numer na każdym serwerze.
+    if (!server.empty() && server != session_->identity().server_id && !game_id.starts_with("gog:")) {
+        return std::nullopt;
+    }
     RememberedGame out{text(v.as_object(), "details"), std::nullopt};
     if (auto rt = api::parse_runtime_resolution(text(v.as_object(), "runtime"));
         rt && rt->game_id == s->column_text(1)) {
+        // Starsze wpisy offline nie miały pola server. Sprawdź również pochodzenie samej instalacji.
+        auto origin = db_->prepare("SELECT 1 FROM rom_origins WHERE rom_pkg=?1 AND server_id<>?2");
+        if (!origin || !origin->bind_text(1, rt->rom) ||
+            !origin->bind_text(2, session_->identity().server_id) || origin->step().value_or(true)) {
+            return std::nullopt;
+        }
         rt->game_id = game_id;
         out.runtime = std::move(*rt);
     }

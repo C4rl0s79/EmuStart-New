@@ -54,11 +54,19 @@ public:
     // Brakujące pakiety zestawu, na końcu ROM (serwer może go najpierw przygotować), potem zapis zestawu.
     [[nodiscard]] ClientResult<void> install_game(const api::RuntimeResolution& runtime,
                                                   const InstallOptions& options);
+    // Błąd, gdy numer pakietu zajmuje gra pobrana z innego serwera.
+    [[nodiscard]] ClientResult<void> check_origin(const std::string& package);
+    // Po odtworzeniu dziennika pakietów dokończ wyłącznie zatwierdzone instalacje z tego serwera.
+    [[nodiscard]] ClientResult<void> recover_bindings();
     [[nodiscard]] ClientResult<std::optional<RuntimeBinding>> binding(const std::string& game_id);
     // Usuwa wszystkie zainstalowane wersje ROM-u gry i jej zestaw; `rom_pkg` = pakiet bieżącej wersji.
     [[nodiscard]] ClientResult<void> uninstall_game(const std::string& game_id, const std::string& rom_pkg);
 
 private:
+    [[nodiscard]] ClientResult<void> remember_intent(const api::RuntimeResolution& runtime,
+                                                     const std::string& dir);
+    // Zainstalowana z tego serwera, w swoim folderze i z kompletem plików.
+    [[nodiscard]] bool whole_install(const api::RuntimeResolution& runtime);
     [[nodiscard]] ClientResult<void> put_choice(const std::string& path, std::string body, const char* what);
     [[nodiscard]] ClientResult<api::RuntimeResolution> ask_runtime(const std::string& game_id,
                                                                    std::optional<std::int64_t> variant);

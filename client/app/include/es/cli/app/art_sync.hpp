@@ -64,6 +64,11 @@ public:
     [[nodiscard]] std::size_t total() const noexcept {
         return extras() ? extra_ : files_total_ + ready_ + queue_.size();
     }
+    [[nodiscard]] bool take_changes() noexcept {
+        const bool changed = changed_;
+        changed_ = false;
+        return changed;
+    }
     [[nodiscard]] std::size_t downloaded() const noexcept { return downloaded_; }
 
     // Wybrane pliki są na dysku albo serwis plików nie odpowiada: teraz nic więcej nie przybędzie.
@@ -151,6 +156,7 @@ private:
     std::size_t at_ = 0;
     std::size_t ready_ = 0;
     std::size_t downloaded_ = 0;
+    bool changed_ = false;
     std::size_t files_ = 0;
     std::size_t files_total_ = 0;
     bool files_done_ = false;

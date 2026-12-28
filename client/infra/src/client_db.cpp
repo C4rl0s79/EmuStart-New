@@ -12,7 +12,7 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 17> kMigrations{{
+constexpr std::array<db::Migration, 18> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
@@ -30,6 +30,7 @@ constexpr std::array<db::Migration, 17> kMigrations{{
     {15, "ustawienia gracza do wyslania", &client_schema_0015_script},
     {16, "ponowne szukanie serii", &client_schema_0016_script},
     {17, "producent, regiony i rozmiar gry", &client_schema_0017_script},
+    {18, "lokalne grafiki i instalacje ROM", &client_schema_0018_script},
 }};
 
 template <class T>
@@ -313,8 +314,47 @@ std::string client_schema_0015_script() {
     return "CREATE TABLE setting_pending(key TEXT PRIMARY KEY) WITHOUT ROWID;\n";
 }
 
+std::string client_schema_0018_script() {
+    return R"sql(
+ALTER TABLE art_choice ADD COLUMN displayed_sha256 TEXT;
+CREATE TABLE rom_origins(rom_pkg TEXT PRIMARY KEY REFERENCES packages_installed(package_id) ON DELETE CASCADE,
+  server_id TEXT NOT NULL) WITHOUT ROWID;
+CREATE VIEW local_bindings AS SELECT b.* FROM runtime_bindings b
+  LEFT JOIN rom_origins o ON o.rom_pkg = b.rom_pkg
+  WHERE o.server_id IS NULL OR o.server_id = (SELECT value FROM meta WHERE key = 'server_id');
+CREATE TABLE runtime_intent(server_id TEXT, game_id TEXT, variant_id INTEGER NOT NULL,
+  rom_pkg TEXT NOT NULL, emulator_pkg TEXT NOT NULL, core_pkg TEXT, bios_pkgs_json TEXT NOT NULL,
+  launch_profile_json TEXT NOT NULL, updated_at INTEGER NOT NULL, rel_dir TEXT NOT NULL,
+  PRIMARY KEY(server_id, game_id)) WITHOUT ROWID;
+)sql";
+}
+
 db::DbResult<db::Database> open_client_db(const std::filesystem::path& file) {
     return db::open_and_migrate(file, client_migrations(), kClientApplicationId);
+}
+
+db::DbResult<void> LibraryCache::server(const std::string& id, bool mixed) {
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(tx.error());
+    }
+    if (auto started = db_->execute(
+            "INSERT OR IGNORE INTO rom_origins(rom_pkg, server_id) SELECT i.rom_pkg, i.server_id "
+            "FROM runtime_intent i JOIN packages_installed p ON p.package_id = i.rom_pkg "
+            "AND p.rel_dir = i.rel_dir ORDER BY i.updated_at DESC");
+        !started) {
+        return std::unexpected(started.error());
+    }
+    // Zapisz pochodzenie starszych instalacji jeszcze przed zmianą serwera.
+    auto stamp = db_->prepare(
+        "INSERT OR IGNORE INTO rom_origins(rom_pkg, server_id) SELECT package_id, ?1 "
+        "FROM packages_installed WHERE package_id LIKE 'rom:%' AND ?2 = 0");
+    auto scope = db_->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('server_id', ?1)");
+    if (!stamp || !scope || !stamp->bind_text(1, id) || !stamp->bind_int(2, mixed ? 1 : 0) ||
+        !stamp->step() || !scope->bind_text(1, id) || !scope->step()) {
+        return std::unexpected(db::DbError{db::DbErrc::sql_error, 0, "błąd zapisu pochodzenia ROM-ów"});
+    }
+    return tx->commit();
 }
 
 db::DbResult<void> LibraryCache::clear() {
@@ -324,30 +364,40 @@ db::DbResult<void> LibraryCache::clear() {
     return db_->execute("DELETE FROM meta WHERE key = 'library_rev'");
 }
 
+// Pakiet gry GOG ma ten sam klucz co gra, gra z ROM-u wskazuje swój pakiet w `runtime_bindings`.
+#define ES_INSTALLED_GAME                                                                            \
+    "(l.source = 'steam' OR EXISTS (SELECT 1 FROM packages_installed p WHERE p.state = 'installed' " \
+    "AND (p.package_id = l.game_id OR p.package_id = "                                               \
+    "(SELECT b.rom_pkg FROM local_bindings b WHERE b.game_id = l.game_id) OR p.package_id IN "       \
+    "(SELECT b.rom_pkg FROM releases r JOIN local_bindings b ON b.game_id = r.game_id "              \
+    "WHERE r.main_id = l.game_id))))"
+
 db::DbResult<void> LibraryCache::forget() {
     auto tx = db_->begin();
     if (!tx) {
         return fail_db<void>(std::move(tx.error()));
     }
-    if (auto r = clear(); !r) {
-        return r;
-    }
     // Grafiki i wybory poprzedniego serwera: nowy serwer może mieć inne. Klucze gier są wspólne (5c-29), więc
     // to tylko odświeżenie, nie ochrona przed pomyleniem gier. Pliki grafik zostają (nazwa = skrót treści).
+    // Gry zainstalowane zostają z okładkami i danymi do uruchomienia: nowy serwer może zamilknąć, zanim
+    // przyśle swoją bibliotekę. Pełna migawka i tak zastąpi całą listę.
     for (const db::Sql sql :
-         {db::Sql("DELETE FROM images"), db::Sql("DELETE FROM art_choice"), db::Sql("DELETE FROM art_search"),
-          db::Sql("DELETE FROM art_match"), db::Sql("DELETE FROM series"), db::Sql("DELETE FROM releases"),
+         {db::Sql("DELETE FROM library AS l WHERE NOT " ES_INSTALLED_GAME),
+          db::Sql("DELETE FROM meta WHERE key = 'library_rev'"),
+          db::Sql("DELETE FROM images WHERE game_id NOT IN (SELECT game_id FROM library)"),
+          db::Sql("DELETE FROM art_choice"), db::Sql("DELETE FROM art_search"),
+          db::Sql("DELETE FROM art_match"), db::Sql("DELETE FROM series"),
+          db::Sql("DELETE FROM releases WHERE main_id NOT IN (SELECT game_id FROM library)"),
           db::Sql("DELETE FROM series_search"), db::Sql("DELETE FROM collections"),
           db::Sql(
               "DELETE FROM meta WHERE key IN ('art_rev', 'series_rev', 'collections_rev', 'releases_rev')"),
           // Wspólne dane gier i zapisy pozostałych graczy (6d-1) zostają.
-          db::Sql("DELETE FROM runtime_bindings WHERE (SELECT count(*) FROM accounts) = 1"),
-          db::Sql("DELETE FROM save_locations WHERE (SELECT count(*) FROM accounts) = 1"),
           db::Sql("DELETE FROM save_sync WHERE (SELECT count(*) FROM accounts) = 1 OR account = "
                   "(SELECT 'konto_' || replace(value, '.', '~') FROM settings WHERE key = 'save_account')"),
-          db::Sql(
-              "DELETE FROM settings WHERE key IN ('save_account', 'account.languages', "
-              "'account.regions') OR (key LIKE 'offline_game:%' AND (SELECT count(*) FROM accounts) = 1)")}) {
+          db::Sql("DELETE FROM settings WHERE key IN ('save_account', 'account.languages', "
+                  "'account.regions') OR (key LIKE 'offline_game:%' AND (SELECT count(*) FROM accounts) = 1 "
+                  "AND substr(key, 14) NOT IN (SELECT game_id FROM library UNION SELECT game_id FROM "
+                  "releases))")}) {
         if (auto r = db_->execute(sql); !r) {
             return r;
         }
@@ -528,17 +578,11 @@ db::DbResult<std::optional<api::LibraryItem>> LibraryCache::find(const std::stri
 }
 
 db::DbResult<std::vector<api::LibraryItem>> LibraryCache::all(bool installed_only) {
-    // Pakiet gry GOG ma ten sam klucz co gra, gra z ROM-u wskazuje swój pakiet w `runtime_bindings`.
-    auto s = db_->prepare(
-        "SELECT " ES_LIBRARY_COLUMNS
-        " FROM library l "
-        "WHERE ?1 = 0 OR l.source = 'steam' OR EXISTS (SELECT 1 FROM packages_installed p "
-        "WHERE p.state = 'installed' "
-        "AND (p.package_id = l.game_id OR p.package_id = "
-        "(SELECT b.rom_pkg FROM runtime_bindings b WHERE b.game_id = l.game_id) OR p.package_id IN "
-        "(SELECT b.rom_pkg FROM releases r JOIN runtime_bindings b ON b.game_id = r.game_id "
-        "WHERE r.main_id = l.game_id))) "
-        "ORDER BY sort_title COLLATE NOCASE, game_id");
+    auto s = db_->prepare("SELECT " ES_LIBRARY_COLUMNS
+                          " FROM library l "
+                          "WHERE ?1 = 0 OR " ES_INSTALLED_GAME
+                          " "
+                          "ORDER BY sort_title COLLATE NOCASE, game_id");
     if (!s) {
         return std::unexpected(std::move(s.error()));
     }

@@ -138,6 +138,50 @@ TEST_CASE("Direct ROM: finished files of a multi-file game are not downloaded tw
     CHECK_FALSE(c.installer.update(package).has_value());
 }
 
+TEST_CASE("8-43: brak pliku i gra z innego serwera nie zaslaniaja ekranu gry", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    const std::string key = scan_game(f);
+    publish(f, {{"system.rom", {"bios"}}}, "b1", 60'000, "bios:all", "bios");
+    publish(f, {{"retroarch.exe", {"emulator"}}}, "r1", 60'000, "emu:retroarch:nightly", "RetroArch");
+    publish(f, {{"snes9x_libretro.dll", {"rdzen"}}}, "c1", 60'000, "core:snes9x:nightly", "snes9x");
+    Client c(f);
+    auto v = c.actions.view(key);
+    REQUIRE_OK(v);
+    REQUIRE(v->runtime.has_value());
+    REQUIRE_OK(c.actions.install(*v));
+    const fs::path rom = f.dir.path / "klient" / app::rom_dir("roms", *v->runtime) / "Gra (Europe).sfc";
+    REQUIRE(fs::exists(rom));
+
+    // Zgubione powiązanie: z kompletem plików wraca, bez pliku tylko się nie zapisuje.
+    REQUIRE(c.db.execute("DELETE FROM runtime_bindings").has_value());
+    fs::rename(rom, f.dir.path / "obok");
+    v = c.actions.view(key);
+    REQUIRE_OK(v);
+    CHECK(v->runtime.has_value());
+    CHECK_FALSE(c.provisioner.binding(key).value().has_value());
+    fs::rename(f.dir.path / "obok", rom);
+    REQUIRE_OK(c.actions.view(key));
+    CHECK(c.provisioner.binding(key).value().has_value());
+
+    // Ten sam numer zajęty przez grę z innego serwera: instalacja odmawia, odinstalowanie zwalnia miejsce.
+    REQUIRE(c.db.execute("UPDATE rom_origins SET server_id = 'inny'").has_value());
+    const auto runtime = *v->runtime;
+    v = c.actions.view(key);
+    REQUIRE_OK(v);
+    CHECK_FALSE(v->runtime.has_value());
+    CHECK(v->state == app::PackageState::installed);
+    CHECK_FALSE(c.provisioner.install_game(runtime, {}).has_value());
+    REQUIRE_OK(c.actions.uninstall(*v, false));
+    CHECK_FALSE(fs::exists(rom));
+    CHECK(c.db.query_text("SELECT count(*) FROM runtime_bindings").value() == "0");
+    v = c.actions.view(key);
+    REQUIRE_OK(v);
+    CHECK(v->state == app::PackageState::none);
+    REQUIRE_OK(c.actions.install(*v));
+    CHECK(read_file(rom) == "tresc gry");
+}
+
 TEST_CASE("6b-11b: katalogi pakietow emulatorow i gier", "[fast][client]") {
     CHECK(app::runtime_dir("emu:retroarch:nightly") == "emulators/retroarch/nightly");
     CHECK(app::runtime_dir("core:snes9x:nightly") == "cores/nightly");
@@ -217,12 +261,58 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
 
     v = c.actions.view(key);
     REQUIRE_OK(c.actions.install(*v));
+    REQUIRE(c.launcher.remembered(key).has_value());
+    // Konto jeszcze niepotwierdzone: gra otwiera się z zapamiętanych danych, a nic nie wychodzi na serwer.
+    c.session.hold(true);
+    CHECK(c.session.offline());
+    CHECK(c.session.login().empty());
+    CHECK(c.launcher.upload_sessions().error().code == app::ClientErrc::network);
+    {
+        const auto kept = c.actions.view(key);
+        REQUIRE_OK(kept);
+        CHECK(kept->runtime.has_value());
+        CHECK(kept->state == app::PackageState::installed);
+    }
+    c.session.hold(false);
+    REQUIRE(c.db.execute("UPDATE rom_origins SET server_id='inny'").has_value());
+    CHECK_FALSE(c.launcher.remembered(key).has_value());
+    // Ekran gry otwiera się z powodem, a gra nie uruchomi się z cudzych plików.
+    REQUIRE_OK(c.provisioner.resolve(key));
+    {
+        const auto other = c.actions.view(key);
+        REQUIRE_OK(other);
+        CHECK_FALSE(other->runtime.has_value());
+        CHECK(other->problem.contains("innego serwera"));
+        CHECK(other->state == app::PackageState::installed);
+    }
+    auto reset_owner = c.db.prepare("UPDATE rom_origins SET server_id=?1");
+    REQUIRE(reset_owner->bind_text(1, c.session.identity().server_id).has_value());
+    REQUIRE(reset_owner->step().has_value());
     CHECK(read_file(root / "bios/all/system.rom") == "bios");
     CHECK(read_file(root / "emulators/retroarch/nightly/retroarch.exe") == probe);
     CHECK(read_file(root / "cores/nightly/snes9x_libretro.dll") == "rdzen");
     const fs::path rom = root / app::rom_dir("roms", *v->runtime) / "Gra (Europe).sfc";
     CHECK(read_file(rom) == "tresc gry");
     CHECK(c.provisioner.missing()->empty());
+
+    // Awaria po zatwierdzeniu pakietu, przed zapisem zestawu. Obce zamiary zostają poza bieżącym kontem.
+    REQUIRE(c.db.execute("INSERT INTO runtime_intent SELECT 'obcy', b.*, p.rel_dir FROM runtime_bindings b "
+                         "JOIN packages_installed p ON p.package_id = b.rom_pkg")
+                .has_value());
+    REQUIRE(c.db.execute("DELETE FROM runtime_bindings").has_value());
+    REQUIRE_OK(c.provisioner.recover_bindings());
+    CHECK_FALSE(c.provisioner.binding(key).value().has_value());
+    auto owner = c.db.prepare("UPDATE runtime_intent SET server_id = ?1");
+    REQUIRE(owner->bind_text(1, c.session.identity().server_id).has_value());
+    REQUIRE(owner->step().has_value());
+    REQUIRE(c.db.execute("UPDATE packages_installed SET state='installing' WHERE package_id LIKE 'rom:%'")
+                .has_value());
+    REQUIRE_OK(c.provisioner.recover_bindings());
+    CHECK_FALSE(c.provisioner.binding(key).value().has_value());
+    REQUIRE(c.db.execute("UPDATE packages_installed SET state='installed' WHERE package_id LIKE 'rom:%'")
+                .has_value());
+    REQUIRE_OK(c.provisioner.recover_bindings());
+    CHECK(c.db.query_text("SELECT count(*) FROM runtime_intent").value() == "0");
 
     auto b = c.provisioner.binding(key);
     REQUIRE_OK(b);

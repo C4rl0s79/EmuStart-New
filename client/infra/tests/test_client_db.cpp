@@ -91,13 +91,28 @@ TEST_CASE("Baza klienta: forget czysci biblioteke i rev poprzedniego serwera", "
     REQUIRE(cache.rev().value() == 40);
     REQUIRE(db.execute("INSERT INTO images(game_id, kind, sha256) VALUES('gog:6', 'logo', zeroblob(32))")
                 .has_value());
-    REQUIRE(db.execute("INSERT INTO art_choice VALUES('gog:6', 'logo', 0, 0, 'iidb', 'x', 0)").has_value());
+    REQUIRE(db.execute("INSERT INTO art_choice(target, kind, animated, manual, provider, ref, pending) "
+                       "VALUES('gog:6', 'logo', 0, 0, 'iidb', 'x', 0)")
+                .has_value());
     // Kolekcje poprzedniego konta, także niewysłane, nie mogą trafić na nowe.
     REQUIRE(db.execute("INSERT INTO collections(name, game, member, pending) VALUES('RPG', 'gog:6', 1, 1)")
                 .has_value());
     REQUIRE(db.execute("INSERT INTO meta(key, value) VALUES('collections_rev', '7')").has_value());
     REQUIRE(db.execute("INSERT INTO settings(key, value) VALUES('account.languages', 'de')").has_value());
+    REQUIRE(db.execute("INSERT INTO packages_installed(package_id,state) VALUES('rom:8','installed')")
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO runtime_bindings(game_id, rom_pkg) VALUES('emu:8','rom:8')").has_value());
+    REQUIRE(db.execute("INSERT INTO save_locations(game_id,variant_id,emu_family,core) "
+                       "VALUES('emu:8',8,'retroarch','snes')")
+                .has_value());
+    REQUIRE(cache.server("original").has_value());
     REQUIRE(cache.forget().has_value());
+    CHECK(db.query_text("SELECT count(*) FROM local_bindings").value() == "1");
+    CHECK(db.query_text("SELECT count(*) FROM save_locations").value() == "1");
+    REQUIRE(cache.server("other").has_value());
+    CHECK(db.query_text("SELECT count(*) FROM local_bindings").value() == "0");
+    REQUIRE(cache.server("original").has_value());
+    CHECK(db.query_text("SELECT count(*) FROM local_bindings").value() == "1");
     CHECK(db.query_text("SELECT count(*) FROM meta WHERE key = 'collections_rev'").value() == "0");
     CHECK(db.query_text("SELECT count(*) FROM settings WHERE key = 'account.languages'").value() == "0");
     CHECK_FALSE(cache.rev().value().has_value());
@@ -111,6 +126,32 @@ TEST_CASE("Baza klienta: forget czysci biblioteke i rev poprzedniego serwera", "
         REQUIRE(s->step().value());
         CHECK(s->column_int(0) == 0);
     }
+}
+
+TEST_CASE("8-43: pochodzenie gry bierze sie z serwera, ktory zaczal pobieranie", "[fast][client]") {
+    const Dir dir;
+    auto db = open_client_db(dir.path / "client.sqlite").value();
+    LibraryCache cache(db);
+    const auto origin = [&](const std::string& pkg) {
+        auto s = db.prepare("SELECT server_id FROM rom_origins WHERE rom_pkg = ?1");
+        REQUIRE(s.has_value());
+        REQUIRE(s->bind_text(1, pkg).has_value());
+        return s->step().value() ? s->column_text(0) : std::string{};
+    };
+    REQUIRE(db.execute("INSERT INTO packages_installed(package_id, state, rel_dir) VALUES"
+                       "('rom:7', 'installing', 'roms/a'), ('rom:8', 'installed', 'roms/b')")
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO runtime_intent VALUES"
+                       "('dawny', 'emu:7', 7, 'rom:7', 'emu:x', NULL, '[]', '{}', 1, 'roms/a'),"
+                       "('pierwszy', 'emu:7', 7, 'rom:7', 'emu:x', NULL, '[]', '{}', 2, 'roms/a')")
+                .has_value());
+    // Gracze z różnych serwerów: starsza instalacja zostaje bez pochodzenia, zamiast dostać cudze.
+    REQUIRE(cache.server("drugi", true).has_value());
+    CHECK(origin("rom:7") == "pierwszy");
+    CHECK(origin("rom:8").empty());
+    REQUIRE(cache.server("drugi").has_value());
+    CHECK(origin("rom:7") == "pierwszy");
+    CHECK(origin("rom:8") == "drugi");
 }
 
 TEST_CASE("7-25: zapomniane wyniki szukania tylko dla tytulow z dwiema nazwami", "[fast][client]") {
@@ -221,7 +262,20 @@ TEST_CASE("Baza klienta: gry Steam przezywaja migawke serwera i sa zawsze zainst
     REQUIRE(cache.apply({40, 40, false, {game(1, "Z serwera", 40)}, {}, std::nullopt}, true).has_value());
     CHECK(cache.count().value() == 2);
     CHECK(cache.all(true).value().size() == 1);
+    REQUIRE(db.execute("INSERT INTO packages_installed(package_id, state) VALUES('gog:1', 'installed')")
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO images(game_id, kind, sha256) VALUES('gog:1', 'cover', zeroblob(32))")
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO settings(key, value) VALUES('offline_game:gog:1', '{}'), "
+                       "('offline_game:gog:7', '{}')")
+                .has_value());
     REQUIRE(cache.forget().has_value());
+    // Zainstalowana gra działa dalej, zanim nowy serwer przyśle swoją bibliotekę.
+    CHECK(cache.find("gog:1").value()->title == "Z serwera");
+    CHECK(db.query_text("SELECT count(*) FROM images").value() == "1");
+    CHECK(db.query_text("SELECT group_concat(key) FROM settings WHERE key LIKE 'offline_game:%'").value() ==
+          "offline_game:gog:1");
+    REQUIRE(db.execute("DELETE FROM library WHERE game_id = 'gog:1'").has_value());
     CHECK(cache.find("steam:620").value()->title == "Ze Steama");
     CHECK(cache.set_steam({}).value());
     CHECK(cache.count().value() == 0);

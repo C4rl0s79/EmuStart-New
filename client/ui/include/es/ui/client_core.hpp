@@ -216,6 +216,11 @@ private:
     void publishPlayers(const QString& message = {});
     void publishPlayer();
     void openSession();
+    void startLibrarySync();
+    void verifyAccount(bool first);
+    void showLocalSoon();
+    bool mixedServers(const std::string& server);
+    bool verifying_account_ = false;
     void enrollNow(const QString& link, const QString& login, const QString& password,
                    const QString& deviceName);
     void checkProgram(bool force);
@@ -324,6 +329,7 @@ private:
                      const std::optional<cli::app::Launcher::GogSavesPlace>& saves);
     void publishSystemEmulators(const cli::app::ClientResult<api::SystemEmulatorList>& list);
     void planMedia(bool first);
+    void backupArt();
     void mediaStep(const cli::app::ClientResult<cli::app::MediaSync::Batch>& batch);
     void mediaOver(bool ok, const QString& message, bool quiet = false);
     void queueSeriesArt();
@@ -373,7 +379,9 @@ private:
     [[nodiscard]] QString checkPin(qint64 id, const QString& pin);
     qint64 pin_ready_ = 0;  // stan sprawdzania PIN-u (6d-4)
     std::unique_ptr<cli::infra::LibraryCache> cache_;
-    std::unique_ptr<cli::app::MediaSync> media_;  // tylko lista grafik z bazy
+    bool media_changed_ = false;
+    bool art_changed_ = false;
+    std::chrono::steady_clock::time_point art_refresh_{};
     // Pobieranie grafik porcjami między poleceniami z UI (5e-6).
     std::vector<api::MediaPlanItem> media_queue_;
     std::size_t media_pos_ = 0;
@@ -413,6 +421,7 @@ private:
     double runtime_done_ = 0;
     double runtime_total_ = 0;
     std::size_t runtime_failed_ = 0;
+    QString runtime_error_;
     double runtime_no_space_ = 0;  // bajty pakietów, które się nie zmieściły
     bool runtime_running_ = false;
     std::unique_ptr<cli::app::PackageInstaller> installer_;

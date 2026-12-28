@@ -91,6 +91,9 @@ public:
     [[nodiscard]] const infra::DeviceIdentity& identity() const noexcept { return identity_; }
     // Konto z ostatniego tokenu; puste przed pierwszym połączeniem.
     [[nodiscard]] std::string login();
+    // Dopóki nie wiadomo, czyje to konto (po rejestracji od nowa), sesja działa jak bez serwera: nic nie
+    // wysyła, a zapisy i czas gry zostają na komputerze. Wyjątek: `access_token`, który pyta o konto.
+    void hold(bool on) { held_ = on; }
     // Ostatnie żądanie nie dotarło do serwera, a od tego czasu nie minęło 5 minut. Pytanie wyłączonego
     // serwera trwa dziesiątki sekund, więc z tym stanem gra startuje z zapamiętanych danych bez czekania.
     [[nodiscard]] bool offline() const;
@@ -107,6 +110,7 @@ private:
     net::HttpsClient http_;
     Clock clock_;
     std::atomic<std::chrono::steady_clock::time_point> unreachable_at_{};  // zero = serwer odpowiada
+    std::atomic<bool> held_{false};
     std::atomic<bool> contacted_{false};  // serwer odpowiedział w tym uruchomieniu
     std::mutex token_mu_;
     std::optional<std::string> token_;

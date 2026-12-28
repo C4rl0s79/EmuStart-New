@@ -235,7 +235,7 @@ net::NetResult<net::Response> Session::ask(const net::Request& request) {
 
 bool Session::offline() const {
     const auto at = unreachable_at_.load();
-    return at != std::chrono::steady_clock::time_point{} && clock_() - at < kOffline;
+    return held_ || (at != std::chrono::steady_clock::time_point{} && clock_() - at < kOffline);
 }
 
 ClientResult<std::string> Session::refresh(const std::optional<std::string>& seen) {
@@ -267,7 +267,7 @@ ClientResult<std::string> Session::refresh_locked() {
 
 std::string Session::login() {
     const std::lock_guard lock(token_mu_);
-    return login_;
+    return held_ ? std::string{} : login_;
 }
 
 ClientResult<std::string> Session::access_token() {
@@ -279,6 +279,9 @@ ClientResult<std::string> Session::access_token() {
 }
 
 ClientResult<net::Response> Session::send(net::Request request) {
+    if (held_) {
+        return fail(ClientErrc::network, "serwer nie potwierdził jeszcze konta");
+    }
     std::optional<std::string> rejected;
     for (int attempt = 0; attempt < 2; ++attempt) {
         auto token = attempt == 0 ? access_token() : refresh(rejected);

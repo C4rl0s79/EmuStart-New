@@ -4,6 +4,19 @@ Stan: Etap 1, rewizja 2026-11-25. Klient jest w pełni przenośny (ADR 0014): ba
 
 `device_token` nie jest w bazie. Leży w `<root>/data/device.bin`, zaszyfrowany DPAPI (`CryptProtectData`, zakres bieżącego użytkownika Windows, entropia = `server_id` + `device_id`). Własne klucze API użytkownika (SteamGridDB, IGDB) leżą w `<root>/data/keys.bin`, też DPAPI, wyłącznie do pobierania grafik bez serwera (ADR 0020). Klient nie używa systemowego magazynu poświadczeń, rejestru (poza wpisami gier GOG, ADR 0010) ani `AppData`.
 
+Migracja 18 dodaje do wyboru grafiki poprzedni widoczny SHA na czas pobierania oraz dziennik instalacji ROM-ów.
+Dziennik zamyka dopiero zatwierdzony pakiet o zgodnym katalogu i serwerze. W katalogu gracza powstaje
+`art-index.sqlite` (wersja 1) i `art-index.previous`, z tabelami obrazów, wyborów i wyników wyszukiwania.
+Odtworzenie pustego indeksu wymaga potwierdzonego loginu i identyfikatora serwera. Klucze, tokeny i ustawienia
+pozostają poza tą kopią.
+
+`meta.media_report` zawiera identyfikator serwera i urządzenia oraz liczbę potwierdzonych wpisów
+`images` po wyczerpaniu planu. Przy pierwszej synchronizacji klient sprawdza te dane i obecność
+plików. Zmiana urządzenia, utrata indeksu, niepotwierdzony zapis lub brak pliku w dostępnym
+katalogu powodują ponowne uzgodnienie raportu. Niedostępny katalog wstrzymuje naprawę.
+Wpis `offline_game:<gra>` zawiera teraz też identyfikator serwera. Starsze zestawy ROM
+są sprawdzane względem `rom_origins` przed odczytem danych do gry bez połączenia.
+
 Kilku graczy (6d-1): `client.sqlite` ma dane wybranego gracza, pozostali mają swoje odłożone w `data/konto.sqlite` (gracz 1)
 albo `data/konta/<id>/konto.sqlite`, w tym samym schemacie. Do gracza należą: `images`, `art_choice`, `art_search`, `art_match`, `series`,
 `series_search`, `releases`, `collections`, `library`, `meta`, `play_sessions`, `setting_pending` i `settings` poza kluczami urządzenia (`accounts.active`, `accounts.remove`,
@@ -24,7 +37,7 @@ library(game_id TEXT PK, source TEXT, system_id TEXT NULL, title, sort_title, ye
         rev INTEGER)                                   IDX(sort_title), IDX(system_id, sort_title)
 releases(game_id TEXT PK, main_id TEXT, title TEXT) WITHOUT ROWID   IDX(main_id)
                                                        -- wydanie dołączone do gry main_id (8-11), kopia /library/releases
-art_choice(target TEXT, kind TEXT, animated, manual, provider TEXT, ref TEXT, pending,
+art_choice(target TEXT, kind TEXT, animated, manual, provider TEXT, ref TEXT, pending, displayed_sha256 TEXT NULL,
            PK(target, kind, animated, manual)) WITHOUT ROWID          -- kopia /me/art-choices; pending: 1 = niewysłane, 2 = skopiowane od pierwszego gracza (6d-1)
 art_image(provider TEXT, ref TEXT, sha256 TEXT NULL, retry_at, PK(provider, ref)) WITHOUT ROWID
                                                        -- plik `data/images/<sha256>`; NULL = nieudane, ponów po retry_at (ms)
@@ -46,6 +59,10 @@ packages_installed(package_id TEXT PK, kind TEXT,      -- PackageKind
 installed_units(package_id → packages_installed ON DELETE CASCADE, unit_key TEXT, manifest_sha256 BLOB,
                 PK(package_id, unit_key)) WITHOUT ROWID
 manifest_blobs(sha256 BLOB PK, kind TEXT, rel_path TEXT, refcount INTEGER) WITHOUT ROWID
+rom_origins(rom_pkg TEXT PK FK packages_installed ON DELETE CASCADE, server_id TEXT) WITHOUT ROWID
+runtime_intent(server_id TEXT, game_id TEXT, variant_id INTEGER, rom_pkg TEXT, emulator_pkg TEXT,
+               core_pkg TEXT NULL, bios_pkgs_json TEXT, launch_profile_json TEXT, updated_at INTEGER,
+               rel_dir TEXT, PK(server_id, game_id)) WITHOUT ROWID
 runtime_bindings(game_id TEXT PK, variant_id INTEGER,     -- wariant wybrany do uruchomienia (ADR 0021)
                  rom_pkg TEXT,                                -- rom:<variant_id>
                  emulator_pkg TEXT, core_pkg TEXT NULL,
