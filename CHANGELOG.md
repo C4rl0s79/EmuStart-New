@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-48 — MSX i PSP z kompletem plików systemowych
+
+Zgłoszenie użytkownika: gry z MSX i MSX2 się nie uruchamiają. Rdzeń blueMSX czyta całe foldery `Machines` i `Databases`, a serwer wysyłał z nich tylko dwa pliki wymienione w opisie rdzenia. Próba bez okna: z dwoma plikami nie wczytuje się żadna z trzech gier, z pełnymi folderami wczytują się wszystkie.
+
+- `cores.json` podaje przy rdzeniu foldery, które muszą trafić do gracza w całości: `Machines` i `Databases` dla blueMSX, `PPSSPP` dla rdzenia PSP.
+- Foldery idą w tym samym pakiecie plików systemowych co dotąd.
+- W panelu taki folder to jeden wiersz z łącznym rozmiarem. Brakujący folder ma stan „BRAKUJE”.
+
+Zakres systemowy: sprawdzone opisy wszystkich 43 rdzeni z katalogu. Całych folderów wymagają te dwa, pozostałe wymieniają swoje pliki po nazwie.
+
+Poprzednie wersje: `emustart/bios.py` starego EmuStartu.
+
+- Pobieranie plików wymienionych w opisie rdzenia: przeniesione wcześniej, z tą samą luką.
+- Całe foldery: brak odpowiednika. Stary program korzystał z folderu `system`, który użytkownik uzupełniał sam.
+
+U innych użytkowników: pliki systemowe pochodzą wyłącznie z ich własnego folderu. Program niczego nie pobiera z internetu.
+
 ### Plan: 8-47 — Wii na pełnym ekranie i z padem
 
 Zgłoszenie użytkownika: gry z Wii nie startują na pełnym ekranie i nie reagują na pada. Przyczyny są dwie: program nie włączał Dolphinowi pełnego ekranu, a pada ustawiał tylko dla GameCube.

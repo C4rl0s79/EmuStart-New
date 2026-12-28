@@ -141,6 +141,39 @@ TEST_CASE("6b-9b: folder BIOS-ow, stan plikow i pakiet bios:all", "[fast][server
     CHECK_FALSE(bios_folder(f.db).value().has_value());
 }
 
+TEST_CASE("8-48: rdzen dostaje caly folder plikow systemowych", "[fast][server][emu]") {
+    Fixture f;
+    REQUIRE(
+        f.db.execute("INSERT INTO games(id, source, system_id, title, sort_title, rev, updated_at) VALUES "
+                     "(1, 'emu', 'msx2', 'A', 'a', 1, 1)")
+            .has_value());
+    REQUIRE(f.db.execute("INSERT INTO rom_variants(id, game_id, system_id, name) VALUES (1, 1, 'msx2', 'A')")
+                .has_value());
+    write_zip(f.dir / "ra.zip", {{"RetroArch-Win64/retroarch.exe", "ra"}});
+    write_zip(f.dir / "info.zip",
+              {{"bluemsx_libretro.info",
+                "firmware0_path = \"Machines/Shared Roms/MSX.rom\"\nfirmware0_opt = \"false\"\n"}});
+    f.files = {{"RetroArch.7z", f.dir / "ra.zip"}, {"info.zip", f.dir / "info.zip"}};
+    const NeededItem ra{"retroarch", {}, {"msx2"}};
+    REQUIRE_FALSE(f.check(ra).starts_with("blad"));
+    REQUIRE(f.pack(ra).starts_with("spakowany"));
+
+    const fs::path dir = f.dir / "bios";
+    write(dir / "Machines/Shared Roms/msx.ROM", "rom");  // ta sama nazwa inną wielkością liter: jeden plik
+    write(dir / "Machines/MSX2 - Philips/config.ini", "ini");
+    write(dir / "Machines inne/x.rom", "x");
+    REQUIRE(set_bios_folder(f.db, es::common::utf8_of(dir)).has_value());
+    const auto list = bios_items(f.db, f.store, f.catalog).value();
+    REQUIRE(find(list, "Machines/MSX2 - Philips/config.ini") != nullptr);
+    CHECK(find(list, "Machines/MSX2 - Philips/config.ini")->folder == "Machines");
+    CHECK(find(list, "Machines/Shared Roms/MSX.rom")->folder.empty());
+    CHECK(find(list, "Machines inne/x.rom") == nullptr);
+    REQUIRE(find(list, "Databases/*") != nullptr);  // brakujący folder widać w panelu
+    CHECK(find(list, "Databases/*")->file.required);
+    CHECK(package_bios(f.db, f.store, f.catalog, 1).value() == "spakowane pliki: 2");
+    CHECK(f.package_files("bios:all").contains("Machines/MSX2 - Philips/config.ini"));
+}
+
 TEST_CASE("8-34: pliki systemowe emulatora samodzielnego maja wlasny pakiet", "[fast][server][emu]") {
     Fixture f;
     REQUIRE(

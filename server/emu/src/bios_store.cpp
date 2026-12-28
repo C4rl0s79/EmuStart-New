@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <regex>
+#include <set>
 #include <system_error>
 #include <utility>
 
@@ -329,6 +330,7 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
         x.file = std::move(f);
         x.used_by.push_back(user);
     };
+    std::vector<std::pair<std::string, std::string>> folders;  // folder i rdzeń, który go potrzebuje
     for (const NeededItem& n : *needed) {
         std::string core = n.core;
         std::string user = n.core;
@@ -356,6 +358,9 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
         } else if (const auto def = std::ranges::find(catalog.cores, core, &CoreDef::name);
                    def != catalog.cores.end()) {
             user = def->display;
+            for (const std::string& dir : def->folders) {
+                folders.emplace_back(dir, user);
+            }
         }
         auto snapshot = db.prepare(
             "SELECT l.info, c.display FROM libretro_snapshot l "
@@ -383,6 +388,33 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
         }
         for (Firmware& f : parse_core_info(*text).firmware) {
             add(std::move(f), user);
+        }
+    }
+    // Całe foldery: pliki, których nie wymienia `.info`. Pusty albo brakujący to jedna pozycja „brakuje”.
+    std::set<std::string> listed;
+    for (const auto& [key, x] : items) {
+        listed.insert(lower_name(common::path_of(key.second)));
+    }
+    for (const auto& [name, user] : folders) {
+        const std::string prefix = lower_name(common::path_of(name) / "");
+        bool any = false;
+        for (const fs::path& f : all) {
+            const fs::path rel = f.lexically_relative(**folder);
+            const std::string path = safe_rel(common::utf8_of(rel));
+            if (path.empty() || !lower_name(rel).starts_with(prefix)) {
+                continue;
+            }
+            any = true;
+            if (listed.contains(lower_name(rel))) {
+                continue;
+            }
+            add({path, false, std::nullopt}, user);
+            BiosItem& x = items[{std::string(kBiosPackage), path}];
+            x.folder = name;
+            x.source = rel;
+        }
+        if (!any) {
+            add({name + "/*", true, std::nullopt}, user);
         }
     }
     std::vector<BiosItem> out;
