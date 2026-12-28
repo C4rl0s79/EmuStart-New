@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-78 — Skróty pada w pozostałych emulatorach
+
+Select z drugim przyciskiem działał tylko w RetroArchu, DuckStation, PCSX2, Dolphinie, PPSSPP i częściowo w Xenii. W pozostałych emulatorach działało samo wyjście z gry przez Home.
+
+- Zapis i wczytanie stanu, pauza, zrzut ekranu i przyspieszenie: ares, Flycast, melonDS (bez zrzutu), MAME, mGBA, Snes9x (staje sam, gdy otwiera się menu).
+- Zapis i wczytanie stanu, pauza i zrzut ekranu: Azahar.
+- Pauza, zrzut ekranu i przyspieszenie: Eden i Citron. Pauza i zrzut ekranu: RPCS3 (także nagrywanie), shadPS4 i xemu. Zrzut ekranu: Cemu.
+- Menu pod przyciskiem Home pokazuje zapis i wczytanie stanu wszędzie tam, gdzie emulator je ma.
+- RPCS3 i xemu mają zapis stanu, ale skrót go nie używa: w pierwszym zapis zamyka grę, w drugim leży na dysku wspólnym dla wszystkich gier.
+- Vita3K nie ma ani zapisu stanu, ani pauzy. Zostaje samo menu z wyjściem z gry.
+- ares, Flycast i melonDS nie mają tych klawiszy ustawionych, więc program je dopisuje. Klawisz wybrany przez gracza zostaje.
+
+Zakres systemowy: te same przyciski pada, to samo menu i to samo wysyłanie klawiszy co w pozostałych emulatorach. Razem 20 emulatorów z listy.
+
+Poprzednie wersje: przeczytane `ingame.py` i `hotkey.py` z `EmustartNXT/emustart`.
+
+- Select z drugim przyciskiem i wybór numeru zapisu: przeniesione wcześniej, te same przyciski.
+- Skróty w RetroArchu, DuckStation, PCSX2, Dolphinie i PPSSPP: przeniesione wcześniej.
+- Skróty w pozostałych emulatorach: nie było.
+
+U innych użytkowników: działa bez ustawień. Kto zmienił klawisze w mGBA, Snes9x, MAME, Azaharze, Edenie, Citronie, RPCS3 albo shadPS4, musi przywrócić domyślne, żeby skróty pada działały.
+
 ### Plan: 8-77 — Opisy i daty gier Steam pobierane w tle
 
 Opis i data gry ze Steama pojawiały się dopiero po otwarciu jej strony. Do tego czasu gra nie miała właściwego miejsca w serii.
