@@ -913,7 +913,7 @@ ClientResult<fs::path> PackageInstaller::fetch_rom(const std::string& package_id
         return fail(ClientErrc::protocol, kBadListing);
     }
     // Inna wersja plików na serwerze = inny folder, więc wznowienie nigdy nie skleja dwóch wersji.
-    const fs::path dir = staging / crypto::to_hex(r->index_sha).substr(0, 32);
+    fs::path dir = staging / crypto::to_hex(r->index_sha).substr(0, 32);
     Progress progress{0, r->manifest.size};
     if (auto space = check_space(dir, with_reserve(r->manifest.size)); !space) {
         return std::unexpected(std::move(space.error()));
