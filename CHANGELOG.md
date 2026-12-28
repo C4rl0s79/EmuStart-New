@@ -13,6 +13,8 @@ Administrator wskazuje na stronie gry właściwą grę w bazie opisów. Poprawka
 - Zły opis znika od razu, a nowy pobierają te same zadania serwera co dotąd, z LaunchBoxa albo IGDB.
 - Można też podać samą nazwę albo wrócić do dopasowania automatycznego.
 - Zwykły gracz tej pozycji nie widzi, a serwer odrzuca jego żądanie.
+- Poprawka w trakcie pobierania opisów nie ginie: zadanie zaczyna wtedy od nowa.
+- Seria i pobrana wcześniej okładka zostają. Poprawia się je osobno, jak dotąd.
 
 Zakres systemowy: jedna nazwa zastępuje tytuł w obu źródłach opisów, więc poprawia też rok, gatunki, producenta i brakującą okładkę z IGDB. Dotyczy wszystkich gier z ROM-ów.
 

@@ -621,15 +621,17 @@ Item {
             var m = null
             tryVerify(function () { m = findChild(page, "describeMenu"); return m && m.activeFocus })
             compare(m.note, "Szukam…")
-            AppState.descriptionFound("emu:snes:2", {title: "Inna", manual: false, items: []})
+            AppState.descriptionFound("emu:snes:2", {query: "", title: "Inna", manual: false, items: []})
             compare(m.note, "Szukam…")  // odpowiedź dla innej gry
-            AppState.descriptionFound("emu:snes:1", {title: "Gra", manual: false, items: [{id: 7, title: "Gra", year: 1991}, {id: 8, title: "Gra 2", year: 0}]})
+            AppState.descriptionFound("emu:snes:1", {query: "", title: "Gra", manual: false, items: [{id: 7, title: "Gra", year: 1991}, {id: 8, title: "Gra 2", year: 0}]})
             compare(m.items.map(function (i) { return i.label + "|" + i.value }), ["Gra|1991", "Gra 2|"])
             if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/popraw_opis.png") }
             m.typed("Druga")
             compare(m.note, "Szukam…")
             compare(m.items.length, 0)
-            AppState.descriptionFound("emu:snes:1", {title: "Gra", manual: true, items: []})
+            AppState.descriptionFound("emu:snes:1", {query: "", title: "Gra", manual: false, items: []})
+            compare(m.note, "Szukam…")  // spóźniona odpowiedź na poprzednią nazwę
+            AppState.descriptionFound("emu:snes:1", {query: "Druga", title: "Gra", manual: true, items: []})
             compare(m.items.map(function (i) { return i.key }), ["typed", "auto"])
             verify(m.activeFocus)
             keyClick(Qt.Key_Return)

@@ -220,7 +220,8 @@ TEST_CASE("8-70: administrator poprawia dopasowanie opisu", "[fast][launchbox]")
     CHECK(f.text(2).empty());
     CHECK(f.one("SELECT count(*) FROM igdb_search") == "0");
     CHECK(f.one("SELECT title FROM description_match") == "Inna nazwa");  // nazwa z bazy, nie od klienta
-    CHECK(f.one("SELECT detail FROM audit_log WHERE action = 'description.match'") == "emu:snes:02");
+    CHECK(f.one("SELECT detail FROM audit_log WHERE action = 'description.match'") ==
+          "emu:snes:02 Inna nazwa");
     f.import(2000);
     CHECK(f.text(2).contains("po nazwie dodatkowej"));
     CHECK(f.text(3).contains("po nazwie dodatkowej"));
@@ -237,6 +238,47 @@ TEST_CASE("8-70: administrator poprawia dopasowanie opisu", "[fast][launchbox]")
     REQUIRE(set_description_match(f.db, "emu:snes:02", {}, "device:1", 9).has_value());
     f.import(4000);
     CHECK(f.text(2).contains("z opisem"));
+}
+
+TEST_CASE("8-70: opis wraca po poprawce, ktora niczego nie zmienia", "[fast][launchbox]") {
+    LaunchboxFixture f;
+    REQUIRE(f.db.execute("INSERT INTO game_ext_ids(game_id, source, ext_id) VALUES(2, 'emu', 'snes:02')"));
+    CHECK(f.run(1000) == app::JobOutcome::done);
+    const std::string before = f.text(2);
+    REQUIRE_FALSE(before.empty());
+    const auto set = [&](const api::DescriptionMatch& m) {
+        REQUIRE(set_description_match(f.db, "emu:snes:02", m, "device:1", 1).has_value());
+    };
+    set({"Same Name", {}});  // ta sama nazwa co tytuł
+    CHECK(f.run(2000) == app::JobOutcome::done);
+    CHECK(f.text(2) == before);
+    set({"Same Name", {}});  // drugi raz to samo
+    CHECK(f.run(3000) == app::JobOutcome::done);
+    CHECK(f.text(2) == before);
+    set({"Inna", {}});  // poprawka i powrót, zanim ruszy zadanie
+    set({});
+    CHECK(f.run(4000) == app::JobOutcome::done);
+    CHECK(f.text(2) == before);
+}
+
+TEST_CASE("8-70: poprawka w trakcie importu nie wraca do starego opisu", "[fast][launchbox]") {
+    LaunchboxFixture f;
+    REQUIRE(
+        f.db.execute("WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 1400) "
+                     "INSERT INTO games(id, source, system_id, title, sort_title, rev, updated_at, deleted) "
+                     "SELECT i, 'emu', 'snes', 'Same Name', 'same name', 0, 0, 0 FROM n"));
+    REQUIRE(f.db.execute("INSERT INTO game_ext_ids(game_id, source, ext_id) VALUES(1400, 'emu', 'snes:ff')"));
+    bool once = true;
+    REQUIRE(import_launchbox(f.db, f.xml, 1000, [&](std::size_t, std::size_t) {
+                if (std::exchange(once, false)) {
+                    REQUIRE(set_description_match(f.db, "emu:snes:ff", {"Nie ma takiej", {}}, "device:1", 1)
+                                .has_value());
+                }
+            }).has_value());
+    CHECK_FALSE(f.text(100).empty());
+    CHECK(f.text(1400).empty());
+    f.import(2000);
+    CHECK(f.text(1400).empty());
 }
 
 TEST_CASE("LaunchBox: obcy albo uciety plik nie kasuje opisow", "[fast][launchbox]") {

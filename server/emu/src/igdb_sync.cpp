@@ -2,6 +2,7 @@
 
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/domain/description.hpp"
+#include "es/srv/emu/description_match.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/media_store.hpp"
 
@@ -310,6 +311,10 @@ app::JobStep igdb_step(app::JobContext& c, db::Database& db, const catalog::Igdb
     if (queue->games.empty()) {
         return {};
     }
+    const auto rev = description_match_rev(db);
+    if (!rev) {
+        return db_retry();
+    }
     Found extras;
     const auto found = app::DbLock::unlocked([&]() -> catalog::SeriesResult {
         auto series = catalog::recognise_series(query, send, queue->games);
@@ -343,6 +348,13 @@ app::JobStep igdb_step(app::JobContext& c, db::Database& db, const catalog::Igdb
         }
         return {app::JobOutcome::retry,
                 found.error().why == Why::limited ? "IGDB: za dużo zapytań" : "IGDB nie odpowiada"};
+    }
+    const auto rev_now = description_match_rev(db);
+    if (!rev_now) {
+        return db_retry();
+    }
+    if (*rev_now != *rev) {
+        return {app::JobOutcome::more, {}, 1};  // poprawka administratora w trakcie: pytaj pod nową nazwą
     }
     if (found->partial) {
         // Bez Wikidaty wynik byłby uboższy i już by został: te gry wracają po dobie.

@@ -699,7 +699,7 @@ FocusScope {
             Connections {
                 target: AppState
                 function onDescriptionFound(id, result) {
-                    if (id !== describeMenu.gameId) return
+                    if (id !== describeMenu.gameId || result.query !== describeMenu.asked) return
                     describeMenu.found = result
                     if (result.error) return
                     describeMenu.items = result.items.map(function (c, i) { return {key: String(i), label: c.title, value: c.year > 0 ? String(c.year) : ""} })

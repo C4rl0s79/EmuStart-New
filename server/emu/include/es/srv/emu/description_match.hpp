@@ -12,6 +12,9 @@
 
 namespace es::srv::emu {
 
+// Numer zmiany dopasowań: zadanie, które w trakcie pracy zobaczy inny, nie zapisuje starego wyniku.
+[[nodiscard]] db::DbResult<std::string> description_match_rev(db::Database& db);
+
 // Brak gry albo gra spoza ROM-ów = `not_found`.
 [[nodiscard]] std::expected<api::DescriptionCandidates, api::ErrorCode> find_description(
     db::Database& db, std::string_view game_key, const std::string& query);
