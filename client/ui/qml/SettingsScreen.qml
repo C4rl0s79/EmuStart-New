@@ -77,7 +77,9 @@ FocusScope {
             choice("look.animations", "animations", "Animacje", [["1", "Włączone"], ["0", "Wyłączone"]],
                    "Ruchome okładki, tła i loga. Stoją w trakcie gry. Zajmują najwyżej 2 GB na dysku."),
             choice("look.series_desktop", "seriesDesktop", "Kafelki serii na pulpicie", seriesLooks, seriesHelp),
-            choice("look.series_tv", "seriesTv", "Kafelki serii w telewizorze", seriesLooks, seriesHelp)]},
+            choice("look.series_tv", "seriesTv", "Kafelki serii w telewizorze", seriesLooks, seriesHelp),
+            choice("look.scroll_speed", "scrollSpeed", "Przewijanie opisu padem", [["slow", "Wolne"], ["normal", "Normalne"], ["fast", "Szybkie"]],
+                   "Opis gry przewija prawa gałka: im mocniej wychylona, tym szybciej.")]},
         {key: "pads", label: "Pady", items: AppState.pads.length === 0
             ? [{key: "noPads", label: "Nie wykryto pada", help: "Podłącz pada, a pojawi się na liście."}]
             : AppState.pads.map(function (p) {

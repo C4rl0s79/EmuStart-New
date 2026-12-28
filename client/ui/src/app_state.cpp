@@ -1071,6 +1071,7 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("look.series_desktop"), QStringLiteral("seriesDesktop")},
             {QStringLiteral("look.series_tv"), QStringLiteral("seriesTv")},
             {QStringLiteral("look.art_size"), QStringLiteral("artSize")},
+            {QStringLiteral("look.scroll_speed"), QStringLiteral("scrollSpeed")},
             {QStringLiteral("deck.enabled"), QStringLiteral("deck")},
             {QStringLiteral("deck.layout"), QStringLiteral("deckLayout")},
             {QStringLiteral("deck.told"), QStringLiteral("deckTold")},

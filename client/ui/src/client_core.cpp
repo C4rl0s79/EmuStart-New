@@ -964,6 +964,7 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("animations"), get("look.animations", "1"));
     m.insert(QStringLiteral("seriesDesktop"), get("look.series_desktop", "picture"));
     m.insert(QStringLiteral("seriesTv"), get("look.series_tv", "picture"));
+    m.insert(QStringLiteral("scrollSpeed"), get("look.scroll_speed", "normal"));
     m.insert(QStringLiteral("deck"), get("deck.enabled", "0"));
     m.insert(QStringLiteral("deckTold"), get("deck.told", "0"));
     m.insert(QStringLiteral("deckLayout"), get("deck.layout", ""));
@@ -1533,7 +1534,7 @@ namespace {
 
 // Poza folderami, które mają własne sprawdzenie. Ta sama reguła dla wyboru gracza i wartości z serwera.
 bool valid_setting(const std::string& k, const std::string& v) {
-    static const std::array<std::pair<const char*, std::array<std::string_view, 6>>, 13> kAllowed{{
+    static const std::array<std::pair<const char*, std::array<std::string_view, 6>>, 14> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
         {"updates.apply_policy", {"ask", "auto", "ask"}},
@@ -1543,6 +1544,7 @@ bool valid_setting(const std::string& k, const std::string& v) {
         {"look.animations", {"0", "1", "0"}},
         {"look.series_desktop", {"picture", "logo", "picture"}},
         {"look.series_tv", {"picture", "logo", "picture"}},
+        {"look.scroll_speed", {"slow", "normal", "fast"}},
         {"library.show", {"all", "installed", "missing", "played", "unplayed"}},
         {"library.sort", {"title", "new", "old", "recent", "time", "size"}},
         {"achievements.hardcore", {"0", "1", "0"}},

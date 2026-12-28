@@ -331,6 +331,7 @@ signals:
     void settingsChanged();
     void padsChanged();
     void padKindChanged();
+    void scrolled(double amount);  // `GamepadInput::scrolled`
     void groupsChanged();
     void deckTabsChanged();
     void autostartChanged();

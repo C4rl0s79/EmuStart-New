@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-67 — opis gry pod prawą gałką
+
+W telewizorze opis gry przewija prawa gałka pada, a krzyżak i lewa gałka tylko wybierają przyciski.
+
+- Im mocniej wychylona gałka, tym szybciej. Największą szybkość (wolna, normalna, szybka) wybiera się w ustawieniach wyglądu i zapisuje na koncie gracza.
+- Podpowiedź na dole ekranu gry mówi o prawej gałce.
+- Gałka działa też na pulpicie. Strzałki klawiatury na pulpicie przewijają opis jak dotąd, a kółko myszy w obu widokach.
+- Otwarte okno nad stroną gry nie przewija opisu pod spodem.
+
+Zakres systemowy: strona gry jest jedynym miejscem z opisem gry. Listy i menu dalej przewijają się za zaznaczeniem.
+
+Poprzednie wersje: `emustart/hidpad.py` i `lumen/src/renderer/src/nav/input.ts` z EmustartNXT, `deck/ui/panel.py` z PyLinksDeck.
+
+- Żadna z nich nie używa prawej gałki na swoich ekranach: pominięte, nie ma czego przenieść.
+
+U innych użytkowników: każdy pad z prawą gałką, domyślnie szybkość normalna.
+
 ### Plan: 8-66 — kolejka pobierania
 
 Gracz widzi wszystkie zadania gier i steruje nimi: wstrzymanie, wznowienie, anulowanie i zmiana kolejności działają od razu.

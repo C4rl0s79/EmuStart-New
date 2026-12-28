@@ -50,3 +50,13 @@ TEST_CASE("Pad: drazek - martwa strefa, os dominujaca, powtarzanie", "[fast][cli
     CHECK(steps > 40);
     CHECK(steps < 60);
 }
+
+TEST_CASE("Pad: prawy drazek przewija tym szybciej, im mocniej wychylony", "[fast][client]") {
+    using es::ui::scroll_of;
+    CHECK(scroll_of(0) == 0.0);
+    CHECK(scroll_of(-7999) == 0.0);
+    CHECK(scroll_of(12000) > 0.0);
+    CHECK(scroll_of(12000) < scroll_of(24000));
+    CHECK(scroll_of(32767) == 1.0);
+    CHECK(scroll_of(-32768) == -1.0);
+}

@@ -256,7 +256,8 @@ void GamepadInput::poll() {
             case SDL_EVENT_GAMEPAD_REMOVED:
                 changed = true;
                 lt_ = rt_ = {};
-                pad_x_ = pad_y_ = x_ = y_ = 0;  // odłączony w trakcie trzymania nie przewija bez końca
+                pad_x_ = pad_y_ = x_ = y_ = scroll_ =
+                    0;  // odłączony w trakcie trzymania nie przewija bez końca
                 if (SDL_Gamepad* g = SDL_GetGamepadFromID(e.gdevice.which); g != nullptr) {
                     SDL_CloseGamepad(g);
                 }
@@ -279,6 +280,8 @@ void GamepadInput::poll() {
                     x_ = e.gaxis.value;
                 } else if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
                     y_ = e.gaxis.value;
+                } else if (e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHTY) {
+                    scroll_ = e.gaxis.value;
                 } else if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER && lt_.update(e.gaxis.value)) {
                     send(PadAction::zoom_out);
                 } else if (e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER && rt_.update(e.gaxis.value)) {
@@ -296,6 +299,13 @@ void GamepadInput::poll() {
         publish_buttons();
     }
     repeat();
+    // Przycięte okno nie przeskakuje potem o cały ekran.
+    const double seconds =
+        scroll_clock_.isValid() ? std::min(0.1, static_cast<double>(scroll_clock_.elapsed()) / 1000.0) : 0.0;
+    scroll_clock_.start();
+    if (const double s = scroll_of(scroll_); s != 0.0 && QGuiApplication::focusWindow() != nullptr) {
+        emit scrolled(s * seconds);
+    }
 #endif
 }
 

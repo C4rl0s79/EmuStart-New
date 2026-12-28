@@ -174,6 +174,35 @@ Item {
             compare(area.contentY, 0)
         }
 
+        // 8-67: w TV krzyżak tylko wybiera przyciski, a opis przewija prawa gałka.
+        function test_right_stick_scrolls_description() {
+            AppState.tv = true
+            var lines = []
+            for (var i = 0; i < 80; ++i) lines.push("Linia opisu numer " + i)
+            var page = details({gameId: "gog:5", package: "gog:7", state: "none", description: lines.join("\n")}, false)
+            tryVerify(function () { return findChild(page, "install").activeFocus })
+            var area = findChild(page, "descriptionArea")
+            tryVerify(function () { return area.scrollable })
+            for (i = 0; i < 6; ++i) keyClick(Qt.Key_Down)
+            compare(area.contentY, 0)
+            AppState.setSetting("look.scroll_speed", "slow")
+            for (i = 0; i < 100; ++i) AppState.scrolled(0.001)  // ułamki piksela się sumują
+            var slow = area.contentY
+            verify(slow > 0)
+            AppState.scrolled(-1)
+            compare(area.contentY, 0)
+            AppState.setSetting("look.scroll_speed", "fast")
+            for (i = 0; i < 100; ++i) AppState.scrolled(0.001)
+            verify(area.contentY > 3 * slow)
+            var before = area.contentY
+            page.picking = "collections"
+            AppState.scrolled(0.1)
+            compare(area.contentY, before)  // otwarte okno zasłania opis
+            page.picking = ""
+            AppState.setSetting("look.scroll_speed", "normal")
+            AppState.tv = false
+        }
+
         function test_facts_panel() {
             // 5c-17: studio, wydawca, data (po polsku), gatunki; brakujące pola pominięte.
             var page = details({gameId: "gog:5", package: "gog:7", state: "none", description: "", developer: "Techland",

@@ -74,6 +74,14 @@ private:
     bool down_ = false;
 };
 
+// Prawy drążek przewija tekst: −1…1, im mocniej wychylony, tym szybciej.
+[[nodiscard]] constexpr double scroll_of(std::int16_t value) noexcept {
+    constexpr int kDead = 8000;
+    const int v = value;
+    const int size = (v < 0 ? -v : v) - kDead;
+    return size <= 0 ? 0.0 : (v < 0 ? -1.0 : 1.0) * std::min(1.0, size / double{32767 - kDead});
+}
+
 // Kierunek z drążka albo krzyżaka: od razu, potem po `kDelay` powtarzanie coraz szybciej, od `kRepeat` do
 // `kFastest` (6b-18). Ruch po przekątnej wybiera oś o większym wychyleniu.
 class StickRepeat {
