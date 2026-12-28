@@ -67,7 +67,8 @@ bool in_bytes(const QString& kind, const QString& phase) {
     return kind == QStringLiteral("client_release_check") ||
            (kind == QStringLiteral("launchbox_sync") && phase == QStringLiteral("download")) ||
            ((kind == QStringLiteral("gog_ingest") || kind == QStringLiteral("rom_index")) &&
-            (phase == QStringLiteral("chunks") || phase == QStringLiteral("extras")));
+            (phase == QStringLiteral("chunks") || phase == QStringLiteral("extras") ||
+             phase == QStringLiteral("checksums")));
 }
 
 QString amount_text(qint64 v, bool bytes, const QLocale& pl) {

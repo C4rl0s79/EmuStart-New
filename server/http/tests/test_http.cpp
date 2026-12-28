@@ -1018,6 +1018,14 @@ TEST_CASE("API 6b-6: runtime/packages (RuntimeSet/ETag), games/runtime?variant, 
     CHECK(rom_index().result_int() == 409);
     state = {es::srv::emu::RomReadiness::ready, 0, 0, {}};
     CHECK(rom_index().result_int() == 404);
+    // Pliki wprost (8-42): plik bez folderu na dysku, zły i nieznany numer wersji.
+    const auto direct = [&](const std::string& rom) {
+        return call_rt(bhttp::verb::get, "/api/v1/packages/rom:101/index?rom=" + rom).result_int();
+    };
+    CHECK(direct("files") == 404);
+    CHECK(direct("abc") == 422);
+    CHECK(direct(std::string(80, 'z')) == 422);
+    CHECK(direct(std::string(15, '0') + "9" + std::string(64, 'a')) == 410);
     asked = 0;
     CHECK(call_rt(bhttp::verb::get, "/api/v1/packages/gog:101/index").result_int() == 404);
     CHECK(asked == 0);

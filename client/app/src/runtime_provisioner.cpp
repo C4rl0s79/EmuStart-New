@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <thread>
 #include <utility>
 
 namespace es::cli::app {
@@ -230,36 +229,6 @@ ClientResult<void> RuntimeProvisioner::put_choice(const std::string& path, std::
     return {};
 }
 
-ClientResult<void> RuntimeProvisioner::wait_ready(const std::string& package_id,
-                                                  const InstallOptions& options) {
-    bool announced = false;
-    while (true) {
-        auto res = get(*session_, "/api/v1/packages/" + package_id + "/index");
-        if (!res) {
-            return std::unexpected(std::move(res.error()));
-        }
-        if (res->result_int() == 200) {
-            return {};
-        }
-        if (res->result_int() != 202) {
-            return refused(*res, "pliki gry");
-        }
-        if (options.stage && !announced) {
-            options.stage("Serwer przygotowuje pliki gry");
-            announced = true;
-        }
-        for (int i = 0; i < 10; ++i) {  // sekunda przerwy, anulowanie od razu
-            if (options.cancel && options.cancel()) {
-                return fail(ClientErrc::cancelled, "przerwane na żądanie");
-            }
-            if (options.pause && options.pause()) {
-                return fail(ClientErrc::paused, "wstrzymane");
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        }
-    }
-}
-
 ClientResult<void> RuntimeProvisioner::install_game(const api::RuntimeResolution& runtime,
                                                     const InstallOptions& options) {
     std::vector<std::string> parts = runtime.bios;
@@ -277,9 +246,6 @@ ClientResult<void> RuntimeProvisioner::install_game(const api::RuntimeResolution
         return std::unexpected(state.error());
     }
     if (*state != std::optional<std::string>("installed")) {
-        if (auto r = wait_ready(runtime.rom, options); !r) {
-            return r;
-        }
         if (options.stage) {
             options.stage("Instalacja");
         }

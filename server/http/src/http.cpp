@@ -11,6 +11,7 @@
 
 #include <boost/beast/http/field.hpp>
 #include <boost/json.hpp>
+#include <share.h>
 
 #include <algorithm>
 #include <cctype>
@@ -1029,6 +1030,68 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             const auto pkg = decode_once(m->param("pkg").value_or(""));
             if (!pkg) {
                 return problem(ErrorCode::validation_failed, "pkg");
+            }
+            if (emu_db_ && pkg->starts_with("rom:") && query.starts_with("rom=")) {
+                const auto variant = parse_id(std::string_view(*pkg).substr(4));
+                if (!variant) {
+                    return problem(ErrorCode::validation_failed, "variant");
+                }
+                const auto wanted = query.substr(4);
+                std::int64_t object = 0;
+                if (wanted != "files") {
+                    if (wanted.size() != 80) {
+                        return problem(ErrorCode::validation_failed, "ROM version");
+                    }
+                    const auto hex = wanted.substr(0, 16);
+                    const auto [end, error] =
+                        std::from_chars(hex.data(), hex.data() + hex.size(), object, 16);
+                    if (error != std::errc{} || end != hex.data() + hex.size() || object <= 0) {
+                        return problem(ErrorCode::validation_failed, "ROM object");
+                    }
+                }
+                const auto files = emu::rom_files(*emu_db_, *variant, object);
+                if (!files) {
+                    return problem(ErrorCode::internal);
+                }
+                if (files->empty()) {
+                    return problem(object ? ErrorCode::version_gone : ErrorCode::not_found);
+                }
+                boost::json::array listing;
+                for (const auto& f : *files) {
+                    if (f.path.empty()) {
+                        return problem(ErrorCode::not_found);
+                    }
+                    const auto version = f.version();
+                    if (wanted == "files") {
+                        listing.emplace_back(
+                            boost::json::object{{"path", f.pkg_path},
+                                                {"size", f.size},
+                                                {"version", version},
+                                                {"sha256", f.sha256 ? crypto::to_hex(*f.sha256) : ""}});
+                    } else if (wanted == version) {
+                        infra::ChunkFile file;
+                        const bool current = app::DbLock::unlocked([&] {
+                            // Blokada zapisu do końca wysyłania: plik nie zmieni się po sprawdzeniu.
+                            file.in = std::make_unique<std::ifstream>(f.path, std::ios::binary, _SH_DENYWR);
+                            return *file.in && f.unchanged();
+                        });
+                        if (!current) {
+                            return problem(ErrorCode::conflict,
+                                           "plik gry zmienił się od ostatniego skanu. Uruchom skanowanie "
+                                           "gier w panelu serwera.");
+                        }
+                        Response res{bhttp::status::ok, 11};
+                        res.set(bhttp::field::accept_ranges, "bytes");
+                        res.set(bhttp::field::content_type, "application/octet-stream");
+                        res.set(bhttp::field::cache_control, "private, no-store");
+                        return send_file(req, std::move(res), std::move(file), f.size, stream);
+                    }
+                }
+                if (wanted != "files") {
+                    return problem(ErrorCode::version_gone);
+                }
+                return json_response(bhttp::status::ok, boost::json::serialize(boost::json::object{
+                                                            {"rom", *pkg}, {"files", std::move(listing)}}));
             }
             if (rom_state_ && api::package_kind_of(*pkg) == api::PackageKind::rom) {
                 if (auto wait = rom_not_ready(rom_state_, *pkg)) {

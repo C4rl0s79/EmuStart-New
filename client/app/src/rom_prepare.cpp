@@ -100,6 +100,15 @@ std::expected<PreparedRom, std::string> unpack(const RomSource& s, const fs::pat
             sizes[files.back()] = e.size;
         }
     }
+    if (s.snes_msu1) {
+        std::erase_if(files, [](const std::string& file) {
+            const auto ext = ext_of(file);
+            return ext != "sfc" && ext != "smc";
+        });
+        if (files.empty()) {
+            return std::unexpected("w archiwum SNES MSU-1 nie ma pliku gry .sfc lub .smc");
+        }
+    }
     std::vector<std::string> picked = pick_roms(files, s.exts);
     if (picked.empty()) {
         if (files.size() != 1) {
@@ -191,7 +200,7 @@ std::vector<std::string> pick_roms(const std::vector<std::string>& files,
 std::expected<PreparedRom, std::string> prepare_rom(const RomSource& s) {
     const fs::path main = s.dir / common::path_of(s.entry);
     const std::string ext = ext_of(s.entry);
-    if ((ext == "zip" || ext == "7z") && !s.arcade && s.disc_count == 1) {
+    if ((ext == "zip" || ext == "7z") && !s.arcade && (s.snes_msu1 || s.disc_count == 1)) {
         const auto entries =
             archive::ArchiveExtractor(s.extractor).list(main, std::chrono::milliseconds(120'000));
         if (!entries) {
@@ -203,7 +212,7 @@ std::expected<PreparedRom, std::string> prepare_rom(const RomSource& s) {
         }
         // RetroArch czyta archiwum sam, ale wyjmuje z niego tylko ROM: paczka z plikami towarzyszącymi
         // (muzyka MSU-1) musi leżeć rozpakowana w jednym folderze.
-        if (count > 1 || !emu_zip_native(s.emulator)) {
+        if (s.snes_msu1 || count > 1 || !emu_zip_native(s.emulator)) {
             return unpack(s, main, *entries);
         }
         return PreparedRom{main, {}};

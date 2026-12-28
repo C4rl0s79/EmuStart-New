@@ -1247,10 +1247,18 @@ paths:
         i porównuje z ETag oraz z X-Es-Index-Sha256 (łańcuch zaufania, ARCHITECTURE §2). Pakiet bez wersji current → 404.
         Identyfikator pakietu zawiera dwukropek; dopuszczalny literalnie i jako %3A (dekodowany raz). Pakiet rom:<id>,
         którego pliku nie da się odczytać → 409 conflict z opisem; brak plików na serwerze → 404.
+        Pliki gry wprost, bez pakietu (8-42, tylko rom:<id>): `rom=files` zwraca `RomFileList`, a `rom=<version>` bajty
+        jednego pliku z listy (`application/octet-stream`, `Range` → 206, zły zakres → 416). Plik zmieniony od skanu →
+        409, wersja spoza bieżącej listy → 410 version_gone.
       x-es-requires: {auth: bearer}
-      x-es-errors: [unauthorized, not_found, conflict, validation_failed, rate_limited]
+      x-es-errors: [unauthorized, not_found, conflict, version_gone, validation_failed, rate_limited]
       parameters:
         - $ref: '#/components/parameters/PackageIdPath'
+        - name: rom
+          in: query
+          required: false
+          schema: {type: string, pattern: '^(files|[0-9a-f]{80})$'}
+        - $ref: '#/components/parameters/Range'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -1261,7 +1269,10 @@ paths:
             Cache-Control: {$ref: '#/components/headers/CacheControlNoCache'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/EsIndex'}
+              schema:
+                anyOf: [{$ref: '#/components/schemas/EsIndex'}, {$ref: '#/components/schemas/RomFileList'}]
+            application/octet-stream:
+              schema: {type: string, format: binary}
         '202':
           description: >-
             Tylko rom:<id>: serwer liczy sumy plików gry (pierwsze żądanie albo pliki się zmieniły). Powtórz żądanie po
@@ -1278,10 +1289,19 @@ paths:
                   state: {type: string, const: preparing}
                   done: {$ref: '#/components/schemas/Bytes'}
                   total: {$ref: '#/components/schemas/Bytes'}
+        '206':
+          description: Fragment pliku gry (`rom=<version>` z nagłówkiem Range)
+          headers:
+            Content-Range: {$ref: '#/components/headers/ContentRange'}
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
         '304': {$ref: '#/components/responses/NotModified'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/VersionGone'}
+        '416': {$ref: '#/components/responses/RangeNotSatisfiable'}
         '422': {$ref: '#/components/responses/Unprocessable'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
@@ -2712,6 +2732,23 @@ components:
         signature: {type: string, pattern: '^[0-9a-f]{128}$'}
 
     # ---------------- pakiety (dokumenty kanoniczne, pełne reguły w es-manifest-v1)
+    RomFileList:
+      type: object
+      description: Pliki jednej wersji gry z ROM-u (8-42)
+      required: [rom, files]
+      properties:
+        rom: {$ref: '#/components/schemas/PackageId'}
+        files:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [path, size, version, sha256]
+            properties:
+              path: {type: string}
+              size: {$ref: '#/components/schemas/Bytes'}
+              version: {type: string, pattern: '^[0-9a-f]{80}$'}
+              sha256: {type: string, description: puste = serwer jeszcze nie policzył}
     EsIndex:
       type: object
       description: Kanoniczny EsIndex v1 (es-manifest-v1 §2, §4, §8). Walidację wykonuje libs/manifest.

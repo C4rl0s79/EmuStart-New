@@ -64,8 +64,6 @@ private:
                                                                    std::optional<std::int64_t> variant);
     [[nodiscard]] ClientResult<void> fetch(const std::string& package_id, const std::string& rel_dir,
                                            const InstallOptions& options);
-    // Czeka, aż serwer policzy sumy plików ROM-u (202 → 200).
-    [[nodiscard]] ClientResult<void> wait_ready(const std::string& package_id, const InstallOptions& options);
 
     Session* session_;
     PackageInstaller* installer_;

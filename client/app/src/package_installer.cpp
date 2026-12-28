@@ -1,5 +1,6 @@
 #include "es/cli/app/package_installer.hpp"
 
+#include "es/api/dto.hpp"
 #include "es/cli/app/gog_script.hpp"
 #include "es/cli/infra/package_files.hpp"
 #include "es/common/error_text.hpp"
@@ -204,12 +205,87 @@ fs::path with_suffix(const fs::path& target, const char* suffix) {
 
 // Bieżąca wersja pakietu: indeks (T-41), wybrane jednostki (R3-02), manifest M′ zapisany w <root>/data.
 struct Resolved {
+    std::vector<std::string> versions;  // direct ROM only, in server order
     mf::EsIndex index;
     crypto::Sha256Digest index_sha{};
     std::string chunks_url;  // `/api/v1/packages/{pkg}/v/{index}/chunks/`
     mf::EsManifest manifest;
     crypto::Sha256Digest manifest_sha{};
 };
+
+constexpr const char* kBadListing = "Serwer podał nieprawidłową listę plików gry.";
+
+// Odmowa serwera przy plikach gry: powód z odpowiedzi, a bez niego kod.
+std::unexpected<ClientError> rom_refused(const net::Response& res) {
+    const auto p = api::parse_problem(res.body());
+    return fail(ClientErrc::protocol,
+                "Pliki gry: " + (p && p->detail ? *p->detail
+                                                : "serwer odpowiedział " + std::to_string(res.result_int())));
+}
+
+// A ROM listing contains only file metadata. Reuse the installer's local file bookkeeping,
+// but never parse it as a GOG manifest or request units/chunks.
+ClientResult<Resolved> direct_listing(const boost::json::object& obj, const std::string& package) {
+    const auto* id = obj.if_contains("rom");
+    const auto* files = obj.if_contains("files");
+    if (!id || !id->is_string() || id->as_string() != std::string_view(package) || !files ||
+        !files->is_array() || files->as_array().empty()) {
+        return fail(ClientErrc::protocol, kBadListing);
+    }
+    Resolved r;
+    r.index.package_kind = api::PackageKind::rom;
+    r.index.install_dir = package.substr(4);
+    std::set<std::string> names;
+    crypto::Sha256 snapshot;
+    snapshot.update(package);
+    for (const auto& entry : files->as_array()) {
+        if (!entry.is_object()) {
+            return fail(ClientErrc::protocol, kBadListing);
+        }
+        const auto& row = entry.as_object();
+        const auto* path = row.if_contains("path");
+        const auto* size = row.if_contains("size");
+        const auto* version = row.if_contains("version");
+        const auto* sha = row.if_contains("sha256");
+        if (!path || !path->is_string() || !size || !size->is_int64() || size->as_int64() < 0 || !version ||
+            !version->is_string() || version->as_string().size() != 80 ||
+            !crypto::from_hex(version->as_string()) || !sha || !sha->is_string()) {
+            return fail(ClientErrc::protocol, kBadListing);
+        }
+        mf::File f;
+        f.path = path->as_string();
+        const auto safe = common::safe_rel(f.path);
+        const auto key = mf::fold_path(f.path);
+        if (!safe || *safe != f.path || !key || !names.insert(*key).second ||
+            !names.insert(*key + ".es-part").second || !names.insert(*key + ".es-new").second) {
+            return fail(ClientErrc::protocol, kBadListing);
+        }
+        f.size = static_cast<std::uint64_t>(size->as_int64());
+        if (f.size > static_cast<std::uint64_t>(INT64_MAX) - r.manifest.size) {
+            return fail(ClientErrc::protocol, kBadListing);
+        }
+        if (!sha->as_string().empty()) {
+            auto digest = crypto::sha256_from_hex(sha->as_string());
+            if (!digest) {
+                return fail(ClientErrc::protocol, kBadListing);
+            }
+            f.sha256 = *digest;
+        }
+        r.versions.emplace_back(version->as_string());
+        snapshot.update(r.versions.back());
+        r.manifest.size += f.size;
+        r.manifest.files.push_back(std::move(f));
+    }
+    for (const auto& name : names) {
+        for (auto pos = name.find('/'); pos != std::string::npos; pos = name.find('/', pos + 1)) {
+            if (names.contains(name.substr(0, pos))) {
+                return fail(ClientErrc::protocol, kBadListing);
+            }
+        }
+    }
+    r.index_sha = snapshot.finalize();
+    return r;
+}
 
 ClientResult<mf::EsIndex> fetch_index(Session& session, const std::string& package_id) {
     auto body = get(session, "/api/v1/packages/" + package_id + "/index");
@@ -226,11 +302,57 @@ ClientResult<mf::EsIndex> fetch_index(Session& session, const std::string& packa
     return std::move(*index);
 }
 
+// An older server ignores the query and may return 202 before serving its legacy index.
+ClientResult<std::string> rom_listing(Session& session, const std::string& package,
+                                      const InstallOptions& options) {
+    bool announced = false;
+    for (;;) {
+        auto res = session.send(net::Request{boost::beast::http::verb::get,
+                                             "/api/v1/packages/" + package + "/index?rom=files",
+                                             {},
+                                             std::nullopt});
+        if (!res) {
+            return std::unexpected(std::move(res.error()));
+        }
+        if (res->result_int() == 200) {
+            if (announced && options.stage) {
+                options.stage("Instalacja");
+            }
+            return std::move(res->body());
+        }
+        if (res->result_int() != 202) {
+            return rom_refused(*res);
+        }
+        if (!announced && options.stage) {
+            options.stage("Serwer przygotowuje pliki gry");
+            announced = true;
+        }
+        for (int i = 0; i < 20; ++i) {
+            if (options.cancel && options.cancel()) {
+                return fail(ClientErrc::cancelled, "Anulowano");
+            }
+            if (options.pause && options.pause()) {
+                return fail(ClientErrc::paused, "Wstrzymano");
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    }
+}
+
 ClientResult<Resolved> resolve(Session& session, const infra::ClientRoot& root, const std::string& package_id,
-                               const mf::Selection& selection) {
-    auto index_body = get(session, "/api/v1/packages/" + package_id + "/index");
+                               const mf::Selection& selection, const InstallOptions& options = {}) {
+    const bool rom = package_id.starts_with("rom:");
+    auto index_body = rom ? rom_listing(session, package_id, options)
+                          : get(session, "/api/v1/packages/" + package_id + "/index");
     if (!index_body) {
         return std::unexpected(std::move(index_body.error()));
+    }
+    if (rom) {
+        boost::system::error_code ec;
+        const auto body = boost::json::parse(*index_body, ec);
+        if (!ec && body.is_object() && body.as_object().contains("rom")) {
+            return direct_listing(body.as_object(), package_id);
+        }
     }
     Resolved r;
     r.index_sha = crypto::sha256(*index_body);
@@ -346,6 +468,123 @@ struct ChunkResume {
     std::vector<std::uint8_t> bitmap;
     std::function<void(const std::vector<std::uint8_t>&)> save;
 };
+
+// Only the contiguous prefix is resumable. A local checkpoint protects partial files even
+// when the background scanner has not yet supplied the whole-file SHA-256.
+ClientResult<void> download_rom(Session& session, const std::string& package, const std::string& version,
+                                mf::File& file, const fs::path& tmp, const fs::path& dir,
+                                const InstallOptions& options, Progress& progress, ChunkResume& resume) {
+    if (auto safe = no_reparse(dir, tmp); !safe) {
+        return safe;
+    }
+    std::error_code ec;
+    fs::create_directories(tmp.parent_path(), ec);
+    if (ec) {
+        return fail(ClientErrc::disk, common::error_text(ec));
+    }
+    constexpr std::uint64_t window = 4U << 20U;
+    crypto::Sha256Digest checkpoint{};
+    crypto::Sha256 whole;
+    const auto absorb = [&](std::string_view data) {
+        whole.update(data);
+        crypto::Sha256 chain;
+        chain.update(checkpoint);
+        chain.update(data);
+        checkpoint = chain.finalize();
+    };
+    const auto interrupted = [&]() -> ClientResult<void> {
+        if (options.cancel && options.cancel()) {
+            return fail(ClientErrc::cancelled, "Anulowano");
+        }
+        if (options.pause && options.pause()) {
+            return fail(ClientErrc::paused, "Wstrzymano");
+        }
+        return {};
+    };
+    std::uint64_t offset = 0;
+    if (resume.bitmap.size() == checkpoint.size() && fs::exists(tmp, ec)) {
+        const std::uint64_t size = infra::size_of(tmp).value_or(UINT64_MAX);
+        if (size <= file.size && (size == file.size || size % window == 0)) {
+            std::ifstream prior(tmp, std::ios::binary);
+            std::string data(window, char{});
+            while (offset < size) {
+                if (auto state = interrupted(); !state) {
+                    return state;
+                }
+                const auto n = std::min(window, size - offset);
+                if (!prior.read(data.data(), static_cast<std::streamsize>(n))) {
+                    break;
+                }
+                absorb(std::string_view(data.data(), n));
+                offset += n;
+            }
+            if (offset != size || !std::ranges::equal(checkpoint, resume.bitmap)) {
+                offset = 0;
+                whole = crypto::Sha256{};
+                checkpoint = {};
+            }
+        }
+    }
+    if (!offset) {
+        fs::remove(tmp, ec);
+    }
+    auto out = offset ? infra::OffsetFile::open_existing(tmp) : infra::OffsetFile::create(tmp);
+    if (!out) {
+        return fail(ClientErrc::disk, out.error());
+    }
+    progress.done += offset;
+    while (offset < file.size) {
+        if (auto state = interrupted(); !state) {
+            return state;
+        }
+        const auto n = std::min(window, file.size - offset);
+        const auto range = std::format("{}-{}", offset, offset + n - 1);
+        auto res =
+            session.send(net::Request{boost::beast::http::verb::get,
+                                      std::format("/api/v1/packages/{}/index?rom={}", package, version),
+                                      {},
+                                      std::nullopt,
+                                      std::format("bytes={}", range)});
+        if (!res) {
+            return std::unexpected(std::move(res.error()));
+        }
+        if (res->result_int() == 410) {
+            return fail(ClientErrc::version_gone,
+                        "Pliki tej gry właśnie zmieniły się na serwerze. Spróbuj ponownie za chwilę.");
+        }
+        if (res->result_int() != 206) {
+            return rom_refused(*res);
+        }
+        if (res->body().size() != n || (*res)[boost::beast::http::field::content_range] !=
+                                           std::format("bytes {}/{}", range, file.size)) {
+            return fail(ClientErrc::protocol, "Serwer wysłał inny fragment pliku niż zamówiony.");
+        }
+        if (auto write = out->write_at(offset, as_u8(res->body())); !write) {
+            return fail(ClientErrc::disk, write.error());
+        }
+        absorb(res->body());
+        offset += n;
+        progress.done += n;
+        resume.save(std::vector<std::uint8_t>(checkpoint.begin(), checkpoint.end()));
+        if (options.fetched) {
+            options.fetched(n);
+        }
+        if (options.progress) {
+            options.progress(progress.done, progress.total);
+        }
+    }
+    if (auto finished = out->finish(file.size); !finished) {
+        return fail(ClientErrc::disk, finished.error());
+    }
+    const auto digest = whole.finalize();
+    if (file.sha256 != crypto::Sha256Digest{} && file.sha256 != digest) {
+        fs::remove(tmp, ec);
+        return fail(ClientErrc::protocol,
+                    "Pobrany plik gry jest uszkodzony (niezgodna suma). Pobierz grę ponownie.");
+    }
+    file.sha256 = digest;
+    return {};
+}
 
 bool bit(const std::vector<std::uint8_t>& bitmap, std::size_t i) {
     return i / 8 < bitmap.size() && ((bitmap[i / 8] >> (i % 8)) & 1U) != 0;
@@ -562,6 +801,25 @@ ClientResult<std::pair<infra::InstalledPackage, mf::EsManifest>> load_installed(
     if (!bytes) {
         return fail(ClientErrc::disk, bytes.error());
     }
+    if (package_id.starts_with("rom:")) {
+        boost::system::error_code ec;
+        const auto body = boost::json::parse(*bytes, ec);
+        if (!ec && body.is_object() && body.as_object().contains("rom")) {
+            // Copies of a local installation may share the same content-addressed receipt.
+            const auto& source = body.as_object().at("rom");
+            if (!source.is_string() || !source.as_string().starts_with("rom:")) {
+                return fail(ClientErrc::storage, "spis plików zainstalowanej gry jest uszkodzony");
+            }
+            auto listing = direct_listing(body.as_object(), std::string(source.as_string()));
+            if (!listing) {
+                return std::unexpected(listing.error());
+            }
+            if (listing->index_sha != (*found)->index_sha256) {
+                return fail(ClientErrc::storage, "spis plików zainstalowanej gry nie zgadza się z zapisem");
+            }
+            return std::pair{std::move(**found), std::move(listing->manifest)};
+        }
+    }
     auto m = mf::parse_manifest(*bytes);
     if (!m) {
         return from_manifest(m.error(), "manifest instalacji");
@@ -588,7 +846,7 @@ ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
     if (!requested_dir.empty() && !safe_dir(requested_dir)) {
         return fail(ClientErrc::protocol, "katalog pakietu: niedozwolona ścieżka");
     }
-    auto r = resolve(*session_, root_, package_id, selection);
+    auto r = resolve(*session_, root_, package_id, selection, options);
     if (!r) {
         return std::unexpected(std::move(r.error()));
     }
@@ -598,7 +856,14 @@ ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
     if (!safe_dir(rel_dir)) {
         return fail(ClientErrc::protocol, "katalog instalacji z indeksu poza <root>");
     }
-    const mf::Plan plan = mf::diff(mf::EsManifest{}, r->manifest);
+    mf::Plan plan;
+    if (r->versions.empty()) {
+        plan = mf::diff(mf::EsManifest{}, r->manifest);
+    } else {
+        for (const auto& file : r->manifest.files) {
+            plan.add.push_back({file, {}});
+        }
+    }
     const infra::InstalledPackage record{package_id,      std::string(api::to_string(r->index.package_kind)),
                                          rel_dir,         r->index_sha,
                                          r->manifest_sha, selection_json(selection),
@@ -611,6 +876,19 @@ ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
     auto done = store_.done_files(*job);
     if (!done) {
         return from_db(done.error());
+    }
+    for (std::size_t i = 0; i < r->versions.size(); ++i) {
+        mf::File& f = r->manifest.files[i];
+        if (f.sha256 != crypto::Sha256Digest{}) {
+            continue;
+        }
+        auto known = store_.done_digest(*job, static_cast<std::int64_t>(i));
+        if (!known) {
+            return from_db(known.error());
+        }
+        if (*known) {
+            f.sha256 = plan.add[i].target.sha256 = **known;
+        }
     }
     const fs::path dir = root_.root / common::path_of(rel_dir).make_preferred();
 
@@ -701,7 +979,10 @@ ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
             // Błąd zapisu bitmapy nie przerywa pobierania: najwyżej wznowienie pobierze więcej.
             [[maybe_unused]] const auto saved = store_.save_partial(*job, file_idx, fp.target.path, bitmap);
         };
-        auto built = build_file(*session_, *r, fp, part, dir, options, progress, &resume);
+        auto built = r->versions.empty()
+                         ? build_file(*session_, *r, fp, part, dir, options, progress, &resume)
+                         : download_rom(*session_, package_id, r->versions[todo_idx[k]],
+                                        r->manifest.files[todo_idx[k]], part, dir, options, progress, resume);
         if (!built && built.error().code == ClientErrc::cancelled) {
             return cancelled();
         }
@@ -717,11 +998,32 @@ ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
             return fail(ClientErrc::disk,
                         "zmiana nazwy " + fp.target.path + ": " + es::common::error_text(ec));
         }
+        if (!r->versions.empty()) {
+            const auto& sha = r->manifest.files[todo_idx[k]].sha256;
+            resume.save({sha.begin(), sha.end()});
+        }
         if (auto d = store_.file_done(*job, static_cast<std::int64_t>(todo_idx[k]), fp.target.path); !d) {
             return from_db(d.error());
         }
     }
-    if (auto f = store_.finish(package_id, *job, now_ms()); !f) {
+    if (!r->versions.empty()) {
+        boost::json::array files;
+        for (std::size_t i = 0; i < r->versions.size(); ++i) {
+            const auto& file = r->manifest.files[i];
+            files.emplace_back(boost::json::object{{"path", file.path},
+                                                   {"size", file.size},
+                                                   {"version", r->versions[i]},
+                                                   {"sha256", crypto::to_hex(file.sha256)}});
+        }
+        const auto receipt =
+            boost::json::serialize(boost::json::object{{"rom", package_id}, {"files", std::move(files)}});
+        r->manifest_sha = crypto::sha256(receipt);
+        if (auto saved = infra::save_manifest(root_.data(), crypto::to_hex(r->manifest_sha), receipt);
+            !saved) {
+            return fail(ClientErrc::disk, saved.error());
+        }
+    }
+    if (auto f = store_.finish(package_id, *job, now_ms(), &r->manifest_sha); !f) {
         return from_db(f.error());
     }
     return {};
@@ -919,6 +1221,8 @@ ClientResult<api::UpdateCheckResponse> PackageInstaller::check() {
     if (!list) {
         return from_db(list.error());
     }
+    // ROM versions are selected by runtime resolution, not by the GOG update service.
+    std::erase_if(*list, [](const auto& pkg) { return pkg.package_id.starts_with("rom:"); });
     api::UpdateCheckResponse all;
     for (std::size_t from = 0; from < list->size(); from += api::kMaxUpdateCheckItems) {
         api::UpdateCheckRequest req;
@@ -970,6 +1274,10 @@ ClientResult<std::vector<mf::File>> PackageInstaller::available_files(const std:
 
 ClientResult<void> PackageInstaller::update_once(const std::string& package_id, const InstallOptions& options,
                                                  const mf::Selection* chosen) {
+    if (package_id.starts_with("rom:")) {
+        return fail(ClientErrc::protocol,
+                    "Gry z ROM-ów nie aktualizuje się w miejscu: usuń ją i pobierz ponownie.");
+    }
     auto pkg = load_installed(store_, root_, package_id);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));

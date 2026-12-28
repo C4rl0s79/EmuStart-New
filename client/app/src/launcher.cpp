@@ -723,6 +723,7 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     source.files = names(rom->second);
     source.exts = runtime.launch_profile.exts;
     source.arcade = runtime.launch_profile.set.has_value();
+    source.snes_msu1 = runtime.system_id == "snesmsu1";
     source.disc_count = runtime.launch_profile.disc_count;
     source.emulator = common::utf8_of(req.emulator_exe.filename());
     source.work_dir = work;

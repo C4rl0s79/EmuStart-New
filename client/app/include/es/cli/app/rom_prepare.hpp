@@ -17,6 +17,7 @@ struct RomSource {
     std::vector<std::string> files;  // pliki pakietu względem `dir`
     std::vector<std::string> exts;   // rozszerzenia gier systemu, małymi literami, bez kropki
     bool arcade = false;             // zestaw z automatu: ZIP zostaje ZIP-em
+    bool snes_msu1 = false;          // zawsze rozpakuj ZIP razem z muzyką, także dla RetroArch
     int disc_count = 1;
     std::string emulator;  // nazwa pliku emulatora
     std::filesystem::path work_dir;

@@ -39,9 +39,10 @@ std::string_view job_kind_text(ServerJobKind kind) noexcept {
 }
 
 std::string_view job_phase_text(std::string_view phase) noexcept {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 17> kPhases{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 18> kPhases{{
         {"scan", "katalogi"},
         {"content", "treść chunków"},
+        {"checksums", "sumy kontrolne"},
         {"freeze", "przygotowanie listy"},
         {"delete", "usuwanie"},
         {"owned", "lista gier"},

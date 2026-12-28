@@ -2,14 +2,17 @@
 
 #include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
+#include "es/crypto/hex.hpp"
 #include "es/manifest/manifest.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/emu/emu_package.hpp"
+#include "es/srv/emu/rom_indexer.hpp"
 
 #include <algorithm>
 #include <charconv>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <span>
 
@@ -22,22 +25,36 @@ namespace {
 constexpr std::string_view kTarget = "variant:";
 constexpr std::size_t kMaxFailed = 1000;
 
-struct RomFile {
-    std::string pkg_path;
-    std::int64_t object_id = 0;
-    std::optional<crypto::Sha256Digest> sha256;  // tylko przy stanie `ok`
-    std::uint64_t size = 0;
-    fs::path path;  // puste = pliku nie ma w korzeniu
-};
+}  // namespace
 
-std::expected<std::vector<RomFile>, std::string> rom_files(db::Database& db, std::int64_t variant_id) {
-    auto st = db.prepare(
+bool RomFile::unchanged() const {
+    const auto meta = inspect_ntfs_file(path);
+    return meta && !meta->is_reparse && meta->file_id == file_id && meta->vol_serial == volume &&
+           meta->size == size && meta->mtime_ns == mtime_ns;
+}
+
+std::string RomFile::version() const {
+    const auto identity = std::format("{}:{}:{}:{}:{}", volume, object_id, size, mtime_ns, pkg_path);
+    return std::format("{:016x}", object_id) + crypto::to_hex(crypto::sha256(identity));
+}
+
+std::expected<std::vector<RomFile>, std::string> rom_files(db::Database& db, std::int64_t variant_id,
+                                                           std::int64_t object_id) {
+    // Range reads start at the indexed object, even for games with thousands of files.
+    constexpr db::Sql all =
         "SELECT f.pkg_path, f.object_id, CASE WHEN o.state = 'ok' THEN o.sha256 END, o.size, r.path, "
-        "p.rel_path "
+        "p.rel_path, o.mtime_ns, o.vol_serial, o.file_id "
         "FROM rom_files f JOIN file_objects o ON o.id = f.object_id "
         "LEFT JOIN root_file_paths p ON p.object_id = o.id LEFT JOIN library_roots r ON r.id = p.root_id "
-        "WHERE f.variant_id = ?1 ORDER BY f.pkg_path");
-    if (!st || !st->bind_int(1, variant_id)) {
+        "WHERE f.variant_id = ?1 ORDER BY f.pkg_path";
+    constexpr db::Sql one =
+        "SELECT f.pkg_path, f.object_id, CASE WHEN o.state = 'ok' THEN o.sha256 END, o.size, r.path, "
+        "p.rel_path, o.mtime_ns, o.vol_serial, o.file_id "
+        "FROM rom_files f INDEXED BY rom_files_object JOIN file_objects o ON o.id = f.object_id "
+        "LEFT JOIN root_file_paths p ON p.object_id = o.id LEFT JOIN library_roots r ON r.id = p.root_id "
+        "WHERE f.variant_id = ?1 AND f.object_id = ?2 ORDER BY f.pkg_path";
+    auto st = db.prepare(object_id ? one : all);
+    if (!st || !st->bind_int(1, variant_id) || (object_id && !st->bind_int(2, object_id))) {
         return std::unexpected("pliki wersji: baza");
     }
     std::vector<RomFile> out;
@@ -55,6 +72,12 @@ std::expected<std::vector<RomFile>, std::string> rom_files(db::Database& db, std
         }
         RomFile f;
         f.pkg_path = std::move(pkg);
+        f.volume = static_cast<std::uint64_t>(st->column_int(7));
+        const auto id = st->column_blob(8);
+        if (id.size() == f.file_id.size()) {
+            std::memcpy(f.file_id.data(), id.data(), id.size());
+        }
+        f.mtime_ns = st->column_int(6);
         f.object_id = st->column_int(1);
         if (const auto sha = st->column_blob(2); sha.size() == crypto::Sha256Digest{}.size()) {
             f.sha256.emplace();
@@ -67,6 +90,8 @@ std::expected<std::vector<RomFile>, std::string> rom_files(db::Database& db, std
         out.push_back(std::move(f));
     }
 }
+
+namespace {
 
 // Pliki bieżącej wersji pakietu; nullopt = pakietu jeszcze nie ma.
 std::expected<std::optional<manifest::EsManifest>, std::string> current_files(db::Database& db,
@@ -106,25 +131,6 @@ std::optional<std::int64_t> rom_job_variant(std::string_view target) {
     return ec == std::errc{} && end == target.data() + target.size() ? std::optional(id) : std::nullopt;
 }
 
-std::expected<std::vector<std::int64_t>, std::string> stale_rom_packages(db::Database& db) {
-    auto st = db.prepare(
-        "SELECT DISTINCT f.variant_id FROM packages p "
-        "JOIN rom_files f ON f.variant_id = CAST(substr(p.id, 5) AS INTEGER) "
-        "JOIN file_objects o ON o.id = f.object_id WHERE p.kind = 'rom' AND o.state <> 'ok'");
-    std::vector<std::int64_t> out;
-    while (st) {
-        const auto row = st->step();
-        if (!row) {
-            break;
-        }
-        if (!*row) {
-            return out;
-        }
-        out.push_back(st->column_int(0));
-    }
-    return std::unexpected("pakiety ROM do odświeżenia: baza");
-}
-
 struct RomPackager::Build {
     struct Hashed {
         std::uint64_t size = 0;
@@ -141,7 +147,7 @@ struct RomPackager::Build {
     std::uint64_t done = 0;  // bajty wszystkich plików
 
     // Czyta najwyżej jeden chunk; błąd = plik niedostępny albo zmieniony w trakcie.
-    std::expected<void, std::string> advance(std::vector<char>& buffer) {
+    std::expected<void, std::string> advance(std::vector<char>& buffer, bool legacy = true) {
         const RomFile& f = files[hashed.size()];
         const auto broken = [&f](const char* why) {
             return std::unexpected("plik " + f.pkg_path + ": " + why);
@@ -165,7 +171,9 @@ struct RomPackager::Build {
             }
             const std::string_view piece(buffer.data(), n);
             whole.update(piece);
-            now.chunks.push_back({crypto::sha256(piece), read, n, n, api::ChunkCompression::none});
+            if (legacy) {
+                now.chunks.push_back({crypto::sha256(piece), read, n, n, api::ChunkCompression::none});
+            }
             read += n;
             done += n;
         }
@@ -184,6 +192,93 @@ struct RomPackager::Build {
 
 RomPackager::RomPackager(db::Database& db, infra::ContentStore& store) noexcept : db_(&db), store_(&store) {}
 RomPackager::~RomPackager() = default;
+
+std::expected<RomStep, std::string> RomPackager::checksum_step(std::int64_t now_ms,
+                                                               std::chrono::milliseconds budget) {
+    const auto more = [&] {
+        const std::uint64_t done = checksum_done_ + (checksum_ ? checksum_->done : 0);
+        return RomStep{false, done, std::max(checksum_total_, done)};
+    };
+    if (!checksum_) {
+        if (cursor_ == 0) {
+            auto sum = db_->prepare(
+                "SELECT COALESCE(SUM(size), 0) FROM file_objects WHERE state = 'changed' "
+                "AND id IN (SELECT object_id FROM rom_files)");
+            if (!sum || !sum->step().value_or(false)) {
+                return std::unexpected("sumy plików gier: baza");
+            }
+            checksum_done_ = 0;
+            checksum_total_ = static_cast<std::uint64_t>(sum->column_int(0));
+        }
+        auto q = db_->prepare(
+            "SELECT o.id, f.variant_id, o.size FROM file_objects o JOIN rom_files f ON f.object_id=o.id "
+            "WHERE o.state='changed' AND o.id>?1 ORDER BY o.id LIMIT 1");
+        if (!q || !q->bind_int(1, cursor_)) {
+            return std::unexpected("sumy plików gier: zapytanie");
+        }
+        const auto row = q->step();
+        if (!row) {
+            return std::unexpected("sumy plików gier: odczyt");
+        }
+        if (!*row) {
+            cursor_ = 0;
+            return RomStep{true, checksum_total_, checksum_total_};
+        }
+        cursor_ = q->column_int(0);
+        const auto size = static_cast<std::uint64_t>(q->column_int(2));
+        const auto files = rom_files(*db_, q->column_int(1), cursor_);
+        if (!files) {
+            return std::unexpected(files.error());
+        }
+        const auto file = std::ranges::find(*files, cursor_, &RomFile::object_id);
+        if (file == files->end() || file->path.empty()) {
+            checksum_done_ += size;
+            return more();
+        }
+        checksum_ = std::make_unique<Build>();
+        checksum_->files.push_back(*file);
+    }
+    auto& b = *checksum_;
+    const auto& file = b.files.front();
+    const auto valid = app::DbLock::unlocked([&] {
+        if (!b.in.is_open() && !file.unchanged()) {
+            return false;
+        }
+        std::vector<char> buffer(infra::ContentStore::kRootChunk);
+        const auto until = std::chrono::steady_clock::now() + budget;
+        do {
+            if (!b.advance(buffer, false)) {
+                return false;
+            }
+            if (!b.hashed.empty()) {
+                return file.unchanged();
+            }
+        } while (std::chrono::steady_clock::now() < until);
+        return true;
+    });
+    if (!valid) {
+        checksum_done_ += file.size;
+        checksum_.reset();  // zostaje `changed` do następnego skanu
+        return more();
+    }
+    if (b.hashed.empty()) {
+        return more();
+    }
+    auto update = db_->prepare(
+        "UPDATE file_objects SET sha256=?1, indexed_at=?2, state='ok' "
+        "WHERE id=?3 AND size=?4 AND mtime_ns=?5 AND state='changed' AND file_id=?6 AND vol_serial=?7");
+    if (!update || !update->bind_blob(1, std::as_bytes(std::span(b.hashed.front().sha256))) ||
+        !update->bind_int(2, now_ms) || !update->bind_int(3, cursor_) ||
+        !update->bind_int(4, static_cast<std::int64_t>(file.size)) || !update->bind_int(5, file.mtime_ns) ||
+        !update->bind_blob(6, file.file_id) || !update->bind_int(7, static_cast<std::int64_t>(file.volume)) ||
+        !update->step()) {
+        checksum_.reset();
+        return std::unexpected("sumy plików gier: zapis");
+    }
+    checksum_done_ += file.size;
+    checksum_.reset();
+    return more();
+}
 
 std::expected<RomState, std::string> RomPackager::state(std::int64_t variant_id, std::int64_t now_ms) {
     if (const auto it = active_.find(variant_id); it != active_.end()) {
