@@ -1,0 +1,68 @@
+#pragma once
+
+// Klucze serwisów gracza w jednej zaszyfrowanej paczce (8-64). Paczkę przechowuje serwer, a odczytuje ją
+// tylko klient: kluczem zapisanym na tym komputerze albo kodem odzyskiwania podanym na nowym. Tu nie ma sieci
+// ani plików.
+
+#include "es/api/dto.hpp"
+#include "es/crypto/aead.hpp"
+#include "es/storage/secret_store.hpp"
+
+#include <cstdint>
+#include <expected>
+#include <map>
+#include <string>
+#include <string_view>
+
+namespace es::cli::app {
+
+enum class VaultErrc {
+    bad_code,  // kod odzyskiwania ma zły zapis albo nie pasuje do paczki
+    rejected,  // zmieniona paczka, cudza paczka albo zły klucz
+    too_big,
+    internal,
+};
+template <class T>
+using VaultResult = std::expected<T, VaultErrc>;
+
+// Do kogo należy paczka: brane z zalogowanej sesji, nigdy z samej paczki.
+struct VaultOwner {
+    std::string server_id;  // 32 znaki hex
+    std::int64_t user_id = 0;
+};
+
+// Nazwa sekretu z sejfu klienta (`art.<serwis>`) → wartość. Pusta wartość = klucz usunięty przez gracza;
+// zostaje w paczce, żeby drugi komputer nie przywrócił go z powrotem.
+using VaultRecords = std::map<std::string, storage::SecretValue, std::less<>>;
+
+// Czy sekret o tej nazwie wolno przenosić. Lista jest zamknięta: tokeny, hasła i PIN zostają na komputerze.
+[[nodiscard]] bool vault_allows(std::string_view name) noexcept;
+
+// Kod odzyskiwania: 160 losowych bitów, 8 grup po 4 znaki. Wielkość liter, spacje i kreski nie mają
+// znaczenia.
+[[nodiscard]] VaultResult<storage::SecretValue> make_recovery_code();
+
+struct NewVault {
+    api::SecretVault vault;
+    crypto::SecretKey key;
+};
+// Nowa paczka z losowym numerem i kluczem. Liczy się około sekundy, więc poza wątkiem okna.
+[[nodiscard]] VaultResult<NewVault> create_vault(const VaultOwner& owner, std::string_view code,
+                                                 const VaultRecords& records);
+// Klucz paczki z kodu odzyskiwania. Też trwa około sekundy.
+[[nodiscard]] VaultResult<crypto::SecretKey> unlock_vault(const VaultOwner& owner,
+                                                          const api::SecretVault& vault,
+                                                          std::string_view code);
+[[nodiscard]] VaultResult<VaultRecords> open_vault(const VaultOwner& owner, const api::SecretVault& vault,
+                                                   const crypto::SecretKey& key);
+// Następna wersja paczki z nową treścią.
+[[nodiscard]] VaultResult<api::SecretVault> update_vault(const VaultOwner& owner,
+                                                         const api::SecretVault& vault,
+                                                         const crypto::SecretKey& key,
+                                                         const VaultRecords& records);
+// Następna wersja paczki z nowym kodem odzyskiwania i tą samą treścią.
+[[nodiscard]] VaultResult<api::SecretVault> change_code(const VaultOwner& owner,
+                                                        const api::SecretVault& vault,
+                                                        const crypto::SecretKey& key, std::string_view code);
+
+}  // namespace es::cli::app

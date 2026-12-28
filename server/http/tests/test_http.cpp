@@ -1145,3 +1145,63 @@ TEST_CASE("6c-1: zapisy gier przez API - kawalki, wersje, konflikt, cudze konto"
     commit.files[0].name = "gra.rtc";  // drugie urządzenie zaczynało od pustego
     CHECK(post(token).result() == bhttp::status::conflict);
 }
+
+TEST_CASE("8-64: paczka kluczy gracza - wlasna, z kolejnymi wersjami, usuwana haslem",
+          "[fast][http][vault]") {
+    Server s;
+    const auto alice = s.login("alice").second;
+    const auto admin = s.login("admin").second;
+    const std::string path = "/api/v1/me/secret-vault";
+    const auto get = [&](const std::string& who) { return s.call(bhttp::verb::get, path, {}, who); };
+    const auto put = [&](const es::api::SecretVault& v, const std::string& who) {
+        return s.call(bhttp::verb::put, path, es::api::to_json(v), who).result();
+    };
+    const auto vault = [](char id, std::int64_t revision, char data) {
+        es::api::SecretVault v;
+        v.vault_id = std::string(32, id);
+        v.revision = revision;
+        v.salt = std::string(22, 'A');
+        v.wrapped_dek = {std::string(16, 'A'), std::string(43, 'A'), std::string(22, 'A')};
+        v.payload = {std::string(16, 'A'), std::string(64, data), std::string(22, 'A')};
+        return v;
+    };
+    CHECK(get({}).result() == bhttp::status::unauthorized);
+    CHECK(s.call(bhttp::verb::put, path, es::api::to_json(vault('a', 1, 'x'))).result() ==
+          bhttp::status::unauthorized);
+    CHECK(get(alice).result() == bhttp::status::not_found);
+    CHECK(put(vault('a', 2, 'x'), alice) == bhttp::status::conflict);
+    CHECK(put(vault('a', 1, 'x'), alice) == bhttp::status::no_content);
+    CHECK(put(vault('a', 1, 'x'), alice) == bhttp::status::no_content);  // ponowienie po utraconej odpowiedzi
+    CHECK(put(vault('a', 1, 'y'), alice) == bhttp::status::conflict);
+    CHECK(put(vault('b', 1, 'y'), alice) == bhttp::status::conflict);
+    CHECK(put(vault('a', 2, 'y'), alice) == bhttp::status::no_content);
+    CHECK(put(vault('a', 2, 'z'), alice) == bhttp::status::conflict);  // drugi komputer z tej samej wersji
+    CHECK(put(vault('b', 3, 'z'), alice) == bhttp::status::conflict);
+    const auto got = get(alice);
+    CHECK(es::api::parse_secret_vault(got.body()).value() == vault('a', 2, 'y'));
+    CHECK(got[bhttp::field::cache_control] == "no-store");
+    CHECK(get(admin).result() == bhttp::status::not_found);  // konto administratora też widzi tylko swoją
+
+    const auto reset = [&](const std::string& password, char id,
+                           std::optional<es::api::SecretVault> next = std::nullopt) {
+        return s
+            .call(bhttp::verb::post, path + "/reset",
+                  es::api::to_json(es::api::SecretVaultReset{password, std::string(32, id), std::move(next)}),
+                  alice)
+            .result();
+    };
+    CHECK(reset("zupelnie-inne-haslo", 'a') == bhttp::status::forbidden);
+    CHECK(reset(kHasloTestowe, 'b') == bhttp::status::conflict);
+    CHECK(get(alice).result() == bhttp::status::ok);
+    CHECK(reset(kHasloTestowe, 'a', vault('b', 1, 'n')) == bhttp::status::no_content);
+    CHECK(es::api::parse_secret_vault(get(alice).body()).value() == vault('b', 1, 'n'));
+    CHECK(put(vault('a', 3, 'z'), alice) == bhttp::status::conflict);  // spóźniony zapis starej paczki
+    CHECK(reset(kHasloTestowe, 'b') == bhttp::status::no_content);
+    CHECK(get(alice).result() == bhttp::status::not_found);
+    CHECK(put(vault('b', 1, 'n'), alice) == bhttp::status::conflict);
+    CHECK(put(vault('b', 2, 'n'), alice) == bhttp::status::conflict);
+    CHECK(put(vault('c', 1, 'n'), alice) == bhttp::status::no_content);
+
+    REQUIRE(s.db.execute("DELETE FROM users WHERE login = 'alice'").has_value());
+    CHECK(s.db.query_text("SELECT CAST(count(*) AS TEXT) FROM user_secret_vaults").value() == "0");
+}

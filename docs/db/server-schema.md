@@ -85,6 +85,8 @@ user_collections(rev INTEGER PK AUTOINCREMENT, user_id → users ON DELETE CASCA
                  UNIQUE(user_id, name, game))                   -- 7-7b, migracja 27; indeks (user_id) do odczytu po rev
 user_settings(user_id → users ON DELETE CASCADE, key TEXT, value TEXT, PK(user_id, key)) WITHOUT ROWID
                                                                 -- 6d-2, migracja 31; ≤ 64 klucze i 384 KiB na konto, znaczenie zna klient
+user_secret_vaults(user_id PK → users ON DELETE CASCADE, vault_id TEXT, revision INTEGER,
+                 envelope TEXT NULL)                            -- 8-64, migracja 37; zaszyfrowane klucze gracza, NULL = usunięte
 game_series(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,     -- 0 = wspólny wynik automatyczny; usuwa wyzwalacz users_delete_series
             target TEXT NOT NULL,                               -- klucz gry albo series:<nazwa>
             series TEXT NULL,                                   -- tablica JSON; NULL = wpis cofnięty, [] = bez serii (nadrzędnych)

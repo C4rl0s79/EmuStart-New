@@ -140,6 +140,35 @@ std::expected<void, api::ErrorCode> MediaService::save_settings(std::int64_t use
     return {};
 }
 
+std::expected<api::SecretVault, api::ErrorCode> MediaService::secret_vault(std::int64_t user_id) {
+    auto vault = store_->secret_vault(user_id);
+    if (!vault) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    if (!*vault) {
+        return std::unexpected(api::ErrorCode::not_found);
+    }
+    return std::move(**vault);
+}
+
+std::expected<void, api::ErrorCode> MediaService::save_secret_vault(std::int64_t user_id,
+                                                                    const api::SecretVault& vault) {
+    const auto saved = store_->save_secret_vault(user_id, vault);
+    if (!saved || !*saved) {
+        return std::unexpected(saved ? api::ErrorCode::conflict : api::ErrorCode::internal);
+    }
+    return {};
+}
+
+std::expected<void, api::ErrorCode> MediaService::reset_secret_vault(std::int64_t user_id,
+                                                                     const api::SecretVaultReset& reset) {
+    const auto done = store_->reset_secret_vault(user_id, reset.vault_id, reset.next);
+    if (!done || !*done) {
+        return std::unexpected(done ? api::ErrorCode::conflict : api::ErrorCode::internal);
+    }
+    return {};
+}
+
 std::expected<void, api::ErrorCode> MediaService::forget(std::int64_t device_id) {
     if (!store_->forget(device_id)) {
         return std::unexpected(api::ErrorCode::internal);

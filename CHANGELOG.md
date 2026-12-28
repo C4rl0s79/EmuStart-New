@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-64 — klucze serwisów na nowym komputerze, część 1: zapis i serwer
+
+Cel: gracz po instalacji na nowym komputerze odzyskuje własne klucze serwisów z grafikami bez wpisywania ich od nowa.
+
+- Klient umie zapisać klucze gracza w jednej paczce i odczytać ją na innym komputerze po podaniu kodu odzyskiwania.
+- Paczka obejmuje tylko klucze SteamGridDB, iiDB, IGDB i TheGamesDB. Inne dane z komputera do niej nie trafiają.
+- Serwer przechowuje jedną paczkę na konto i oddaje ją tylko temu kontu. Zmiana z drugiego komputera nie nadpisuje nowszej paczki.
+- Usunięcie paczki z konta wymaga hasła.
+
+Zakres systemowy: jeden mechanizm dla wszystkich serwisów z własnym kluczem. Ekrany, łączenie zmian z kilku komputerów i przeniesienie dotychczasowych kluczy są w następnym kroku; do tego czasu klient działa jak dotąd.
+
+Poprzednie wersje: `client/app/src/art_sources.cpp` i `libs/storage/src/secret_store.cpp` z 0.1.904.
+
+- Klucze zapisane na komputerze gracza, osobno dla każdego konta: przeniesione bez zmian.
+- Sprawdzenie klucza przed zapisem: przeniesione bez zmian.
+
+U innych użytkowników: nic się nie zmienia, dopóki gracz sam nie włączy przenoszenia kluczy.
+
 ### Plan: 8-63 — poprawki po przeglądzie przed wydaniem
 
 Przegląd całości od wersji 0.1.904 znalazł sześć usterek:

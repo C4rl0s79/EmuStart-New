@@ -1030,6 +1030,38 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             return Response{bhttp::status::no_content, 11};
         }
+        case api::RouteId::getSecretVault: {
+            const auto vault = media_->secret_vault(principal->user.id);
+            if (!vault) {
+                return problem(vault.error());
+            }
+            Response res = json_response(bhttp::status::ok, api::to_json(*vault));
+            res.set(bhttp::field::cache_control, "no-store");
+            return res;
+        }
+        case api::RouteId::putSecretVault: {
+            const auto vault = api::parse_secret_vault(req.body());
+            if (!vault) {
+                return from_parse(vault);
+            }
+            if (auto r = media_->save_secret_vault(principal->user.id, *vault); !r) {
+                return problem(r.error());
+            }
+            return Response{bhttp::status::no_content, 11};
+        }
+        case api::RouteId::resetSecretVault: {
+            const auto reset = api::parse_secret_vault_reset(req.body());
+            if (!reset) {
+                return from_parse(reset);
+            }
+            if (auto r = auth_->confirm_password(*principal, reset->password, peer); !r) {
+                return problem(r.error());
+            }
+            if (auto r = media_->reset_secret_vault(principal->user.id, *reset); !r) {
+                return problem(r.error());
+            }
+            return Response{bhttp::status::no_content, 11};
+        }
         case api::RouteId::getSaves:
         case api::RouteId::getSaveFiles:
         case api::RouteId::commitSave:

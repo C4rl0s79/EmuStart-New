@@ -48,6 +48,9 @@
     R(putCollections, put, "/me/collections", bearer, any_role, any_network, 262144) \
     R(getAccountSettings, get, "/me/settings", bearer, any_role, any_network, 0) \
     R(putAccountSettings, put, "/me/settings", bearer, any_role, any_network, 300000) \
+    R(getSecretVault, get, "/me/secret-vault", bearer, any_role, any_network, 0) \
+    R(putSecretVault, put, "/me/secret-vault", bearer, any_role, any_network, 72000) \
+    R(resetSecretVault, post, "/me/secret-vault/reset", bearer, any_role, any_network, 74000) \
     R(getSaves, get, "/me/saves/{game}", bearer, any_role, any_network, 0) \
     R(getSaveFiles, get, "/me/saves/{game}/{version}", bearer, any_role, any_network, 0) \
     R(commitSave, post, "/me/saves/{game}", bearer, any_role, any_network, 1048576) \

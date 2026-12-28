@@ -654,6 +654,83 @@ MediaResult<bool> MediaStore::save_settings(Id user_id, const api::AccountSettin
     return true;
 }
 
+MediaResult<std::optional<api::SecretVault>> MediaStore::secret_vault(Id user_id) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto s =
+        db_->prepare("SELECT envelope FROM user_secret_vaults WHERE user_id = ?1 AND envelope IS NOT NULL");
+    if (s) {
+        ES_TRY(s->bind_int(1, user_id).transform_error(as_media));
+    }
+    auto row = first_row(s);
+    if (!row) {
+        return db_fail(row.error());
+    }
+    if (!*row) {
+        return std::nullopt;
+    }
+    auto vault = api::parse_secret_vault(s->column_text(0));
+    if (!vault) {
+        return std::unexpected(MediaError{MediaErrc::db_error, "uszkodzona paczka kluczy"});
+    }
+    return std::move(*vault);
+}
+
+MediaResult<bool> MediaStore::save_secret_vault(Id user_id, const api::SecretVault& vault) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    // Jedno polecenie, więc dwa komputery nie zapiszą tej samej wersji.
+    auto s = db_->prepare(
+        "INSERT INTO user_secret_vaults(user_id, vault_id, revision, envelope) "
+        "SELECT ?1, ?2, ?3, ?4 WHERE ?3 = 1 OR EXISTS(SELECT 1 FROM user_secret_vaults WHERE user_id = ?1) "
+        "ON CONFLICT(user_id) DO UPDATE SET vault_id = excluded.vault_id, revision = excluded.revision, "
+        "envelope = excluded.envelope WHERE envelope = excluded.envelope "
+        "OR (envelope IS NOT NULL AND vault_id = excluded.vault_id AND revision + 1 = excluded.revision) "
+        "OR (envelope IS NULL AND vault_id <> excluded.vault_id AND excluded.revision = 1) RETURNING 1");
+    if (s) {
+        ES_TRY(s->bind_int(1, user_id).transform_error(as_media));
+        ES_TRY(s->bind_text(2, vault.vault_id).transform_error(as_media));
+        ES_TRY(s->bind_int(3, vault.revision).transform_error(as_media));
+        ES_TRY(s->bind_text(4, api::to_json(vault)).transform_error(as_media));
+    }
+    const auto row = first_row(s);
+    if (!row) {
+        return db_fail(row.error());
+    }
+    return *row;
+}
+
+MediaResult<bool> MediaStore::reset_secret_vault(Id user_id, const std::string& vault_id,
+                                                 const std::optional<api::SecretVault>& next) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto tx = db_->begin();
+    if (!tx) {
+        return db_fail(tx.error());
+    }
+    {
+        auto s = db_->prepare(
+            "UPDATE user_secret_vaults SET envelope = NULL WHERE user_id = ?1 AND vault_id = ?2 RETURNING 1");
+        if (s) {
+            ES_TRY(s->bind_int(1, user_id).transform_error(as_media));
+            ES_TRY(s->bind_text(2, vault_id).transform_error(as_media));
+        }
+        const auto row = first_row(s);
+        if (!row) {
+            return db_fail(row.error());
+        }
+        if (!*row) {
+            return false;
+        }
+    }
+    if (next) {
+        if (auto saved = save_secret_vault(user_id, *next); !saved || !*saved) {
+            return saved;
+        }
+    }
+    if (auto c = tx->commit(); !c) {
+        return db_fail(c.error());
+    }
+    return true;
+}
+
 MediaResult<std::optional<api::MediaSource>> MediaStore::default_source(Id game_id, api::MediaKind kind) {
     const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
     auto s =
