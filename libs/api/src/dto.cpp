@@ -2325,21 +2325,15 @@ ParseResult<SecretVault> parse_secret_vault(std::string_view body) noexcept {
 }
 
 ParseResult<SecretVaultReset> parse_secret_vault_reset(std::string_view body) noexcept {
-    return parse_dto<SecretVaultReset>(
-        body, request_limit(RouteId::resetSecretVault), [](const json::value& v) {
-            Scope o(v, "", {"password", "vault_id", "next"});
-            SecretVaultReset out;
-            out.password = o->str("password", valid_password, "password");
-            out.vault_id = o->str("vault_id", valid_server_id, "vault_id");
-            if (const json::value* next = o->find("next")) {
-                out.next = read_secret_vault(*next, "/next");
-                if (out.next->revision != 1 || out.next->vault_id == out.vault_id) {
-                    invalid("/next", "nowa paczka ma nowy numer i zaczyna od 1");
-                }
-            }
-            o.done();
-            return out;
-        });
+    return parse_dto<SecretVaultReset>(body, request_limit(RouteId::resetSecretVault),
+                                       [](const json::value& v) {
+                                           Scope o(v, "", {"password", "vault_id"});
+                                           SecretVaultReset out;
+                                           out.password = o->str("password", valid_password, "password");
+                                           out.vault_id = o->str("vault_id", valid_server_id, "vault_id");
+                                           o.done();
+                                           return out;
+                                       });
 }
 
 std::string to_json(const SecretVault& v) {
@@ -2347,11 +2341,7 @@ std::string to_json(const SecretVault& v) {
 }
 
 std::string to_json(const SecretVaultReset& v) {
-    json::object out{{"password", v.password}, {"vault_id", v.vault_id}};
-    if (v.next) {
-        out["next"] = vault_value(*v.next);
-    }
-    return dump(out);
+    return dump(json::object{{"password", v.password}, {"vault_id", v.vault_id}});
 }
 
 ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept {

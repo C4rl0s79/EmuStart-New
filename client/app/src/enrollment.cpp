@@ -261,6 +261,7 @@ ClientResult<std::string> Session::refresh_locked() {
     }
     token_ = std::move(parsed->access_token);
     login_ = std::move(parsed->user.login);
+    user_id_ = parsed->user.id;
     renew_at_ = clock_() + kTokenLifetime - kRenewBefore;
     return *token_;
 }
@@ -268,6 +269,11 @@ ClientResult<std::string> Session::refresh_locked() {
 std::string Session::login() {
     const std::lock_guard lock(token_mu_);
     return held_ ? std::string{} : login_;
+}
+
+std::int64_t Session::user_id() {
+    const std::lock_guard lock(token_mu_);
+    return held_ ? 0 : user_id_;
 }
 
 ClientResult<std::string> Session::access_token() {

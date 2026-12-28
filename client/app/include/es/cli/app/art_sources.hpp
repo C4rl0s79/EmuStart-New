@@ -43,7 +43,8 @@ using catalog::ArtSend;
                                           std::string_view key, const ArtSend& send);
 
 // Pobieranie plików (8-53): pliki iiDB tylko dla gracza z własnym kluczem, który serwis właśnie przyjmuje
-// (sprawdzane co 10 minut). Bez tego odpowiedź 401 bez wychodzenia do sieci. Każde pobranie pliku od
+// (sprawdzane co 10 minut), a SteamGridDB i TheGamesDB dla gracza, który podał do nich klucz (8-65). Bez
+// tego odpowiedź 401 bez wychodzenia do sieci. Każde pobranie pliku od
 // dostawcy idzie tędy.
 [[nodiscard]] ArtSend art_files(
     const storage::SecretStore* keys, ArtSend api, ArtSend files,

@@ -51,6 +51,7 @@ es_add_library(es_cli_app
     src/system_logos.cpp
     src/thegamesdb_art.cpp
     src/update_scheduler.cpp
+    src/vault_sync.cpp
   PUBLIC_LINK
     es::api
     es::archive
@@ -76,6 +77,7 @@ es_add_library(es_cli_app
     tests/test_save_sync.cpp
     tests/test_secret_vault.cpp
     tests/test_series_art.cpp
+    tests/test_vault_sync.cpp
     tests/test_series_sync.cpp
     tests/test_device_approvals.cpp
     tests/test_achievements.cpp

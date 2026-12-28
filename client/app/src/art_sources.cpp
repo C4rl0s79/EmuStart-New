@@ -130,15 +130,26 @@ ArtSend art_files(const storage::SecretStore* keys, ArtSend api, ArtSend files,
         std::optional<std::chrono::steady_clock::time_point> until;
         bool ok = false;
     };
-    return [key = keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::iidb)),
+    std::vector<std::string> no_key;  // serwisy, do których gracz nie podał klucza (8-65)
+    for (const auto& [provider, host] : {std::pair(api::ArtProvider::steamgriddb, "cdn2.steamgriddb.com"),
+                                         std::pair(api::ArtProvider::thegamesdb, "cdn.thegamesdb.net")}) {
+        if (keys == nullptr || !keys->contains(art_key_name(provider))) {
+            no_key.emplace_back(host);
+        }
+    }
+    return [no_key = std::move(no_key),
+            key = keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::iidb)),
             api = std::move(api), files = std::move(files), now = std::move(now),
             access = std::make_shared<Access>()](
                const net::PublicRequest& request) -> net::NetResult<net::Response> {
-        if (!request.url.starts_with(kIidbFiles)) {
+        const bool closed = std::ranges::any_of(no_key, [&](const std::string& host) {
+            return request.url.starts_with("https://" + host + "/");
+        });
+        if (!closed && !request.url.starts_with(kIidbFiles)) {
             return files(request);
         }
         bool ok = false;
-        if (key) {
+        if (!closed && key) {
             const std::scoped_lock lock(access->mutex);  // pliki idą naraz, pytanie o klucz jedno
             if (!access->until || now() >= *access->until) {
                 access->ok = check_key(api::ArtProvider::iidb, key->reveal(), api) == KeyCheck::saved;

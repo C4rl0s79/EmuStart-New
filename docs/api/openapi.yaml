@@ -948,10 +948,10 @@ paths:
     post:
       operationId: resetSecretVault
       tags: [media]
-      summary: Usunięcie albo wymiana paczki kluczy
-      description: Wymaga hasła konta. `next` zastępuje usuwaną paczkę w tej samej operacji. Nieaktualny `vault_id` = `conflict`.
+      summary: Usunięcie paczki kluczy
+      description: Wymaga hasła konta. Następna paczka musi mieć nowy `vault_id`. Nieaktualny `vault_id` = `conflict`.
       x-es-requires: {auth: bearer}
-      x-es-max-body: 74000
+      x-es-max-body: 1024
       x-es-errors: [unauthorized, forbidden, bad_request, validation_failed, conflict, limit_exceeded, rate_limited]
       requestBody:
         required: true
@@ -3292,7 +3292,6 @@ components:
       properties:
         password: {type: string, minLength: 12, maxLength: 256, writeOnly: true}
         vault_id: {type: string, pattern: '^[0-9a-f]{32}$'}
-        next: {$ref: '#/components/schemas/SecretVault'}
     CollectionEntry:
       type: object
       required: [name, game, member]

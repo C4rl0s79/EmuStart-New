@@ -91,6 +91,7 @@ public:
     [[nodiscard]] const infra::DeviceIdentity& identity() const noexcept { return identity_; }
     // Konto z ostatniego tokenu; puste przed pierwszym połączeniem.
     [[nodiscard]] std::string login();
+    [[nodiscard]] std::int64_t user_id();  // 0 = jak wyżej
     // Dopóki nie wiadomo, czyje to konto (po rejestracji od nowa), sesja działa jak bez serwera: nic nie
     // wysyła, a zapisy i czas gry zostają na komputerze. Wyjątek: `access_token`, który pyta o konto.
     void hold(bool on) { held_ = on; }
@@ -115,6 +116,7 @@ private:
     std::mutex token_mu_;
     std::optional<std::string> token_;
     std::string login_;
+    std::int64_t user_id_ = 0;
     std::chrono::steady_clock::time_point renew_at_{};
 };
 

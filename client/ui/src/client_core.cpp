@@ -234,6 +234,13 @@ void ClientCore::closeLink() {
     art_busy_ = art_due_ = false;
     connected_ = pump_busy_ = poll_busy_ = false;
     prefs_next_.reset();
+    vault_busy_ = false;
+    vault_next_.clear();
+    vault_status_.reset();
+    vault_conflicts_.clear();
+    vault_choices_.clear();
+    account_id_ = 0;
+    publishVault();
 }
 
 void ClientCore::stopArt() {
@@ -477,6 +484,7 @@ void ClientCore::openAccount() {
     publishPlayer();
     publishSettings();
     publishArtSources();
+    publishVault();
     if (!verifying_account_) {
         if (const auto matches = app::ArtSync::matches(*db_)) {
             emit artMatchesLoaded(*matches);
@@ -532,6 +540,7 @@ void ClientCore::openAccount() {
         startRuntime();
         syncArt();
         syncSeriesArt();
+        syncVault();
     });
     pending_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pending_->setInterval(std::chrono::seconds(30));
@@ -795,6 +804,7 @@ bool ClientCore::confirmAccount() {
     if (login.empty()) {
         return true;
     }
+    account_id_ = session_->user_id();
     if (verifying_account_) {
         const auto before = db_->query_text(
             "SELECT a.name FROM accounts a JOIN settings s ON s.key = 'accounts.active' AND a.id = "
@@ -1026,7 +1036,263 @@ void ClientCore::keyChecked(const QString& provider, app::KeyCheck r) {
     if (r == app::KeyCheck::saved) {
         stopSeries();
         restartArt();
+        syncVault();
     }
+}
+
+namespace {
+
+constexpr const char* kNoServer = "Bez połączenia z serwerem nie da się tego zrobić.";
+
+}  // namespace
+
+void ClientCore::publishVault(const QString& message, bool failed) {
+    using S = app::VaultStatus;
+    QString state = QStringLiteral("unknown");
+    if (vault_status_) {
+        switch (*vault_status_) {
+            case S::off:
+                state = QStringLiteral("off");
+                break;
+            case S::locked:
+            case S::bad_code:
+                state = QStringLiteral("locked");
+                break;
+            case S::missing:
+                state = QStringLiteral("missing");
+                break;
+            case S::conflict:
+                state = QStringLiteral("conflict");
+                break;
+            case S::suspicious:
+                state = QStringLiteral("suspicious");
+                break;
+            case S::on:
+            case S::bad_password:
+            case S::too_big:
+                state = QStringLiteral("on");
+                break;
+        }
+    } else if (keys_ && app::has_vault(*keys_)) {
+        state = QStringLiteral("waiting");
+    }
+    QVariantList conflicts;
+    for (const app::ArtSource& s : app::art_sources()) {
+        const std::string name = app::art_key_name(s.provider);
+        if (std::ranges::find(vault_conflicts_, name) != vault_conflicts_.end()) {
+            conflicts.append(QVariantMap{{QStringLiteral("name"), qs(name)},
+                                         {QStringLiteral("label"), qs(std::string(s.label))}});
+        }
+    }
+    emit vaultLoaded({{QStringLiteral("state"), state},
+                      {QStringLiteral("busy"), vault_busy_},
+                      {QStringLiteral("code"), qs(std::string(vault_code_.reveal()))},
+                      {QStringLiteral("conflicts"), conflicts},
+                      {QStringLiteral("message"), message},
+                      {QStringLiteral("failed"), failed}});
+}
+
+void ClientCore::vaultNext() {
+    vault_busy_ = false;
+    if (!vault_next_.empty()) {
+        const auto next = std::move(vault_next_.front());
+        vault_next_.pop_front();
+        next();
+    }
+}
+
+void ClientCore::vaultDo(std::function<VaultResult(Link&, const app::VaultState&)> work,
+                         std::function<void(const VaultResult&)> done) {
+    if (!keys_ || !link_ || !online_ || account_id_ == 0) {
+        publishVault(QString::fromUtf8(kNoServer), true);
+        return;
+    }
+    if (vault_busy_) {
+        vault_next_.emplace_back(
+            [this, work = std::move(work), done = std::move(done)] { vaultDo(work, done); });
+        return;
+    }
+    vault_busy_ = true;
+    const auto before = std::make_shared<const app::VaultState>(
+        app::load_vault(*keys_, {link_->session->identity().server_id, account_id_}));
+    ask(
+        player_net_, [before, work = std::move(work)](Link& l) { return work(l, *before); },
+        [this, before, done = std::move(done)](const VaultResult& r) {
+            const auto changed = r && keys_ ? app::apply_vault(*keys_, *before, *r) : false;
+            if (r) {
+                using S = app::VaultStatus;
+                if (r->status != S::bad_code && r->status != S::bad_password && r->status != S::too_big) {
+                    vault_status_ = r->status;
+                }
+                vault_conflicts_ = r->conflicts;
+                if (r->status != S::conflict) {
+                    vault_choices_.clear();
+                }
+            }
+            if (changed.value_or(false)) {
+                publishArtSources();
+                stopSeries();
+                restartArt();
+            }
+            vault_busy_ = false;
+            if (!changed) {
+                publishVault(QStringLiteral("Nie da się zapisać kluczy na dysku tego komputera."), true);
+            } else {
+                done(r);
+            }
+            vaultNext();
+        });
+}
+
+void ClientCore::syncVault() {
+    if (!keys_ || !link_ || !online_ || account_id_ == 0) {
+        return;  // zrobi to `catchUp`
+    }
+    vaultDo([choices = vault_choices_](
+                Link& l, const app::VaultState& s) { return app::sync_vault(*l.session, s, choices); },
+            [this](const VaultResult& r) {
+                if (!r) {
+                    publishVault(describe(r.error()), true);
+                } else if (r->status == app::VaultStatus::too_big) {
+                    publishVault(QStringLiteral("Klucze są za długie, żeby je przenosić."), true);
+                } else {
+                    if (r->status == app::VaultStatus::locked) {
+                        vault_code_ = storage::SecretValue("");  // inny komputer włączył to wcześniej
+                    }
+                    publishVault();
+                }
+            });
+}
+
+void ClientCore::startVault() {
+    if (!keys_ || !link_ || !online_ || account_id_ == 0) {
+        publishVault(QString::fromUtf8(kNoServer), true);
+        return;
+    }
+    if (vault_busy_) {
+        vault_next_.emplace_back([this] { startVault(); });
+        return;
+    }
+    if (vault_status_ != app::VaultStatus::off && vault_status_ != app::VaultStatus::missing) {
+        return;  // włączone poprzednim naciśnięciem albo na serwerze jest już paczka
+    }
+    const auto code = app::make_recovery_code();
+    if (!code) {
+        publishVault(QStringLiteral("Nie da się przygotować kodu odzyskiwania."), true);
+        return;
+    }
+    vault_busy_ = true;
+    publishVault();
+    ask(
+        player_net_,
+        [code = *code, before = app::load_vault(*keys_, {link_->session->identity().server_id, account_id_})](
+            Link&) { return app::start_vault(before, code.reveal()); },
+        [this, code = *code](const app::VaultResult<app::VaultState>& made) {
+            vault_busy_ = false;
+            if (!made || !keys_ || !app::save_vault(*keys_, *made)) {
+                publishVault(QStringLiteral("Nie da się przygotować kluczy do przeniesienia."), true);
+                vaultNext();
+                return;
+            }
+            vault_code_ = code;
+            vault_status_.reset();
+            syncVault();
+        });
+}
+
+void ClientCore::joinVault(const QString& code) {
+    vaultDo([code = storage::SecretValue(utf8(code))](
+                Link& l, const app::VaultState& s) { return app::join_vault(*l.session, s, code.reveal()); },
+            [this](const VaultResult& r) {
+                if (!r) {
+                    publishVault(describe(r.error()), true);
+                } else if (r->status == app::VaultStatus::bad_code) {
+                    publishVault(QStringLiteral("Ten kod nie pasuje. Sprawdź, czy jest wpisany w całości."),
+                                 true);
+                } else {
+                    publishVault(r->status == app::VaultStatus::on ? QStringLiteral("Klucze są przywrócone.")
+                                                                   : QString());
+                }
+            });
+    publishVault();
+}
+
+void ClientCore::chooseVaultKey(const QString& name, bool mine) {
+    vault_choices_[utf8(name)] = mine;
+    syncVault();
+}
+
+void ClientCore::renewVaultCode() {
+    const auto code = app::make_recovery_code();
+    if (!code) {
+        publishVault(QStringLiteral("Nie da się przygotować kodu odzyskiwania."), true);
+        return;
+    }
+    vaultDo(
+        [code = *code](Link& l, const app::VaultState& s) {
+            return app::renew_vault_code(*l.session, s, code.reveal());
+        },
+        [this, code = *code](const VaultResult& r) {
+            if (r && r->status == app::VaultStatus::on) {
+                vault_code_ = code;
+                publishVault();
+            } else {
+                // Odpowiedź mogła zginąć już po zmianie, więc nie wiadomo, który kod działa.
+                publishVault(QStringLiteral("Nie udało się potwierdzić nowego kodu, a poprzedni może już "
+                                            "nie działać. Ustaw nowy kod jeszcze raz."),
+                             true);
+            }
+        });
+    publishVault();
+}
+
+void ClientCore::hideVaultCode() {
+    vault_code_ = storage::SecretValue("");
+    publishVault();
+}
+
+void ClientCore::leaveVault() {
+    if (vault_busy_) {
+        vault_next_.emplace_back([this] { leaveVault(); });
+        return;
+    }
+    if (!keys_ || !app::forget_vault(*keys_)) {
+        publishVault(QStringLiteral("Nie da się zapisać zmiany na dysku tego komputera."), true);
+        return;
+    }
+    vault_code_ = storage::SecretValue("");
+    vault_conflicts_.clear();
+    vault_choices_.clear();
+    vault_status_.reset();
+    publishVault();
+    syncVault();  // co jest na serwerze
+}
+
+void ClientCore::deleteVault(const QString& password) {
+    vaultDo(
+        [password = utf8(password)](Link& l, const app::VaultState&) -> VaultResult {
+            const auto r = app::delete_vault(*l.session, password);
+            if (!r) {
+                return std::unexpected(r.error());
+            }
+            app::VaultSync out;
+            out.status = *r;
+            return out;
+        },
+        [this](const VaultResult& r) {
+            if (!r) {
+                publishVault(describe(r.error()), true);
+            } else if (r->status == app::VaultStatus::bad_password) {
+                publishVault(QStringLiteral("Złe hasło konta."), true);
+            } else {
+                vault_code_ = storage::SecretValue("");
+                const bool ok = keys_ && app::forget_vault(*keys_);
+                publishVault(ok ? QStringLiteral("Klucze usunięte z serwera. Na komputerach zostały.")
+                                : QStringLiteral("Nie da się zapisać zmiany na dysku tego komputera."),
+                             !ok);
+            }
+        });
+    publishVault();
 }
 
 void ClientCore::publishAchievements(const QString& message, bool failed) {
@@ -1134,9 +1400,14 @@ void ClientCore::removeArtKey(const QString& provider) {
         }
     }
     publishArtSources(provider,
-                      ok ? QStringLiteral("Klucz usunięty z tego komputera.")
-                         : QStringLiteral("Nie udało się usunąć klucza."),
+                      !ok ? QStringLiteral("Nie udało się usunąć klucza.")
+                      : app::has_vault(*keys_)
+                          ? QStringLiteral("Klucz usunięty. Zniknie też z pozostałych Twoich komputerów.")
+                          : QStringLiteral("Klucz usunięty z tego komputera."),
                       !ok);
+    if (ok) {
+        syncVault();
+    }
 }
 
 void ClientCore::chooseArt(const QString& gameId, const QString& kind, bool animated, const QString& provider,
@@ -2329,6 +2600,7 @@ void ClientCore::catchUp() {
     startRuntime();
     syncArt();
     syncSeriesArt();
+    syncVault();
     pollPending();
 }
 

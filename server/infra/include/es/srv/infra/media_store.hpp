@@ -99,8 +99,7 @@ public:
     [[nodiscard]] MediaResult<std::optional<api::SecretVault>> secret_vault(domain::Id user_id);
     [[nodiscard]] MediaResult<bool> save_secret_vault(domain::Id user_id, const api::SecretVault& vault);
     // Po wyzerowaniu zostaje numer paczki, żeby spóźniony zapis nie przywrócił jej z powrotem.
-    [[nodiscard]] MediaResult<bool> reset_secret_vault(domain::Id user_id, const std::string& vault_id,
-                                                       const std::optional<api::SecretVault>& next);
+    [[nodiscard]] MediaResult<bool> reset_secret_vault(domain::Id user_id, const std::string& vault_id);
 
     [[nodiscard]] MediaResult<std::string> read(const MediaFile& file) const;
     // Logo gry GOG do panelu (5c-27): logo gry z biblioteki (domyślne najpierw), inaczej pobrane przy

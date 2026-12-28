@@ -752,9 +752,8 @@ struct SecretVault {
     friend bool operator==(const SecretVault&, const SecretVault&) = default;
 };
 struct SecretVaultReset {
-    std::string password;             // hasło konta
-    std::string vault_id;             // usuwana paczka
-    std::optional<SecretVault> next;  // paczka, która od razu ją zastępuje; `revision` 1
+    std::string password;  // hasło konta
+    std::string vault_id;  // usuwana paczka
 
     friend bool operator==(const SecretVaultReset&, const SecretVaultReset&) = default;
 };

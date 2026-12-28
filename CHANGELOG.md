@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-65 — klucze serwisów na nowym komputerze, część 2: ekrany i uzgadnianie
+
+W „Dodatkowe grafiki” dochodzi część „Klucze na innych komputerach”. Domyślnie jest wyłączona.
+
+- **Włączenie:** program pokazuje kod odzyskiwania z przyciskiem kopiowania, a serwer dostaje zaszyfrowaną kopię kluczy.
+- **Nowy komputer:** po zalogowaniu program sam widzi, że klucze czekają. Jeden kod przywraca wszystkie.
+- **Kilka komputerów:** nowy, zmieniony i usunięty klucz trafia na pozostałe przy połączeniu z serwerem. Zmiany różnych kluczy łączą się same. Gdy ten sam klucz zmieniono w dwóch miejscach, wybiera gracz.
+- **Dalej:** nowy kod, wyłączenie na jednym komputerze, usunięcie z serwera po podaniu hasła konta. Klucze na komputerze zostają.
+- Bez połączenia i ze starszym serwerem klucze działają jak dotąd.
+- **Grafiki SteamGridDB i TheGamesDB** pobiera już tylko gracz z własnym kluczem, tak jak iiDB. Pobrane wcześniej zostają. Bez klucza gra dostaje grafikę zastępczą, a ROM bez okładki okładkę z IGDB z serwera.
+- `POST /me/secret-vault/reset` nie przyjmuje już paczki zastępczej: usunięcie i ponowne włączenie daje to samo.
+
+Zakres systemowy: jedna lista serwisów dla wszystkich kluczy, ten sam ekran na pulpicie i w TV. Klucze RetroAchievements, PIN i logowanie do serwera zostają tylko na komputerze.
+
+Poprzednie wersje: `client/ui/qml/ArtSources.qml` i `client/ui/src/client_core.cpp` z 0.1.904.
+
+- Wpisanie, sprawdzenie i usunięcie klucza osobno dla każdego serwisu: przeniesione bez zmian.
+- Napis, że klucz zostaje na tym komputerze: zmienia się tylko po włączeniu przenoszenia.
+- Pobieranie bez klucza grafik SteamGridDB i TheGamesDB wybranych na innym komputerze (`client/app/src/art_sources.cpp`): pominięte, zgodnie z projektem użytkownika.
+
+U innych użytkowników: każdy gracz włącza przenoszenie sam i ma własną paczkę.
+
 ### Plan: 8-64 — klucze serwisów na nowym komputerze, część 1: zapis i serwer
 
 Cel: gracz po instalacji na nowym komputerze odzyskuje własne klucze serwisów z grafikami bez wpisywania ich od nowa.

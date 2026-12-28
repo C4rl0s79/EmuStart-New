@@ -764,3 +764,90 @@ TEST_CASE("Polaczenie od nowa: niewyslane ustawienia zostaja tylko przy tym samy
         CHECK(on_server() == c.expected);
     }
 }
+
+TEST_CASE("8-65: klucze przechodza na nowy komputer przez ekran ustawien", "[fast][client][vault]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+    using es::ui::ClientCore;
+
+    Fixture f;
+    struct Pc {
+        ClientCore core{nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac};
+        QString phase;
+        QString dir;
+        QVariantMap vault;
+        QVariantList sources;
+        explicit Pc(const std::filesystem::path& root) {
+            QObject::connect(&core, &ClientCore::phaseChanged,
+                             [this](const QString& p, const QString&) { phase = p; });
+            QObject::connect(&core, &ClientCore::playerOpened,
+                             [this](const QVariantMap&, const QString& d) { dir = d; });
+            QObject::connect(&core, &ClientCore::vaultLoaded, [this](const QVariantMap& m) { vault = m; });
+            QObject::connect(&core, &ClientCore::artSourcesLoaded,
+                             [this](const QVariantList& l) { sources = l; });
+            core.start(QString::fromStdWString(root.wstring()));
+            REQUIRE(pump([this] { return phase == QStringLiteral("ready"); }));
+        }
+        [[nodiscard]] bool is(const char* state) const {
+            return vault["state"].toString() == QLatin1String(state) && !vault["busy"].toBool();
+        }
+        [[nodiscard]] bool ready(const char* id) const {
+            return std::ranges::any_of(sources, [&](const QVariant& s) {
+                return s.toMap()["id"].toString() == QLatin1String(id) && s.toMap()["ready"].toBool();
+            });
+        }
+    };
+    const auto root_a = f.dir.path / "a";
+    const auto root_b = f.dir.path / "b";
+    for (const auto& root : {root_a, root_b}) {
+        const auto client = infra::ClientRoot::open(root).value();
+        REQUIRE(infra::save_device(client.device_file(), enrolled(f)).has_value());
+    }
+    std::filesystem::path keys;
+    {
+        const Pc a(root_a);
+        REQUIRE(pump([&] { return a.is("off"); }));
+        keys = std::filesystem::path(a.dir.toStdWString()) / "keys.bin";
+    }
+    REQUIRE(
+        es::storage::SecretStore::open(keys).value().set("art.iidb", es::storage::SecretValue("zmyslony")));
+
+    QString code;
+    {
+        Pc a(root_a);
+        REQUIRE(pump([&] { return a.is("off"); }));
+        a.core.startVault();
+        a.core.startVault();  // podwójne naciśnięcie nie psuje pierwszego
+        REQUIRE(pump([&] { return a.is("on"); }));
+        pump([] { return false; }, std::chrono::seconds(2));
+        REQUIRE(a.is("on"));
+        code = a.vault["code"].toString();
+        CHECK(code.size() >= 32);
+        a.core.hideVaultCode();
+        CHECK(a.vault["code"].toString().isEmpty());
+    }
+    Pc b(root_b);
+    REQUIRE(pump([&] { return b.is("locked"); }));  // widać bez pytania gracza
+    CHECK_FALSE(b.ready("iidb"));
+    b.core.joinVault("0000-0000");
+    REQUIRE(pump([&] { return b.vault["failed"].toBool() && b.is("locked"); }));
+    b.core.joinVault(code.toLower());
+    REQUIRE(pump([&] { return b.is("on"); }));
+    CHECK(b.ready("iidb"));
+
+    b.core.removeArtKey("iidb");
+    REQUIRE(pump([&] { return b.is("on") && !b.ready("iidb"); }));
+    pump([] { return false; }, std::chrono::seconds(1));
+    b.core.deleteVault("zle-haslo-konta");
+    REQUIRE(pump([&] { return b.vault["failed"].toBool() && b.is("on"); }));
+    b.core.deleteVault(QString::fromStdString(kHaslo));
+    REQUIRE(pump([&] { return b.is("off"); }));
+
+    Pc a(root_a);
+    REQUIRE(pump([&] { return a.is("missing"); }));
+    CHECK(a.ready("iidb"));  // usunięcie z serwera nie rusza kluczy na komputerze
+    a.core.leaveVault();
+    REQUIRE(pump([&] { return a.is("off"); }));
+}
