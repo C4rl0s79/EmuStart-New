@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-69 — „Zapisz i wyjdź” w Dolphinie
+
+Menu gry na Wii i GameCube dostaje pozycję „Zapisz i wyjdź”. Następne uruchomienie zaczyna się od zapisanego miejsca.
+
+- Program zapisuje stan w bieżącym miejscu emulatora, czeka na gotowy plik i dopiero wtedy zamyka grę.
+- Gdy zapis się nie uda, gra działa dalej, a menu to mówi.
+- Stan wczytuje się sam tylko raz. Zostaje w emulatorze i da się go wczytać ręcznie.
+- Informacja, od czego zacząć, idzie z zapisami gry, więc działa też na innym komputerze gracza.
+- W trybie hardcore RetroAchievements pozycji nie ma, bo nie wolno w nim wczytywać stanów.
+
+Zakres systemowy: menu EmuStart otwiera się tylko w emulatorach bez własnego menu, a z nich stany zapisuje jedynie Dolphin. Pozostałe zostają przy własnych menu.
+
+Poprzednie wersje: `emustart/hotkey.py`, `emustart/ingame.py`, `emustart/library.py` i `emustart/launcher.py` z EmustartNXT.
+
+- Zapis, czekanie na plik, zamknięcie gry i komunikat o nieudanym zapisie: przeniesione.
+- Jednorazowe wczytanie, także na innym komputerze, i zachowanie stanu po nieudanym starcie: przeniesione.
+- Stan z innego emulatora nie jest wczytywany: przeniesione, bo zapisy są osobne dla każdego emulatora.
+- Osobna kopia stanu poza miejscami emulatora: pominięte, wystarcza plik w miejscu emulatora.
+- Ta sama pozycja dla PCSX2, DuckStation i RetroArcha: pominięte zgodnie z decyzją, mają własne menu.
+- Reset gry i przełączanie shadera z menu: pominięte, to osobne funkcje.
+
+U innych użytkowników: działa bez ustawień.
+
 ### Plan: 8-68 — GRAJ wstrzymuje pobieranie
 
 Uruchomienie gry nie czeka już na koniec pobierania innej.

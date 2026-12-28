@@ -49,6 +49,20 @@ struct SavedState {
 [[nodiscard]] ClientResult<void> copy_state(const std::filesystem::path& dir, const std::string& name,
                                             const std::filesystem::path& to, bool move);
 
+// „Zapisz i wyjdź” (8-69): stan Dolphina `<gra>.s<NN>`, który następne uruchomienie wczyta raz.
+struct DolphinState {
+    std::string name;
+    std::int64_t at = 0;
+    std::uintmax_t size = 0;
+    bool operator==(const DolphinState&) const = default;
+};
+[[nodiscard]] std::optional<DolphinState> newest_dolphin_state(const std::filesystem::path& dir);
+// `saves`: zapisy gry, więc znak idzie z nimi na inne komputery. Czyta tylko nazwę stanu, który tam jest.
+[[nodiscard]] std::optional<std::string> resume_state(const std::filesystem::path& saves);
+// Pusta nazwa usuwa znak.
+[[nodiscard]] ClientResult<void> set_resume_state(const std::filesystem::path& saves,
+                                                  const std::string& name);
+
 // Kosz: `<kosz>/<chwila usunięcia>/<nazwa>`, 10 ostatnich.
 [[nodiscard]] ClientResult<void> trash_state(const std::filesystem::path& dir, const std::string& name,
                                              const std::filesystem::path& trash);

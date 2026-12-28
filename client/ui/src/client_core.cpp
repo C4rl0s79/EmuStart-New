@@ -561,11 +561,14 @@ ClientCore::Services ClientCore::makeServices(db::Database& db) {
     s.installer = std::make_unique<app::PackageInstaller>(*session_, db, *client_root_);
     s.launcher = std::make_unique<app::Launcher>(*session_, *s.installer, db);
     s.launcher->set_game_menu({.open =
-                                   [this](bool save, bool load) {
+                                   [this](const app::GameMenu::Offer& o) {
                                        game_menu_ = app::GameMenuAction::none;
-                                       emit gameMenuChanged(QStringLiteral("menu") +
-                                                            (save ? QStringLiteral(" save") : QString()) +
-                                                            (load ? QStringLiteral(" load") : QString()));
+                                       emit gameMenuChanged(
+                                           QStringLiteral("menu") +
+                                           (o.save ? QStringLiteral(" save") : QString()) +
+                                           (o.load ? QStringLiteral(" load") : QString()) +
+                                           (o.save_exit ? QStringLiteral(" save_exit") : QString()) +
+                                           (o.failed ? QStringLiteral(" failed") : QString()));
                                    },
                                .close = [this] { emit gameMenuChanged(QString()); },
                                .action = [this] { return game_menu_.exchange(app::GameMenuAction::none); }});

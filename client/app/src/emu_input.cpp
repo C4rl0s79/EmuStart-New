@@ -1,6 +1,7 @@
 #include "es/cli/app/emu_input.hpp"
 
 #include "es/cli/app/emu_config.hpp"
+#include "es/cli/app/save_states.hpp"
 #include "es/cli/infra/game_window.hpp"
 
 #include <windows.h>
@@ -789,6 +790,7 @@ EmuKeys emu_keys(std::string_view family, const fs::path& emu_dir) {
         k.screenshot = key(5);
         k.fast_forward = key(6);
         k.hold_fast_forward = true;
+        k.states = emu_dir / "User" / "StateSaves";
     } else if (family == "ppsspp") {
         const auto section = read_ini_section(ppsspp_controls(emu_dir), "ControlMapping");
         const auto key = [&](const char* name, const char* fallback) {
@@ -886,6 +888,31 @@ void GameShortcuts::press(PadShortcut shortcut) {
     }
 }
 
+void GameShortcuts::show_menu(bool failed) {
+    menu_open_ = true;
+    menu_->open({.save = !keys_.save.empty(),
+                 .load = !keys_.load.empty(),
+                 .save_exit = !keys_.save.empty() && !keys_.load.empty() && !keys_.states.empty(),
+                 .failed = failed});
+    infra::bring_to_front({GetCurrentProcessId()});
+}
+
+// Emulator zapisuje w swoim wątku: czeka na nowy plik, który przestał się zmieniać. Pusty = nie zapisał.
+std::string GameShortcuts::save_now() const {
+    const auto before = newest_dolphin_state(keys_.states);
+    infra::send_keys(keys_.save);
+    std::optional<DolphinState> last;
+    for (int i = 0; i < 40; ++i) {
+        std::this_thread::sleep_for(250ms);
+        const auto now = newest_dolphin_state(keys_.states);
+        if (now && now != before && now == last && now->size > 0) {
+            return now->name;
+        }
+        last = now;
+    }
+    return {};
+}
+
 void GameShortcuts::act(GameMenuAction action, const std::vector<std::uint32_t>& pids) {
     menu_open_ = false;
     menu_->close();
@@ -900,7 +927,17 @@ void GameShortcuts::act(GameMenuAction action, const std::vector<std::uint32_t>&
     }
     infra::bring_to_front(pids);
     std::this_thread::sleep_for(350ms);
-    if (!infra::has_foreground(pids)) {
+    const bool front = infra::has_foreground(pids);
+    if (action == GameMenuAction::save_exit) {
+        saved_ = front ? save_now() : std::string();
+        if (saved_.empty()) {
+            return show_menu(true);  // gra stoi dalej, jak przed wyborem
+        }
+        infra::close_windows(pids);
+        kill_at_ = ShortcutReader::Clock::now() + 15s;
+        return;
+    }
+    if (!front) {
         return;
     }
     if (action == GameMenuAction::save || action == GameMenuAction::load) {
@@ -944,9 +981,7 @@ void GameShortcuts::tick(infra::GameProcess& game) {
         press(*shortcut);
     } else if (menu_->open) {
         infra::send_keys(keys_.pause);
-        menu_open_ = true;
-        menu_->open(!keys_.save.empty(), !keys_.load.empty());
-        infra::bring_to_front({GetCurrentProcessId()});
+        show_menu(false);
     }
 }
 

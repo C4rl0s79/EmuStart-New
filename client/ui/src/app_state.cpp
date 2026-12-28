@@ -808,10 +808,11 @@ void AppState::setGameMenu(const QString& menu) {
 void AppState::chooseGameMenu(const QString& key) {
     using Action = cli::app::GameMenuAction;
     if (core_ != nullptr) {
-        core_->requestGameMenu(key == QStringLiteral("exit")   ? Action::exit
-                               : key == QStringLiteral("save") ? Action::save
-                               : key == QStringLiteral("load") ? Action::load
-                                                               : Action::back);
+        core_->requestGameMenu(key == QStringLiteral("exit")        ? Action::exit
+                               : key == QStringLiteral("save")      ? Action::save
+                               : key == QStringLiteral("load")      ? Action::load
+                               : key == QStringLiteral("save_exit") ? Action::save_exit
+                                                                    : Action::back);
     }
 }
 

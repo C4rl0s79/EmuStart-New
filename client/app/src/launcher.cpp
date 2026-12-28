@@ -897,6 +897,17 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
             args = {L"-statefile", (req.state_dir / common::path_of(state)).wstring()};
         }
     }
+    // „Zapisz i wyjdź” (8-69): stan wczytuje się raz. Znak znika przed grą, żeby po awarii nie cofnął jej
+    // drugi raz.
+    const bool hardcore = req.achievements && req.achievements->hardcore;
+    const auto resumed = family == "dolphin" && !hardcore ? resume_state(saves) : std::nullopt;
+    if (resumed) {
+        args.push_back(L"--save_state=" +
+                       (emulator_dir / "User" / "StateSaves" / common::path_of(*resumed)).wstring());
+        if (auto r = set_resume_state(saves, {}); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+    }
     for (const std::string& a : spec->args) {
         args.push_back(wide(a));
     }
@@ -904,7 +915,7 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
         stage("Gra uruchomiona");
     }
     EmuKeys keys = emu_keys(spec->family, spec->working_dir);
-    if (req.achievements && req.achievements->hardcore) {
+    if (hardcore) {
         keys.load = {};  // hardcore nie pozwala wczytywać stanów
     }
     if (auto r = enter_saves(root, family, emulator_dir, saves); !r) {
@@ -912,6 +923,17 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     }
     GameShortcuts shortcuts(std::move(keys), menu_);
     auto played = run(runtime.game_id, spec->executable, args, spec->working_dir, &shortcuts, spec->env);
+    // Nieudany start (do 3 s) nie zużywa zapisanego stanu.
+    const bool unused = resumed && (!played || played->ended_at - played->started_at < 3000);
+    if (const std::string next = !shortcuts.saved_state().empty() ? shortcuts.saved_state()
+                                 : unused                         ? *resumed
+                                                                  : std::string();
+        !next.empty()) {
+        if (auto r = set_resume_state(saves, next); !r) {
+            told("Następnym razem gra zacznie się od początku, ale stan jest zapisany w emulatorze: " +
+                 r.error().message + ".");
+        }
+    }
     if (retroarch) {
         for (const auto step : {&end_chosen_state, &release_states}) {  // kopia zostaje do następnego startu
             if (auto r = step(req.state_dir); !r) {

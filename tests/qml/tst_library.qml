@@ -977,6 +977,12 @@ TestCase {
         compare(loader.item.items.map(function (i) { return i.key }), ["back", "save", "exit"])
         AppState.setGameMenu("menu save load")
         compare(loader.item.items.map(function (i) { return i.key }), ["back", "save", "load", "exit"])
+        compare(loader.item.note, "")
+        AppState.setGameMenu("menu save load save_exit")  // 8-69
+        compare(loader.item.items.map(function (i) { return i.key }), ["back", "save", "load", "save_exit", "exit"])
+        verify(loader.item.note.indexOf("następnym razem") > 0)
+        AppState.setGameMenu("menu save load save_exit failed")
+        verify(loader.item.note.indexOf("Nie udało się") === 0)
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_menu_gry.png") }
         AppState.setGameMenu("")
         tryVerify(function () { return !loader.active && screen().activeFocus })
