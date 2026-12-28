@@ -899,6 +899,76 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /me/secret-vault:
+    get:
+      operationId: getSecretVault
+      tags: [media]
+      summary: Zaszyfrowane klucze serwisów gracza (8-64)
+      description: Paczka własnego konta. Treść odczytuje tylko klient.
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, not_found, rate_limited]
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SecretVault'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+    put:
+      operationId: putSecretVault
+      tags: [media]
+      summary: Zapis paczki kluczy
+      description: >-
+        Pierwsza paczka ma `revision` 1, każda następna ten sam `vault_id` i `revision` o 1 większe. Inaczej `conflict`: klient
+        pobiera paczkę z serwera i łączy zmiany. Powtórzenie przyjętego zapisu nic nie zmienia.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 72000
+      x-es-errors: [unauthorized, bad_request, validation_failed, conflict, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SecretVault'}
+      responses:
+        '204': {description: Zapisano.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
+  /me/secret-vault/reset:
+    post:
+      operationId: resetSecretVault
+      tags: [media]
+      summary: Usunięcie albo wymiana paczki kluczy
+      description: Wymaga hasła konta. `next` zastępuje usuwaną paczkę w tej samej operacji. Nieaktualny `vault_id` = `conflict`.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 74000
+      x-es-errors: [unauthorized, forbidden, bad_request, validation_failed, conflict, limit_exceeded, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SecretVaultReset'}
+      responses:
+        '204': {description: Zrobione.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   /me/saves/{game}:
     get:
       operationId: getSaves
@@ -3187,6 +3257,42 @@ components:
             properties:
               key: {type: string, pattern: '^[a-z0-9_.]{1,64}$'}
               value: {type: string, maxLength: 131072}
+    VaultBox:
+      type: object
+      required: [nonce, ciphertext, tag]
+      additionalProperties: false
+      properties:
+        nonce: {type: string, pattern: '^[A-Za-z0-9_-]{16}$'}
+        ciphertext: {type: string, pattern: '^[A-Za-z0-9_-]{1,65536}$', description: W `wrapped_dek` dokładnie 43 znaki.}
+        tag: {type: string, pattern: '^[A-Za-z0-9_-]{22}$'}
+    SecretVault:
+      type: object
+      required: [format_version, vault_id, revision, kdf, wrapped_dek, payload]
+      additionalProperties: false
+      properties:
+        format_version: {type: integer, const: 1}
+        vault_id: {type: string, pattern: '^[0-9a-f]{32}$'}
+        revision: {type: integer, format: int64, minimum: 1}
+        kdf:
+          type: object
+          required: [name, salt, memory_kib, iterations, parallelism]
+          additionalProperties: false
+          properties:
+            name: {type: string, const: argon2id}
+            salt: {type: string, pattern: '^[A-Za-z0-9_-]{22}$'}
+            memory_kib: {type: integer, minimum: 65536, maximum: 262144}
+            iterations: {type: integer, minimum: 3, maximum: 10}
+            parallelism: {type: integer, minimum: 1, maximum: 8}
+        wrapped_dek: {$ref: '#/components/schemas/VaultBox'}
+        payload: {$ref: '#/components/schemas/VaultBox'}
+    SecretVaultReset:
+      type: object
+      required: [password, vault_id]
+      additionalProperties: false
+      properties:
+        password: {type: string, minLength: 12, maxLength: 256, writeOnly: true}
+        vault_id: {type: string, pattern: '^[0-9a-f]{32}$'}
+        next: {$ref: '#/components/schemas/SecretVault'}
     CollectionEntry:
       type: object
       required: [name, game, member]

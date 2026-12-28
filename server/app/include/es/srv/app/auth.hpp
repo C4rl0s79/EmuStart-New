@@ -110,6 +110,11 @@ public:
     [[nodiscard]] std::expected<std::vector<Id>, api::ApiError> record_play_sessions(
         const Principal& who, const std::vector<api::PlaySession>& sessions);
 
+    // Hasło zalogowanego gracza przed nieodwracalną zmianą; ten sam licznik nieudanych prób co logowanie.
+    // Złe hasło = `forbidden`, bo sesja jest dalej ważna.
+    [[nodiscard]] AuthResult<void> confirm_password(const Principal& who, std::string_view password,
+                                                    const Peer& peer);
+
     // Licznik nieudanych prób adresu, wspólny z rejestracją i tokenami (strona serwera).
     [[nodiscard]] AuthResult<bool> is_blocked(const Peer& peer) { return blocked(peer, keys_for(peer, {})); }
     [[nodiscard]] AuthResult<void> note_failure(const Peer& peer) {

@@ -729,6 +729,36 @@ struct AccountSettings {
 };
 [[nodiscard]] bool valid_account_setting(const AccountSetting& s) noexcept;
 
+// Zaszyfrowane klucze serwisów gracza (8-64). Serwer zna tylko właściciela, numer i wymiary; treść odczytuje
+// wyłącznie klient. Pola binarne w base64url bez dopełnienia.
+inline constexpr std::size_t kMaxVaultData = 65536;  // znaków, czyli 48 KiB
+struct VaultBox {
+    std::string nonce;       // 12 bajtów
+    std::string ciphertext;  // klucz: 32 bajty; treść: do kMaxVaultData znaków
+    std::string tag;         // 16 bajtów
+
+    friend bool operator==(const VaultBox&, const VaultBox&) = default;
+};
+struct SecretVault {
+    std::string vault_id;       // 32 znaki hex, nowy po każdym wyzerowaniu
+    std::int64_t revision = 1;  // każdy zapis o 1 więcej
+    std::string salt;           // 16 bajtów
+    int memory_kib = 65536;     // 65536–262144
+    int iterations = 3;         // 3–10
+    int parallelism = 4;        // 1–8
+    VaultBox wrapped_dek;
+    VaultBox payload;
+
+    friend bool operator==(const SecretVault&, const SecretVault&) = default;
+};
+struct SecretVaultReset {
+    std::string password;             // hasło konta
+    std::string vault_id;             // usuwana paczka
+    std::optional<SecretVault> next;  // paczka, która od razu ją zastępuje; `revision` 1
+
+    friend bool operator==(const SecretVaultReset&, const SecretVaultReset&) = default;
+};
+
 // ------------------------------------------------------------------------------------------ sesje gry
 inline constexpr std::size_t kMaxPlaySessions = 100;  // PlaySessionsRequest.sessions
 
@@ -1390,7 +1420,11 @@ struct Problem {
 [[nodiscard]] std::string to_json(const CollectionPage& v);
 [[nodiscard]] std::string to_json(const CollectionReport& v);
 [[nodiscard]] ParseResult<AccountSettings> parse_account_settings(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<SecretVault> parse_secret_vault(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<SecretVaultReset> parse_secret_vault_reset(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const AccountSettings& v);
+[[nodiscard]] std::string to_json(const SecretVault& v);
+[[nodiscard]] std::string to_json(const SecretVaultReset& v);
 [[nodiscard]] std::string to_json(const AccountPreferences& v);
 [[nodiscard]] ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ArtChoiceReport> parse_art_choice_report(std::string_view body) noexcept;

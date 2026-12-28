@@ -58,6 +58,12 @@ public:
     [[nodiscard]] std::expected<api::AccountSettings, api::ErrorCode> settings(std::int64_t user_id);
     [[nodiscard]] std::expected<void, api::ErrorCode> save_settings(std::int64_t user_id,
                                                                     const api::AccountSettings& changes);
+    // Brak paczki = `not_found`; inna, niż zakłada zapis = `conflict`.
+    [[nodiscard]] std::expected<api::SecretVault, api::ErrorCode> secret_vault(std::int64_t user_id);
+    [[nodiscard]] std::expected<void, api::ErrorCode> save_secret_vault(std::int64_t user_id,
+                                                                        const api::SecretVault& vault);
+    [[nodiscard]] std::expected<void, api::ErrorCode> reset_secret_vault(std::int64_t user_id,
+                                                                         const api::SecretVaultReset& reset);
     [[nodiscard]] std::expected<void, api::ErrorCode> forget(std::int64_t device_id);
 
 private:

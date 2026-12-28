@@ -45,6 +45,7 @@ es_add_library(es_cli_app
     src/runtime_provisioner.cpp
     src/iidb_art.cpp
     src/libretro_art.cpp
+    src/secret_vault.cpp
     src/steam_library.cpp
     src/steam_store.cpp
     src/system_logos.cpp
@@ -73,6 +74,7 @@ es_add_library(es_cli_app
     tests/test_console_files.cpp
     tests/test_save_states.cpp
     tests/test_save_sync.cpp
+    tests/test_secret_vault.cpp
     tests/test_series_art.cpp
     tests/test_series_sync.cpp
     tests/test_device_approvals.cpp

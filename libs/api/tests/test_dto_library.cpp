@@ -445,3 +445,48 @@ TEST_CASE("8-32: clean_text przepuszcza tylko to, co przyjmie parser", "[fast][d
     CHECK(es::api::clean_text(std::string(300, 'x')).size() == 256);
     CHECK(es::api::clean_text("\xEF\xBB\xBF").empty());
 }
+
+TEST_CASE("DTO paczki kluczy: zapis tam i z powrotem, granice", "[fast][dto][vault]") {
+    SecretVault v;
+    v.vault_id = std::string(32, 'a');
+    v.revision = 5;
+    v.salt = std::string(22, 'A');
+    v.wrapped_dek = {std::string(16, 'A'), std::string(43, 'A'), std::string(22, 'A')};
+    v.payload = {std::string(16, 'A'), std::string(kMaxVaultData, 'A'), std::string(22, 'A')};
+    CHECK(parse_secret_vault(to_json(v)).value() == v);
+
+    const auto refused = [&](auto change) {
+        SecretVault bad = v;
+        change(bad);
+        return !parse_secret_vault(to_json(bad)).has_value();
+    };
+    CHECK(refused([](SecretVault& b) { b.payload.ciphertext += 'A'; }));
+    CHECK(refused([](SecretVault& b) { b.payload.ciphertext.clear(); }));
+    CHECK(refused([](SecretVault& b) { b.payload.nonce = std::string(15, 'A'); }));
+    CHECK(refused([](SecretVault& b) { b.payload.tag = std::string(22, '='); }));
+    CHECK(refused([](SecretVault& b) { b.wrapped_dek.ciphertext += 'A'; }));
+    CHECK(refused([](SecretVault& b) { b.salt.pop_back(); }));
+    CHECK(refused([](SecretVault& b) { b.vault_id = "x"; }));
+    CHECK(refused([](SecretVault& b) { b.revision = 0; }));
+    CHECK(refused([](SecretVault& b) { b.memory_kib = 65535; }));
+    CHECK(refused([](SecretVault& b) { b.memory_kib = 262145; }));
+    CHECK(refused([](SecretVault& b) { b.iterations = 2; }));
+    CHECK(refused([](SecretVault& b) { b.iterations = 11; }));
+    CHECK(refused([](SecretVault& b) { b.parallelism = 0; }));
+    CHECK(refused([](SecretVault& b) { b.parallelism = 9; }));
+    std::string other = to_json(v);
+    other.replace(other.find("argon2id"), 8, "argon2ii");
+    CHECK_FALSE(parse_secret_vault(other));
+    other = to_json(v);
+    other.replace(other.find("\"format_version\":1"), 18, "\"format_version\":2");
+    CHECK_FALSE(parse_secret_vault(other));
+
+    SecretVaultReset reset{"haslo-testowe-1", std::string(32, 'b'), v};
+    CHECK_FALSE(parse_secret_vault_reset(to_json(reset)));  // nowa paczka zaczyna od 1
+    reset.next->revision = 1;
+    CHECK(parse_secret_vault_reset(to_json(reset)).value() == reset);
+    reset.vault_id = v.vault_id;
+    CHECK_FALSE(parse_secret_vault_reset(to_json(reset)));
+    reset.next.reset();
+    CHECK(parse_secret_vault_reset(to_json(reset)).value() == reset);
+}

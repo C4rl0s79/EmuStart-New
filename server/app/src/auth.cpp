@@ -202,6 +202,25 @@ AuthResult<EnrollCode> AuthService::create_enroll_code(Id user_id, std::string_v
     return std::unexpected(ErrorCode::internal);
 }
 
+AuthResult<void> AuthService::confirm_password(const Principal& who, std::string_view password,
+                                               const Peer& peer) {
+    const std::vector<Key> keys = keys_for(peer, who.user.login);
+    const auto is_blocked = blocked(peer, keys);
+    if (!is_blocked) {
+        return std::unexpected(is_blocked.error());
+    }
+    if (*is_blocked) {
+        return std::unexpected(ErrorCode::rate_limited);
+    }
+    ES_DB(found, store_->find_user_by_login(who.user.login));
+    if (!found->has_value() || found->value().first.id != who.user.id ||
+        !hasher_->verify(found->value().second, password)) {
+        ES_OK(record_failure(peer, keys));
+        return std::unexpected(ErrorCode::forbidden);
+    }
+    return {};
+}
+
 // --------------------------------------------------------------------------------------------- rejestracja
 AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& req, const Peer& peer) {
     // Z internetu wystarcza kod wydany zalogowanemu (6b-16); login i hasło tylko za zgodą w konfiguracji.

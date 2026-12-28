@@ -2259,6 +2259,101 @@ std::string to_json(const AccountSettings& v) {
     return dump(json::object{{"items", std::move(items)}});
 }
 
+namespace {
+
+template <std::size_t N>
+bool valid_vault_bytes(std::string_view s) noexcept {
+    return s.size() == N && all_of_chars(s, is_base64url);
+}
+
+bool valid_vault_data(std::string_view s) noexcept {
+    return !s.empty() && s.size() <= kMaxVaultData && all_of_chars(s, is_base64url);
+}
+
+VaultBox read_vault_box(const json::value& v, const std::string& ptr,
+                        bool (*valid)(std::string_view) noexcept) {
+    Scope o(v, ptr, {"nonce", "ciphertext", "tag"});
+    VaultBox out;
+    out.nonce = o->str("nonce", valid_vault_bytes<16>, "nonce");
+    out.ciphertext = o->str("ciphertext", valid, "ciphertext");
+    out.tag = o->str("tag", valid_vault_bytes<22>, "tag");
+    o.done();
+    return out;
+}
+
+SecretVault read_secret_vault(const json::value& v, const std::string& ptr) {
+    Scope o(v, ptr, {"format_version", "vault_id", "revision", "kdf", "wrapped_dek", "payload"});
+    SecretVault out;
+    static_cast<void>(o->small_int("format_version", 1, 1));
+    out.vault_id = o->str("vault_id", valid_server_id, "vault_id");
+    out.revision = o->id("revision");
+    Scope kdf(o->child("kdf"), ptr + "/kdf", {"name", "salt", "memory_kib", "iterations", "parallelism"});
+    static_cast<void>(
+        kdf->str("name", [](std::string_view s) noexcept { return s == "argon2id"; }, "argon2id"));
+    out.salt = kdf->str("salt", valid_vault_bytes<22>, "salt");
+    out.memory_kib = kdf->small_int("memory_kib", 65536, 262144);
+    out.iterations = kdf->small_int("iterations", 3, 10);
+    out.parallelism = kdf->small_int("parallelism", 1, 8);
+    kdf.done();
+    out.wrapped_dek = read_vault_box(o->child("wrapped_dek"), ptr + "/wrapped_dek", valid_vault_bytes<43>);
+    out.payload = read_vault_box(o->child("payload"), ptr + "/payload", valid_vault_data);
+    o.done();
+    return out;
+}
+
+json::object vault_value(const SecretVault& v) {
+    const auto box = [](const VaultBox& b) {
+        return json::object{{"nonce", b.nonce}, {"ciphertext", b.ciphertext}, {"tag", b.tag}};
+    };
+    return json::object{{"format_version", 1},
+                        {"vault_id", v.vault_id},
+                        {"revision", v.revision},
+                        {"kdf", json::object{{"name", "argon2id"},
+                                             {"salt", v.salt},
+                                             {"memory_kib", v.memory_kib},
+                                             {"iterations", v.iterations},
+                                             {"parallelism", v.parallelism}}},
+                        {"wrapped_dek", box(v.wrapped_dek)},
+                        {"payload", box(v.payload)}};
+}
+
+}  // namespace
+
+ParseResult<SecretVault> parse_secret_vault(std::string_view body) noexcept {
+    return parse_dto<SecretVault>(body, request_limit(RouteId::putSecretVault),
+                                  [](const json::value& v) { return read_secret_vault(v, ""); });
+}
+
+ParseResult<SecretVaultReset> parse_secret_vault_reset(std::string_view body) noexcept {
+    return parse_dto<SecretVaultReset>(
+        body, request_limit(RouteId::resetSecretVault), [](const json::value& v) {
+            Scope o(v, "", {"password", "vault_id", "next"});
+            SecretVaultReset out;
+            out.password = o->str("password", valid_password, "password");
+            out.vault_id = o->str("vault_id", valid_server_id, "vault_id");
+            if (const json::value* next = o->find("next")) {
+                out.next = read_secret_vault(*next, "/next");
+                if (out.next->revision != 1 || out.next->vault_id == out.vault_id) {
+                    invalid("/next", "nowa paczka ma nowy numer i zaczyna od 1");
+                }
+            }
+            o.done();
+            return out;
+        });
+}
+
+std::string to_json(const SecretVault& v) {
+    return dump(vault_value(v));
+}
+
+std::string to_json(const SecretVaultReset& v) {
+    json::object out{{"password", v.password}, {"vault_id", v.vault_id}};
+    if (v.next) {
+        out["next"] = vault_value(*v.next);
+    }
+    return dump(out);
+}
+
 ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept {
     return parse_dto<ArtChoicePage>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "", {"items", "rev", "more"});
