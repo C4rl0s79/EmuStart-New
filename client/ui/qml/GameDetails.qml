@@ -735,6 +735,7 @@ FocusScope {
             size: page.bodySize
             placeholder: release ? "Połącz z grą: wpisz jej nazwę" : ""
             note: found === null ? "Szukam…"
+                  : found.releases.length === 0 ? "Tej gry nie ma już na liście."
                   : !release ? "Wybierz wydanie, które jest w złym miejscu."
                   : asked === "" ? release.title + ". Zmiana działa u wszystkich graczy. Pliki i zapisy zostają."
                   : found.items.length > 0 ? release.title + ". Wybierz grę, do której należy."

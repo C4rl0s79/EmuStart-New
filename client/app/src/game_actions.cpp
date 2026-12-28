@@ -233,10 +233,18 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
             return std::unexpected(std::move(rt.error()));
         } else {
             v.problem = std::move(rt.error().message);
-            if (!offline && v.details.system_id) {
+            // Emulatory wybranej wersji: ta z MAME ma inne niż gra z FBNeo.
+            auto system = v.details.system_id;
+            for (const api::RomVariant& r : v.details.variants) {
+                if (r.system_id &&
+                    (v.details.variant_choice ? r.id == *v.details.variant_choice : r.is_default)) {
+                    system = r.system_id;
+                }
+            }
+            if (!offline && system) {
                 if (auto list = provisioner_->system_emulators()) {
                     for (auto& entry : list->items) {
-                        if (entry.system_id == *v.details.system_id) {
+                        if (entry.system_id == *system) {
                             v.pending_options = std::move(entry.options);
                             break;
                         }

@@ -1885,10 +1885,23 @@ void ClientCore::findReleases(const QString& gameId, const QString& query) {
     const auto titles = cache_->release_titles();
     const auto library = cache_->all();
     if (!game || !*game || !releases || !titles || !library) {
+        // Gra zniknęła po synchronizacji.
+        emit releasesFound(gameId, {{QStringLiteral("query"), query},
+                                    {QStringLiteral("releases"), QVariantList{}},
+                                    {QStringLiteral("items"), QVariantList{}}});
         return;
     }
-    const auto row = [](const std::string& key, const std::string& title) {
-        return QVariantMap{{QStringLiteral("id"), qs(key)}, {QStringLiteral("title"), qs(title)}};
+    const auto system_of = [](std::string_view key) {
+        return key.substr(0, key.find(':', key.find(':') + 1)).substr(key.find(':') + 1);
+    };
+    const auto row = [&](const std::string& key, const std::string& title) {
+        const std::string_view system = system_of(key);
+        const QString name = qs(title);
+        return QVariantMap{
+            {QStringLiteral("id"), qs(key)},
+            {QStringLiteral("title"),
+             system == system_of(id) ? name
+                                     : name + QStringLiteral(" · ") + qs(std::string(system)).toUpper()}};
     };
     QVariantList own{row(id, (*game)->title)};
     for (const api::GameRelease& r : *releases) {
@@ -1901,7 +1914,9 @@ void ClientCore::findReleases(const QString& gameId, const QString& query) {
         if (words.isEmpty() || found.size() == kMaxFound) {
             break;
         }
-        if (other.id == id || other.system_id != (*game)->system_id) {
+        const auto arcade = [](const std::optional<std::string>& s) { return s == "mame" || s == "fbneo"; };
+        if (other.id == id || (other.system_id != (*game)->system_id &&
+                               !(arcade(other.system_id) && arcade((*game)->system_id)))) {
             continue;
         }
         QString text = qs(other.title);
@@ -3283,21 +3298,23 @@ void ClientCore::publishGame(const QString& gameId, const app::GameView& v,
     // Wersje gry z ROM-u: klucz wyboru, nazwa; `versionChoice` = wybór na koncie ("" = domyślna serwera).
     // Nazwa bez powtarzania tytułu („(Europe) (Rev 1)”), chyba że wersja nazywa się inaczej niż pierwsza.
     const auto tags_at = [](const std::string& name) { return name.find_first_of("(["); };
-    const auto label = [&](const std::string& name) {
+    const auto label = [&](const api::RomVariant& r) {
+        const std::string& name = r.name;
         const std::string& first = v.details.variants.front().name;
         const std::size_t at = tags_at(name);
         const bool same = at != std::string::npos && at > 0 && tags_at(first) == at &&
                           name.compare(0, at, first, 0, at) == 0;
-        return qs(same ? name.substr(at) : name);
+        const QString text = qs(same ? name.substr(at) : name);
+        return r.system_id ? text + QStringLiteral(" · ") + qs(*r.system_id).toUpper() : text;
     };
     QVariantList versions;
     for (const api::RomVariant& r : v.details.variants) {
         QVariantMap e;
         e.insert(QStringLiteral("key"), QString::number(r.id));
-        e.insert(QStringLiteral("label"), label(r.name));
+        e.insert(QStringLiteral("label"), label(r));
         versions.append(e);
         if (v.runtime && v.runtime->variant_id == r.id) {
-            m.insert(QStringLiteral("version"), label(r.name));
+            m.insert(QStringLiteral("version"), label(r));
         }
     }
     m.insert(QStringLiteral("versions"), versions);

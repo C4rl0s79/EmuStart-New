@@ -4,6 +4,7 @@
 #include "es/srv/emu/description_match.hpp"
 #include "es/srv/emu/launchbox.hpp"
 #include "es/srv/emu/release_groups.hpp"
+#include "es/srv/emu/runtime_service.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/library_store.hpp"
@@ -91,6 +92,15 @@ struct LaunchboxFixture : Fixture {
             res.body() = zip.substr(from, to - from + 1);
             return res;
         };
+    }
+    void package(const std::string& id) {
+        auto p = db.prepare(
+            "INSERT INTO packages(id, kind) VALUES(?1, CASE WHEN ?1 LIKE 'core:%' THEN "
+            "'emu_core' ELSE 'emulator' END)");
+        auto v = db.prepare(
+            "INSERT INTO package_versions(package_id, index_sha256, state, created_at) "
+            "VALUES(?1, randomblob(32), 'current', 1)");
+        REQUIRE((p && v && p->bind_text(1, id) && p->step() && v->bind_text(1, id) && v->step()));
     }
     void write_xml(const std::string& body) {
         std::ofstream(xml, std::ios::binary) << body;
@@ -493,6 +503,18 @@ TEST_CASE("8-75: wydania laczy tez LaunchBox, a poprawka administratora ma pierw
     REQUIRE(fix("emu:snes:12", {true, {}}).has_value());
     CHECK(mains() == "11>12 13>12");
     CHECK(f.one("SELECT count(*) FROM release_fix") == "0");
+    // Gra docelowa znika z dysku: wydanie wraca do łączenia automatycznego, a poprawka czeka na jej powrót.
+    REQUIRE(fix("emu:snes:13", {false, "emu:snes:14"}).has_value());
+    REQUIRE(f.db.execute("UPDATE games SET deleted = 1 WHERE id = 14").has_value());
+    REQUIRE(group_releases(f.db, library, list));
+    CHECK(mains() == "11>12 13>12");
+    REQUIRE(f.db.execute("UPDATE games SET deleted = 0 WHERE id = 14").has_value());
+    REQUIRE(group_releases(f.db, library, list));
+    CHECK(mains() == "11>12 13>14");
+    // „Osobno” na grze głównej odłącza też to, co do niej dołączono.
+    REQUIRE(fix("emu:snes:14", {}).has_value());
+    CHECK(mains() == "11>12 13>12");
+    REQUIRE(fix("emu:snes:14", {true, {}}).has_value());
     CHECK(f.one("SELECT detail FROM audit_log WHERE action = 'release.fix' ORDER BY id LIMIT 1") ==
           "emu:snes:13 -> osobno");
 
@@ -501,6 +523,69 @@ TEST_CASE("8-75: wydania laczy tez LaunchBox, a poprawka administratora ma pierw
     CHECK(fix("emu:snes:13", {false, "emu:snes:99"}).error() == api::ErrorCode::not_found);
     CHECK(fix("emu:snes:13", {false, "emu:snes:13"}).error() == api::ErrorCode::validation_failed);
     CHECK(fix("emu:snes:13", {false, "emu:nes:16"}).error() == api::ErrorCode::validation_failed);
+}
+
+TEST_CASE("8-76: ta sama gra z MAME i FBNeo to jeden kafelek", "[fast][server][emu]") {
+    LaunchboxFixture f;
+    f.game(21, "mame", "Street Fighter II");
+    f.game(22, "fbneo", "Street Fighter II");
+    f.game(23, "mame", "Quiz");
+    f.game(24, "neogeo", "Street Fighter II");
+    REQUIRE(
+        f.db.execute(
+                "INSERT INTO rom_variants(id, game_id, system_id, name, base_title, scan_key, tags) VALUES"
+                "(1, 21, 'mame', 'SF2 · sf2', 'sf2', 'mame/sf2', 0), (2, 22, 'fbneo', 'SF2 · sf2ua', 'sf2', "
+                "'sf2ua', "
+                "0), (3, 23, 'mame', 'Quiz · quiz', 'quiz', 'quiz', 0), "
+                "(4, 24, 'neogeo', 'SF2 · sf2', 'sf2', 'neogeo/sf2', 0)")
+            .has_value());
+    auto clone = f.db.prepare("UPDATE rom_variants SET tags = ?1 WHERE id = 2");
+    REQUIRE((clone && clone->bind_int(1, api::mask_bit(api::RomVariantTag::alternate)) && clone->step()));
+    REQUIRE(f.db.execute("INSERT INTO file_objects(id, vol_serial, size, mtime_ns, state) "
+                         "VALUES(1, 1, 1, 1, 'changed')")
+                .has_value());
+    REQUIRE(f.db.execute(
+                    "INSERT INTO rom_files(variant_id, pkg_path, object_id) SELECT id, scan_key || '.zip', 1 "
+                    "FROM rom_variants")
+                .has_value());
+    REQUIRE(
+        f.db.execute(
+                "INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'gracz', 'h', 'user', 0)")
+            .has_value());
+    infra::LibraryStore library(f.db);
+    SystemsCatalog list;
+    REQUIRE(group_releases(f.db, library, list));
+    CHECK(f.one("SELECT group_concat(id || '>' || main_id) FROM games WHERE main_id IS NOT NULL") == "21>22");
+
+    // FBNeo domyślnie, nawet gdy ma tylko klona; wersja z MAME mówi, skąd jest.
+    const auto versions = list_game_variants(f.db, 1, 22).value().items;
+    REQUIRE(versions.size() == 2);
+    CHECK(versions[0].id == 2);
+    CHECK_FALSE(versions[0].system_id.has_value());
+    CHECK(versions[1].system_id == "mame");
+
+    // Każda wersja ma emulatory swojej platformy i osobny wybór.
+    for (const char* package : {"emu:mame:stable", "emu:retroarch:nightly", "core:fbneo:nightly"}) {
+        f.package(package);
+    }
+    const auto fbneo = resolve_game_runtime(f.db, 1, 22);
+    INFO((fbneo ? "" : fbneo.error().detail));
+    REQUIRE(fbneo.has_value());
+    CHECK(fbneo->system_id == "fbneo");
+    REQUIRE(set_game_emulator_choice(f.db, 1, 22, fbneo->options.front().choice).has_value());
+    REQUIRE(set_game_variant_choice(f.db, 1, 22, 1).has_value());
+    const auto mame = resolve_game_runtime(f.db, 1, 22);
+    INFO((mame ? "" : mame.error().detail));
+    REQUIRE(mame.has_value());
+    CHECK(mame->system_id == "mame");
+    CHECK(mame->emulator == "emu:mame:stable");
+    CHECK(mame->choice_source == api::RuntimeChoiceSource::default_);
+    CHECK(mame->launch_profile.save_key != fbneo->launch_profile.save_key);
+    REQUIRE(set_game_emulator_choice(f.db, 1, 22, mame->options.front().choice).has_value());
+    CHECK(resolve_game_runtime(f.db, 1, 22)->choice_source == api::RuntimeChoiceSource::game);
+    REQUIRE(set_game_variant_choice(f.db, 1, 22, std::nullopt).has_value());
+    CHECK(resolve_game_runtime(f.db, 1, 22)->emulator == fbneo->emulator);
+    CHECK(resolve_game_runtime(f.db, 1, 22)->choice_source == api::RuntimeChoiceSource::game);
 }
 
 // Klucze w pliku liczy skrypt; muszą być takie jak na serwerze, inaczej lista po cichu nic nie łączy.

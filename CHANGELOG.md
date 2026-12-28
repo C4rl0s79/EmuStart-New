@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-76 — Gra z MAME i FBNeo na jednym kafelku
+
+Kto ma obie kolekcje automatów, widział tę samą grę dwa razy.
+
+- Ta sama gra z MAME i FBNeo stoi na liście raz, na platformie FBNeo.
+- Domyślna jest wersja z FBNeo. Wersję z MAME wybiera się w „Wydanie gry”, ma przy nazwie dopisek MAME.
+- Każda wersja uruchamia się we własnym emulatorze i ma własne zapisy oraz osobno pamiętany wybór emulatora.
+- Gry tylko z MAME stoją jak dotąd na platformie MAME.
+- Pliki na serwerze i zainstalowane gry zostają bez zmian. Eksport do Batocery kładzie wersję z MAME w folderze MAME.
+- Administrator może rozłączyć taką parę w „Popraw wydania”.
+
+Zakres systemowy: to samo miejsce, które łączy wydania na innych platformach. Automaty porównuje po zestawie głównym, nie po tytule. Neo Geo zostaje osobną platformą.
+
+Poprzednie wersje: przeczytane `arcade.py` i `library.py` z `EmustartNXT/emustart`.
+
+- Klon jako wersja gry głównej: przeniesione wcześniej, zostaje.
+- Wspólna lista zestawów z MAME i FBNeo: przeniesione, to po niej rozpoznawana jest ta sama gra.
+- Łączenie gier z dwóch platform: nie było.
+
+U innych użytkowników: działa bez ustawień. Bez jednej z kolekcji nic się nie zmienia.
+
 ### Plan: 8-75 — Łączenie wydań także po nazwach z LaunchBoxa i ręczne poprawki
 
 Po kroku 8-20 część wydań tej samej gry znów stała na liście osobno, bo własna lista tytułów nie zna wszystkich nazw.
@@ -13,6 +34,7 @@ Po kroku 8-20 część wydań tej samej gry znów stała na liście osobno, bo w
 - Tytuły z różnym numerem w tym samym kraju to dalej osobne części gry.
 - Administrator ma na stronie gry „Popraw wydania”. Może tam pokazać wydanie jako osobną grę, połączyć je z inną grą albo wrócić do łączenia automatycznego.
 - Poprawka działa u wszystkich graczy i zostaje po skanie oraz po nowej wersji list.
+- Gdy gra, do której dołączono wydanie, znika z dysku, wydanie wraca do łączenia automatycznego. „Osobna gra” odłącza też wydania dołączone do niej ręcznie.
 - Pliki, zapisy, wybory graczy i zainstalowane gry zostają bez zmian.
 - Zwykły gracz tej pozycji nie widzi, a serwer odrzuca jego żądanie.
 
