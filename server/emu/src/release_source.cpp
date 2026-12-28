@@ -104,6 +104,30 @@ std::expected<std::vector<NeededItem>, std::string> needed_items(db::Database& d
     return out;
 }
 
+std::expected<bool, std::string> any_item_missing(db::Database& db, const std::vector<NeededItem>& items) {
+    // Wydanie czekające na zgodę administratora też jest już pobrane.
+    auto st = db.prepare(
+        "SELECT EXISTS (SELECT 1 FROM package_versions WHERE package_id IN (?1 || ':nightly', ?1 || "
+        "':stable')) OR EXISTS (SELECT 1 FROM emulator_releases WHERE emulator_id = ?2)");
+    if (!st) {
+        return std::unexpected("any_item_missing: prepare");
+    }
+    for (const NeededItem& i : items) {
+        const std::string id = i.core.empty() ? "emu:" + i.emulator_id : "core:" + i.core;
+        if (!st->reset() || !st->bind_text(1, id) || !st->bind_text(2, i.emulator_id)) {
+            return std::unexpected("any_item_missing: bind");
+        }
+        const auto row = st->step();
+        if (!row || !*row) {
+            return std::unexpected("any_item_missing: baza");
+        }
+        if (st->column_int(0) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::expected<LatestRelease, std::string> parse_github_release(std::string_view text,
                                                                std::string_view asset_regex) {
     boost::system::error_code ec;

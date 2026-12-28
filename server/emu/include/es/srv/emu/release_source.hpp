@@ -29,6 +29,10 @@ struct NeededItem {
 [[nodiscard]] std::expected<std::vector<NeededItem>, std::string> needed_items(
     db::Database& db, const EmulatorCatalog& catalog);
 
+// Czy serwer nie pobrał jeszcze którejś z potrzebnych pozycji, np. po skanie z nową platformą (8-74).
+[[nodiscard]] std::expected<bool, std::string> any_item_missing(db::Database& db,
+                                                                const std::vector<NeededItem>& items);
+
 // Najnowsze wydanie pozycji u wydawcy.
 struct LatestRelease {
     std::string version;

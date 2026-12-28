@@ -1076,6 +1076,12 @@ struct Server::Impl {
                 !queue_now(jobs, api::ServerJobKind::description_resolve, now(), emu::kIgdbTarget)) {
                 return {app::JobOutcome::retry, "rom_index: opisy gier"};
             }
+            // Nowa platforma dostaje emulator od razu, a nie przy codziennym sprawdzeniu.
+            const auto items = emu::needed_items(db, emu_catalog);
+            const auto missing = items ? emu::any_item_missing(db, *items) : std::unexpected(items.error());
+            if (!missing || (*missing && !queue_now(jobs, api::ServerJobKind::emu_check, now()))) {
+                return {app::JobOutcome::retry, "rom_index: emulatory nowych platform"};
+            }
             if (failed) {
                 return {app::JobOutcome::fatal,
                         "skan ROM-ów: folder biblioteki niedostępny, resztę przeskanowano"};
