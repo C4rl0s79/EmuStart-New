@@ -924,6 +924,7 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("hidden"), get("library.hidden", ""));
     m.insert(QStringLiteral("hide"), get("library.hide", "beta,demo,prototype,program,pirate,bad_dump"));
     m.insert(QStringLiteral("hiddenSeries"), get("library.hidden_series", ""));
+    m.insert(QStringLiteral("seriesOrder"), get("library.series_order", ""));
     m.insert(QStringLiteral("sort"), get("library.sort", "title"));
     m.insert(QStringLiteral("filters"), get("library.filters", ""));
     // Wybór w drodze na serwer: inaczej ekran wróciłby do starego, a następna zmiana by go zgubiła.
@@ -1196,6 +1197,7 @@ bool valid_setting(const std::string& k, const std::string& v) {
     return k == "library.hidden" || k == "library.hide" ||
            (k == "look.art_size" && v.size() <= 8 && number() >= 0.7 && number() <= 2.2) ||
            ((k == "pads.order" || k == "library.filters") && v.size() <= 64U * 1024U) ||
+           (k == "library.series_order" && v.size() <= api::kMaxAccountSettingValue) ||
            ((k == "library.hidden_series" || k == "deck.layout") && v.size() <= 1024U * 1024U) ||
            std::ranges::any_of(kAllowed, [&](const auto& e) {
                return k == e.first && !v.empty() && std::ranges::find(e.second, v) != e.second.end();

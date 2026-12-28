@@ -128,8 +128,19 @@ public:
     // Serie ukryte w widoku „Serie” (8-7): „*” = wszystkie, inaczej lista nazw w JSON; pusty = żadna.
     void setHiddenSeries(const QString& value);
     Q_INVOKABLE [[nodiscard]] QStringList seriesNames() const;  // wszystkie, także ukryte
-    void setHiddenFlags(std::uint32_t mask);  // `GameFlag`: gra z którymś z nich znika z listy
-    void setSort(const QString& sort);        // „title”, „new”, „old”, „recent”, „time”, „size”
+    // Własna kolejność gier w serii (8-54): JSON {nazwa serii: [gra…]}; reszta gier serii za nimi, według
+    // daty.
+    void setSeriesOrder(const QString& json);
+    // Miejsce gry w jej serii: {name, place, count, manual}; puste = gra bez serii.
+    Q_INVOKABLE [[nodiscard]] QVariantMap seriesPlace(const QString& gameId) const;
+    // Nowa wartość ustawienia po przesunięciu gry o miejsce (`by` = -1 albo 1) wśród `shown`; 0 = powrót do
+    // dat.
+    [[nodiscard]] QString movedInSeries(const QString& name, const QStringList& shown, const QString& gameId,
+                                        int by) const;
+    [[nodiscard]] QStringList shownInSeries(const QString& gameId) const;
+    [[nodiscard]] QStringList shownIds() const;  // gry bieżącego widoku, w kolejności
+    void setHiddenFlags(std::uint32_t mask);     // `GameFlag`: gra z którymś z nich znika z listy
+    void setSort(const QString& sort);           // „title”, „new”, „old”, „recent”, „time”, „size”
     [[nodiscard]] QString genre() const { return genre_; }
     void setGenre(const QString& v) { setFacet(genre_, v); }
     [[nodiscard]] QString decade() const { return decade_; }
@@ -182,7 +193,14 @@ private:
     void rebuild(bool keep = false, bool resetting = false);
     void buildTrees();
     void buildSeriesAside();
-    void sortVisible(std::vector<int>& rows) const;
+    void sortVisible(std::vector<int>& rows, const QString& series = {}) const;
+    void sortSeries(std::vector<int>& rows, const QString& name) const;
+    struct Spot {
+        QString name;
+        std::vector<int> games;  // w kolejności serii, bez ukrytych
+    };
+    [[nodiscard]] Spot spotOf(const QString& gameId) const;
+    [[nodiscard]] GroupTree::Rules unhidden() const;
     [[nodiscard]] std::int64_t released(int item) const;  // sekundy; bez daty = koniec listy
     [[nodiscard]] QString initial(int row) const;
     [[nodiscard]] const GroupTree* tree() const;
@@ -228,6 +246,8 @@ private:
     [[nodiscard]] bool titled(const api::LibraryItem& g, const QString& needle) const;
 
     QSet<QString> only_;  // gry otwartej serii w Decku; pusty = bez ograniczenia
+    QString only_name_;   // jej nazwa
+    QHash<QString, QStringList> series_order_;
     void statusChanged();
     QSet<QString> installed_;
     QSet<QString> unfinished_;

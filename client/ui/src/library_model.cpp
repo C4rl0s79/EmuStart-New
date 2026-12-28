@@ -14,6 +14,7 @@
 #include <map>
 #include <set>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace es::ui {
@@ -324,15 +325,140 @@ const GroupTree* LibraryModel::tree() const {
 
 std::vector<GroupTree::Tile> LibraryModel::topTiles(const QString& key) const {
     const GroupTree& t = key == kSeriesKey ? series_ : collections_;
-    return t
-        .level({}, {.shown =
-                        [this](int i) {
-                            const api::LibraryItem& g = items_[static_cast<std::size_t>(i)];
-                            return !hidden_.contains(item_key(g)) && !has_flag(g, hidden_flags_);
-                        },
-                    .found = [](int) { return true; },
-                    .named = [](const std::string&) { return false; }})
-        .tiles;
+    return t.level({}, unhidden()).tiles;
+}
+
+GroupTree::Rules LibraryModel::unhidden() const {
+    return {.shown =
+                [this](int i) {
+                    const api::LibraryItem& g = items_[static_cast<std::size_t>(i)];
+                    return !hidden_.contains(item_key(g)) && !has_flag(g, hidden_flags_);
+                },
+            .found = [](int) { return true; },
+            .named = [](const std::string&) { return false; }};
+}
+
+void LibraryModel::setSeriesOrder(const QString& json) {
+    QHash<QString, QStringList> order;
+    const QJsonObject all = QJsonDocument::fromJson(json.toUtf8()).object();
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        for (const auto v : it.value().toArray()) {
+            order[it.key()].append(v.toString());
+        }
+    }
+    if (order != series_order_) {
+        series_order_ = std::move(order);
+        if (filter_ == kSeriesKey || !only_.isEmpty()) {
+            rebuild(true);
+        }
+    }
+}
+
+void LibraryModel::sortSeries(std::vector<int>& rows, const QString& name) const {
+    std::unordered_map<std::string, qsizetype> own;
+    const QStringList order = series_order_.value(name);
+    for (qsizetype i = 0; i < order.size(); ++i) {
+        own.emplace(order[i].toStdString(), i);
+    }
+    std::ranges::stable_sort(rows, {}, [&](int i) {
+        const auto at = own.find(items_[static_cast<std::size_t>(i)].id);
+        return std::pair(at != own.end() ? at->second : order.size(), released(i));
+    });
+}
+
+// Najwęższa seria z tą grą; otwarta w widoku ma pierwszeństwo, bo gra bywa w kilku.
+LibraryModel::Spot LibraryModel::spotOf(const QString& gameId) const {
+    const auto game = std::ranges::find(items_, gameId.toStdString(), &api::LibraryItem::id);
+    if (game == items_.end()) {
+        return {};
+    }
+    const int item = static_cast<int>(game - items_.begin());
+    const auto below = [&](GroupTree::Path at) -> Spot {
+        for (;;) {
+            GroupTree::Level level = series_.level(at, unhidden());
+            if (!at.empty() && std::ranges::contains(level.games, item)) {
+                Spot out{qs(at.back()), std::move(level.games)};
+                sortSeries(out.games, out.name);
+                return out;
+            }
+            const auto tile = std::ranges::find_if(
+                level.tiles, [&](const GroupTree::Tile& t) { return std::ranges::contains(t.games, item); });
+            if (tile == level.tiles.end() || tile->path.size() <= at.size()) {
+                return {};
+            }
+            at = tile->path;
+        }
+    };
+    Spot out = filter_ == kSeriesKey ? below(path()) : Spot{};
+    return out.games.empty() ? below({}) : out;
+}
+
+QVariantMap LibraryModel::seriesPlace(const QString& gameId) const {
+    const QStringList games = shownInSeries(gameId);
+    if (games.size() < 2) {
+        return {};
+    }
+    const QString name = spotOf(gameId).name;
+    return {{QStringLiteral("name"), name},
+            {QStringLiteral("place"), games.indexOf(gameId) + 1},
+            {QStringLiteral("count"), games.size()},
+            {QStringLiteral("manual"), series_order_.contains(name)}};
+}
+
+QStringList LibraryModel::shownInSeries(const QString& gameId) const {
+    QStringList out;
+    for (const int i : spotOf(gameId).games) {
+        const api::LibraryItem& g = items_[static_cast<std::size_t>(i)];
+        if (shown(g) || qs(g.id) == gameId) {
+            out.append(qs(g.id));
+        }
+    }
+    return out;
+}
+
+QStringList LibraryModel::shownIds() const {
+    QStringList out;
+    for (const int i : visible_) {
+        out.append(qs(items_[static_cast<std::size_t>(i)].id));
+    }
+    return out;
+}
+
+QString LibraryModel::movedInSeries(const QString& name, const QStringList& shown, const QString& gameId,
+                                    int by) const {
+    QHash<QString, QStringList> order = series_order_;
+    if (by == 0) {
+        order.remove(name);
+    } else {
+        const qsizetype at = shown.indexOf(gameId);
+        const qsizetype to = at + by;
+        if (at >= 0 && to >= 0 && to < shown.size()) {
+            // Cała seria, także gry niewidoczne: zapisane na swoich miejscach, pozostałe według daty.
+            std::vector<int> games = spotOf(gameId).games;
+            for (const GroupTree::Tile& t : topTiles(kSeriesKey)) {
+                if (qs(t.path.back()) == name) {
+                    games = t.games;
+                }
+            }
+            sortSeries(games, name);
+            QStringList& all = order[name];
+            for (const int i : games) {
+                if (const QString id = qs(items_[static_cast<std::size_t>(i)].id); !all.contains(id)) {
+                    all.append(id);
+                }
+            }
+            all.removeAll(gameId);
+            all.insert(all.indexOf(shown[to]) + (by > 0 ? 1 : 0), gameId);
+        }
+    }
+    if (order.isEmpty()) {
+        return {};
+    }
+    QJsonObject out;
+    for (auto it = order.cbegin(); it != order.cend(); ++it) {
+        out.insert(it.key(), QJsonArray::fromStringList(it.value()));
+    }
+    return QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
 }
 
 // Kafel bywa podgrupą, gdy reszta jego świata odpadła przez filtry: liczy się każda nazwa na ścieżce.
@@ -389,6 +515,7 @@ void LibraryModel::showTab(const QString& key, QSet<QString> only) {
     const bool collection = key.startsWith(kCollection);
     const bool changed = only != only_;
     only_ = std::move(only);
+    only_name_ = only_.isEmpty() ? QString() : key.section(QLatin1Char(':'), 1);
     const QString filter = collection ? QString(kCollectionsKey) : only_.isEmpty() ? key : QString();
     if (changed && filter == filter_) {
         rebuild();
@@ -640,7 +767,7 @@ void LibraryModel::rebuild(bool keep, bool resetting) {
             }
         }
     }
-    sortVisible(rows);
+    sortVisible(rows, !only_.isEmpty() ? only_name_ : stack_.empty() ? QString() : qs(stack_.back().back()));
     const bool changed = !keep || resetting || rows != visible_ || tiles != tiles_;
     if (changed) {
         if (!resetting) {
@@ -711,9 +838,10 @@ int LibraryModel::jump(int row, bool forward) const {
     return to;
 }
 
-void LibraryModel::sortVisible(std::vector<int>& rows) const {
-    if (filter_ == kSeriesKey || !only_.isEmpty()) {  // zawsze od najstarszej, bez daty na końcu
-        std::ranges::stable_sort(rows, {}, [&](int i) { return released(i); });
+void LibraryModel::sortVisible(std::vector<int>& rows, const QString& series) const {
+    if (filter_ == kSeriesKey ||
+        !only_.isEmpty()) {  // od najstarszej, bez daty na końcu; najpierw ułożone (8-54)
+        sortSeries(rows, series);
         return;
     }
     if (sort_ == QStringLiteral("new") || sort_ == QStringLiteral("old")) {

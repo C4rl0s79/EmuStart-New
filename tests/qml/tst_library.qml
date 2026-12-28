@@ -1327,7 +1327,16 @@ TestCase {
         tryVerify(function () { return page.grouping === "" })
         page.runOption("series")
         tryVerify(function () { menu = findChild(page, "groupMenu"); return menu !== null && menu.activeFocus })
-        compare(menu.items.map(function (i) { return i.label }).slice(0, 4), ["Automatycznie", "Bez serii", "Saga Lasu", "Gra SNES"])
+        compare(menu.items.map(function (i) { return i.label }).slice(0, 6),
+                ["Automatycznie", "Bez serii", "Wcześniej w serii", "Później w serii", "Saga Lasu", "Gra SNES"])
+        // 8-54: gra 01 jest najnowsza w swojej serii; przesunięcie nie zamyka menu.
+        compare(menu.items[2].value, "15 z 15")
+        key(Qt.Key_Down); key(Qt.Key_Down); key(Qt.Key_Return)
+        compare(menu.items[2].value, "14 z 15")
+        compare(menu.items[4].label, "Przywróć kolejność według dat")
+        compare(page.grouping, "series")
+        menu.chosen("move:0")
+        compare(menu.items[2].value, "15 z 15")
         compare(menu.items[0].value, "✓")
         verify(!findChild(menu, "moreField").activeFocus)  // start na liście
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_seria_menu.png") }
