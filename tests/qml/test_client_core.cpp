@@ -730,6 +730,24 @@ TEST_CASE("8-66: wstrzymanie, zmiana kolejnosci i anulowanie pobierania", "[fast
     core.install("gog:7", {}, false, {}, {});  // anulowanie nie przechodzi na następne zadanie
     REQUIRE(pump([&] { return queue.isEmpty(); }));
     CHECK(state_of("7") == "installed");
+
+    // Koniec sesji: wstrzymane zadanie znika, więc można połączyć się od nowa.
+    core.remove("gog:7", true, {});
+    REQUIRE(pump([&] { return queue.isEmpty() && state_of("7").empty(); }));
+    core.install("gog:7", {}, false, {}, {});
+    REQUIRE(pump([&] { return !state_of("7").empty(); }));
+    core.changeQueue("gog:7", "pause");
+    REQUIRE(pump([&] { return shown(0) == "paused"; }));
+    QString phase;
+    QObject::connect(&core, &es::ui::ClientCore::phaseChanged, [&](const QString& p) { phase = p; });
+    {
+        auto db = open_server_db(f);
+        REQUIRE(db.execute("UPDATE devices SET state = 'revoked', revoked_at = 1").has_value());
+    }
+    REQUIRE(pump([&] { return phase == "enroll"; }));
+    CHECK(queue.isEmpty());
+    core.startEnroll();
+    CHECK(enrolling);
 }
 
 TEST_CASE("8-36: wolny serwer nie zatrzymuje polecen, a stara sesja nie zmienia nowej", "[fast][client]") {

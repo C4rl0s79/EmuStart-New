@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-80 — poprawki po przeglądzie kroków 8-64…8-79
+
+Przegląd całości przed wydaniem. Usterki powstały w tych krokach, więc nie ma ich w żadnym wydaniu. Wyjątkiem jest liczenie miejsca przy wznowionej instalacji, które było błędne już wcześniej.
+
+- Po zakończeniu połączenia z serwerem (np. unieważnione urządzenie) wstrzymane i czekające zadania znikają z kolejki. Wcześniej blokowały ponowne łączenie do restartu programu.
+- Eksport do Batocery zatrzymuje się wtedy, zamiast pobierać po numerach gier z poprzedniego serwera.
+- Pobieranie opisów Steam rusza po ponownym połączeniu. Wcześniej mogło stanąć do restartu.
+- Opisy Steam: zawsze jedno pytanie naraz. Wcześniej co 30 sekund mogła ruszyć następna, równoległa seria pytań.
+- melonDS: klawisz pauzy albo przyspieszenia zmieniony w emulatorze zostaje. Wcześniej wracał po zamknięciu.
+- ares otwarty bez gry nie używa folderu zapisów ostatniej gry.
+- Wznowiona instalacja i eksport liczą tylko brakujące miejsce na dysku, bez części już pobranych.
+- Błąd serwera przy planowaniu eksportu jest pokazywany, a nie liczony jako gra bez plików.
+- README opisuje funkcje z kroków 8-64…8-79.
+
+Zakres systemowy: sprawdzone wszystkie prace, które przeżywają koniec połączenia: kolejka gier, eksport, opisy Steam, emulatory, grafiki, serie i klucze; wszystkie cztery miejsca sprawdzające wolne miejsce oraz wszystkie ustawienia wpisywane emulatorom na czas gry.
+
+Poprzednie wersje: przeczytany `jobs.ts` z Lumena.
+
+- Zadania po utracie konta: brak odpowiednika, Lumen miał jeden serwer i jedno konto.
+
+U innych użytkowników: działa bez ustawień.
+
 ### Plan: 8-79 — Dłuższy limit czasu testów w sprawdzaniu pamięci
 
 Testy uruchamiające cały serwer zajmują w sprawdzaniu pamięci (ASan) 44–54 s przy limicie 60 s. Na wolniejszej maszynie CI trzy z nich przekroczyły limit, choć w programie nie było błędu.

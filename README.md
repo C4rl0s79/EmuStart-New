@@ -38,6 +38,8 @@ przyciskiem. Serwer stawiasz u siebie; nie ma żadnego wspólnego konta ani chmu
 - **Emulatory:** RetroArch, DuckStation, PCSX2, PPSSPP, Dolphin, Cemu, RPCS3, xemu, Xenia, MAME i inne, razem 20.
   Do wyboru są też wszystkie pasujące rdzenie RetroArcha. Domyślny emulator ustawia się dla całej platformy albo jednej gry.
 - **Pady** konfiguruje klient, a o kolejności graczy decydujesz Ty. Przycisk Home otwiera menu w trakcie gry.
+- **Kolejka pobierania:** zadania można wstrzymać, przestawić i anulować, a GRAJ na chwilę zatrzymuje pobieranie.
+- **Emulator bez gry:** otwiera się go z menu platformy, żeby zmienić jego ustawienia.
 - **GOG:** instalacja z wyborem języka, dodatki (extras), DLC, aktualizacje i weryfikacja plików.
 - **Steam:** gry już zainstalowane przez Steam są w bibliotece i uruchamiają się przez niego.
 - **RetroAchievements** w emulatorach, które je obsługują.
@@ -55,6 +57,9 @@ przyciskiem. Serwer stawiasz u siebie; nie ma żadnego wspólnego konta ani chmu
 - **Grafiki:** okładki, tła i logo z kilku serwisów, także animowane, z przeglądarką do ręcznego wyboru.
 - **Opisy** z bazy LaunchBox, sklepu Steam i IGDB.
 - **Serie** ułożone według dat premier, z możliwością ręcznego przesuwania gier.
+- **Własne klucze serwisów** mogą przechodzić na Twoje kolejne komputery.
+- **Eksport do Batocery:** ulubione gry z BIOS-ami w układzie folderów gotowym do skopiowania.
+- **Poprawki administratora:** zły opis albo źle połączone wydania poprawia się na stronie gry.
 - Część serwisów wymaga własnego, darmowego klucza, wpisanego u gracza. Jeden klucz IGDB podany w panelu serwera
   wystarcza na serie, opisy i brakujące okładki dla wszystkich domowników.
 
@@ -63,7 +68,6 @@ przyciskiem. Serwer stawiasz u siebie; nie ma żadnego wspólnego konta ani chmu
 - **Kopie zapasowe** bazy, sprawdzanie jej po zaniku prądu i przywracanie ostatniej sprawnej kopii.
 - **Aktualizacje klienta** z Twojego serwera. Klient sprawdza podpis, a nieudaną aktualizację sam cofa.
 
-**W przygotowaniu:** kolejka pobierania, eksport ulubionych gier do Batocery i otwieranie emulatora bez gry.
 **Później:** motywy, potem inne systemy niż Windows.
 
 ## <img src="assets/brand/icons/pobieranie.svg" width="32" align="center"> Instalacja

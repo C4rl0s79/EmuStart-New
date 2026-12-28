@@ -1,4 +1,5 @@
 // Ustawienia emulatora na czas gry (6b-12): cofnięcie po grze i po awarii, sesja RetroArcha, pierwszy start.
+#include "es/cli/app/emu_input.hpp"
 #include "es/cli/app/emu_launcher.hpp"
 #include "es/cli/app/emu_session.hpp"
 #include "es/common/path.hpp"
@@ -196,6 +197,9 @@ TEST_CASE("6c-4: zapisy nie trafiaja obok gry", "[fast][client]") {
     REQUIRE(spec.has_value());
     CHECK(spec->session.at(t.path / "emu" / "melonDS.toml").at("Instance0|SaveFilePath") ==
           "\"" + slashed(req.save_dir) + "\"");
+    // 8-80: skróty zostają po grze, więc klawisz zmieniony w emulatorze nie jest cofany.
+    CHECK(spec->session.at(t.path / "emu" / "melonDS.toml").size() == 2);
+    CHECK_FALSE(melonds_hotkeys(t.path / "emu").contains("HK_Pause"));
     spec = prepare_emu_launch(request(t.path, "snes9x-x64.exe"));
     REQUIRE(spec.has_value());
     CHECK(spec->session.at(t.path / "emu" / "snes9x.conf").at("Settings\\Win\\Files|Dir:SRAM") ==

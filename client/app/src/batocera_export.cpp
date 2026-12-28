@@ -243,6 +243,10 @@ ClientResult<ExportPlan> plan_export(Session& session, const std::vector<std::st
         if (!res) {
             return std::unexpected(std::move(res.error()));
         }
+        if (res->result_int() != 200 && res->result_int() != 404) {
+            return std::unexpected(ClientError{ClientErrc::protocol, "szczegóły gry: serwer odpowiedział " +
+                                                                         std::to_string(res->result_int())});
+        }
         const auto game = api::parse_game_details(res->result_int() == 200 ? res->body() : std::string());
         if (!game || game->variants.empty()) {
             ++plan.skipped;
