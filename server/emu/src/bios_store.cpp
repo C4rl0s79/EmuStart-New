@@ -210,6 +210,48 @@ std::expected<std::string, std::string> read_file(infra::ContentStore& store, co
 
 }  // namespace
 
+namespace {
+
+// Starsze rdzenie MAME (2000–2016) chcą innych wersji tych plików.
+bool is_mame(const NeededItem& n) {
+    return n.core == "mame" || n.core == "mamearcade" || (n.core.empty() && n.emulator_id == "mame");
+}
+
+// Pliki systemowe MAME w folderze BIOS-ów: nazwa → plik względem folderu. `.info` rdzenia ich nie wymienia,
+// więc nazwy daje lista gier: zestaw, z którego gra korzysta, a który nie jest jej rodzicem.
+std::expected<std::map<std::string, fs::path>, std::string> mame_files(db::Database& db,
+                                                                       const fs::path& folder,
+                                                                       const std::vector<fs::path>& all) {
+    std::set<std::string> names;
+    auto s = db.prepare("SELECT DISTINCT romof FROM arcade_sets WHERE romof <> '' AND romof <> parent");
+    for (;;) {
+        const auto row = s ? s->step() : std::unexpected(s.error());
+        if (!row) {
+            return std::unexpected("baza: pliki systemowe MAME");
+        }
+        if (!*row) {
+            break;
+        }
+        names.insert(s->column_text(0));
+    }
+    std::map<std::string, fs::path> out;
+    for (const char* dir : {"mame/bios", "mame/roms", "mame"}) {
+        const std::string place = lower_name(dir);
+        for (const fs::path& f : all) {
+            const fs::path rel = f.lexically_relative(folder);
+            const std::string ext = lower_name(rel.extension());
+            const std::string name = lower_name(rel.stem());
+            if (lower_name(rel.parent_path()) == place && (ext == ".zip" || ext == ".7z") &&
+                names.contains(name)) {
+                out.emplace(name + ext, rel);
+            }
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
 CoreInfoMeta parse_core_info(std::string_view info_text) {
     // Bez `std::regex`: `notes` mają po kilka tysięcy znaków (MSVC: ryzyko przepełnienia stosu).
     CoreInfoMeta out;
@@ -331,9 +373,26 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
         x.used_by.push_back(user);
     };
     std::vector<std::pair<std::string, std::string>> folders;  // folder i rdzeń, który go potrzebuje
+    std::map<std::string, fs::path> mame;
+    if (*folder && std::ranges::any_of(*needed, is_mame)) {
+        auto files = mame_files(db, **folder, all);
+        if (!files) {
+            return std::unexpected(files.error());
+        }
+        mame = std::move(*files);
+    }
     for (const NeededItem& n : *needed) {
         std::string core = n.core;
         std::string user = n.core;
+        if (is_mame(n)) {
+            for (const auto& [name, source] : mame) {
+                const std::string path = "mame/bios/" + name;
+                add({path, false, std::nullopt}, "MAME");
+                BiosItem& x = items[{std::string(kBiosPackage), path}];
+                x.folder = "mame";
+                x.source = source;
+            }
+        }
         if (core.empty()) {
             const auto def = std::ranges::find(catalog.emulators, n.emulator_id, &EmulatorDef::id);
             user = def == catalog.emulators.end() ? n.emulator_id : def->display;

@@ -54,15 +54,16 @@ TEST_CASE("6b-7: emu_family, zip_native, supports_m3u i expand_emu_args", "[es_c
     CHECK(emu_supports_m3u("retroarch.exe"));
     CHECK_FALSE(emu_supports_m3u("pcsx2-qt.exe"));
 
-    const auto mame_args = expand_emu_args(default_emu_args_template("mame"), fs::path("C:/roms/mslug.zip"));
+    const auto mame_args = expand_emu_args(default_emu_args_template("mame"), fs::path("C:/roms/mslug.zip"),
+                                           fs::path("C:/e s/bios"));
     REQUIRE(mame_args.size() == 4);
     CHECK(mame_args[0] == "-rompath");
-    CHECK(mame_args[1] == "C:/roms");
+    CHECK(mame_args[1] == "C:/roms;C:/e s/bios/mame/bios");
     CHECK(mame_args[2] == "-skip_gameinfo");
     CHECK(mame_args[3] == "mslug");
 
     const auto ds_args =
-        expand_emu_args(default_emu_args_template("duckstation"), fs::path("C:/roms/ff7.m3u"));
+        expand_emu_args(default_emu_args_template("duckstation"), fs::path("C:/roms/ff7.m3u"), {});
     REQUIRE(ds_args.size() == 3);
     CHECK(ds_args[0] == "-fullscreen");
     CHECK(ds_args[1] == "-nogui");

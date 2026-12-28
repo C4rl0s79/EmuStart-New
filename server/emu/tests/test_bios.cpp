@@ -174,6 +174,37 @@ TEST_CASE("8-48: rdzen dostaje caly folder plikow systemowych", "[fast][server][
     CHECK(f.package_files("bios:all").contains("Machines/MSX2 - Philips/config.ini"));
 }
 
+TEST_CASE("8-61: pliki systemowe MAME z folderu BIOS-ow", "[fast][server][emu]") {
+    Fixture f;
+    REQUIRE(
+        f.db.execute("INSERT INTO games(id, source, system_id, title, sort_title, rev, updated_at) VALUES "
+                     "(1, 'emu', 'mame', 'A', 'a', 1, 1)")
+            .has_value());
+    REQUIRE(f.db.execute("INSERT INTO rom_variants(id, game_id, system_id, name) VALUES (1, 1, 'mame', 'A')")
+                .has_value());
+    REQUIRE(f.db.execute("INSERT INTO arcade_sets(name, title, parent, romof, support) VALUES "
+                         "('mslug', 'M', '', 'neogeo', 1), ('mslugb', 'M', 'mslug', 'mslug', 1), "
+                         "('orlegend', 'O', '', 'pgm', 1)")
+                .has_value());
+    const fs::path dir = f.dir / "bios";
+    write(dir / "mame/NeoGeo.zip", "stary");
+    write(dir / "mame/bios/neogeo.zip", "neogeo");  // właściwe miejsce wygrywa
+    write(dir / "mame/pgm.zip", "pgm");
+    write(dir / "mame/mslug.zip", "rodzic, nie plik systemowy");
+    write(dir / "mame/artwork/pgm.zip", "x");
+    write(dir / "fbneo/neogeo.zip", "inna wersja");
+    REQUIRE(set_bios_folder(f.db, es::common::utf8_of(dir)).has_value());
+    const auto list = bios_items(f.db, f.store, f.catalog).value();
+    REQUIRE(find(list, "mame/bios/neogeo.zip") != nullptr);
+    CHECK(find(list, "mame/bios/neogeo.zip")->size == 6);
+    CHECK(find(list, "mame/bios/neogeo.zip")->folder == "mame");
+    REQUIRE(find(list, "mame/bios/pgm.zip") != nullptr);
+    CHECK_FALSE(find(list, "mame/bios/pgm.zip")->file.required);
+    CHECK(find(list, "mame/bios/mslug.zip") == nullptr);
+    CHECK(package_bios(f.db, f.store, f.catalog, 1).value() == "spakowane pliki: 2");
+    CHECK(f.package_files("bios:all").contains("mame/bios/pgm.zip"));
+}
+
 TEST_CASE("8-34: pliki systemowe emulatora samodzielnego maja wlasny pakiet", "[fast][server][emu]") {
     Fixture f;
     REQUIRE(
