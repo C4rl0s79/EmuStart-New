@@ -122,6 +122,34 @@ TEST_CASE(
     CHECK(needed_items(*db, *emus).value().size() == items.size() + 1);
     REQUIRE(db->execute("INSERT INTO rom_variants(id, game_id, system_id, name) VALUES (4, 1, 'amiga', 'D')")
                 .has_value());
+    // 8-74: brakuje, dopóki choć jedna pozycja nie ma pakietu ani pobranego wydania.
+    CHECK_FALSE(any_item_missing(*db, {}).value());
+    CHECK(any_item_missing(*db, items).value());
+    for (const NeededItem& i : items) {
+        CHECK(any_item_missing(*db, {i}).value());
+        const std::string id = i.core.empty() ? "emu:" + i.emulator_id : "core:" + i.core;
+        if (i.emulator_id == "pcsx2") {  // czeka na zgodę administratora
+            REQUIRE(db->execute("INSERT INTO emulator_releases(emulator_id, channel, version, sha256, "
+                                "verified_by, state) VALUES('pcsx2', 'stable', '1', zeroblob(32), "
+                                "'tofu_pinned', 'pending_approval')")
+                        .has_value());
+        } else {
+            auto pkg = db->prepare(
+                "INSERT INTO packages(id, kind, title) VALUES(?1 || ':nightly', "
+                "?2, 'x')");
+            REQUIRE((pkg && pkg->bind_text(1, id) &&
+                     pkg->bind_text(2, i.core.empty() ? "emulator" : "emu_core")));
+            REQUIRE(pkg->step().has_value());
+            auto ver = db->prepare(
+                "INSERT INTO package_versions(package_id, index_sha256, state, created_at) "
+                "VALUES(?1 || ':nightly', randomblob(32), 'current', 1)");
+            REQUIRE((ver && ver->bind_text(1, id)));
+            REQUIRE(ver->step().has_value());
+        }
+        CHECK_FALSE(any_item_missing(*db, {i}).value());
+    }
+    CHECK_FALSE(any_item_missing(*db, items).value());
+
     const auto amiga = needed_items(*db, *emus).value();
     CHECK(std::ranges::contains(amiga, std::string("capsimg"), &NeededItem::core));
 }

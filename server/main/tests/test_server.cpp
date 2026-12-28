@@ -296,6 +296,60 @@ TEST_CASE("Serwer 6b-19: skan ROM-ow po zmianie regul rozpoznawania", "[fast][se
     CHECK(count(rules) == current);
 }
 
+TEST_CASE("Serwer 8-74: skan z nowa platforma od razu zleca pobranie emulatora", "[fast][server]") {
+    const Dir dir;
+    const auto run = [&dir](bool scanned) {
+        auto s = Server::start(config_for(dir), fast());
+        REQUIRE(s.has_value());
+        // Koniec skanu zleca liczenie sum, a emulatory zaraz po nim.
+        for (int i = 0; scanned && i < 200; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            auto db = infra::Database::open(dir.path / "server.sqlite").value();
+            const auto done = db.query_text(
+                "SELECT 1 FROM jobs WHERE kind = 'rom_index' AND target = '' AND state = 'completed' AND "
+                "updated_at < 8000000000000");
+            if (done && *done) {
+                break;
+            }
+        }
+        (*s)->stop();
+    };
+    run(false);
+    // Bez jutrzejszego wpisu harmonogramu.
+    const auto checks = [&dir] {
+        auto db = infra::Database::open(dir.path / "server.sqlite").value();
+        return db
+            .query_text(
+                "SELECT count(*) FROM jobs WHERE kind = 'emu_check' AND updated_at < 8000000000000 AND "
+                "next_run_at <= updated_at")
+            .value();
+    };
+    const auto rescan = [&dir](bool with_game) {
+        auto db = infra::Database::open(dir.path / "server.sqlite").value();
+        REQUIRE(db.execute("UPDATE jobs SET state = 'completed', updated_at = 9000000000000").has_value());
+        REQUIRE(db.execute("UPDATE settings SET value = '0' WHERE key = 'roms.rules_rev'").has_value());
+        if (with_game) {
+            // Obok programu testowego nie ma katalogu systemów, więc gra wchodzi wprost do bazy.
+            REQUIRE(db.execute("INSERT INTO systems(id, name) VALUES('nes', 'NES')").has_value());
+            REQUIRE(db.execute("INSERT INTO system_defaults(system_id, choice_key, priority) "
+                               "VALUES('nes', 'core:nestopia', 1)")
+                        .has_value());
+            REQUIRE(db.execute("INSERT INTO games(id, source, system_id, title, sort_title, rev, updated_at) "
+                               "VALUES(1, 'emu', 'nes', 'A', 'a', 1, 1)")
+                        .has_value());
+            REQUIRE(
+                db.execute("INSERT INTO rom_variants(id, game_id, system_id, name) VALUES(1, 1, 'nes', 'A')")
+                    .has_value());
+        }
+    };
+    rescan(false);
+    run(true);
+    CHECK(checks() == std::optional<std::string>("0"));  // pusta biblioteka: nic do pobrania
+    rescan(true);
+    run(true);
+    CHECK(checks() == std::optional<std::string>("1"));
+}
+
 TEST_CASE("Serwer 5d-20: baza wczytana przed zadaniami i panelem - komunikat w oknie serwera",
           "[fast][server]") {
     const Dir dir;

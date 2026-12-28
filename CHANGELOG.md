@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-74 — Nowa platforma od razu dostaje emulator
+
+Po dodaniu gier z nowej platformy emulator pobierał się dopiero przy codziennym sprawdzeniu, czyli nawet dobę później.
+
+- Po każdym skanie serwer sprawdza, czy ma emulatory i rdzenie potrzebne grom z biblioteki.
+- Gdy czegoś brakuje, od razu odświeża listę rdzeni i pobiera brakujące pozycje.
+- Gdy ma wszystko, nic się nie dzieje.
+- Zasady wyboru i zgody na aktualizacje zostają bez zmian.
+
+Zakres systemowy: wszystkie platformy i oba rodzaje pozycji, emulatory samodzielne i rdzenie RetroArcha. Jedno miejsce, na końcu skanu, wspólne dla skanu całości, folderu i platformy.
+
+Poprzednie wersje: przeczytany `emustore.py` z `EmustartNXT/emustart`.
+
+- Lista „potrzebne, a jeszcze niepobrane” (`missing`): przeniesione.
+- Sprawdzanie raz dziennie i na żądanie z panelu: przeniesione wcześniej, zostaje.
+- Pozycja z błędem pomijana do następnego dnia: pominięte, po skanie serwer próbuje ponownie.
+- Pobieranie z góry wszystkich rdzeni: pominięte, pobierają się tylko domyślne i wybrane (8-44).
+
+U innych użytkowników: działa samo, także przy pierwszym skanie na nowym serwerze.
+
 ### Plan: 8-73 — Z płyty Xboxa pobiera się sama gra
 
 Kopia całej płyty z Xboxa ma na początku prawie 400 MB części wideo, której emulator nie używa. Klient jej nie pobiera.
