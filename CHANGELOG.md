@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-62 — jedna kopia każdego pliku systemowego
+
+Decyzja użytkownika: gdy kilka emulatorów albo rdzeni potrzebuje tego samego pliku systemowego, na dysku jest jedna kopia dostępna dla wszystkich.
+
+- Serwer: archiwum systemowe (`.zip`, `.7z`) wystarczy trzymać w jednym miejscu folderu BIOS. Gdy nie ma go tam, gdzie chce rdzeń, serwer bierze plik o tej samej nazwie z innego podfolderu. Pierwszeństwo ma plik we właściwym miejscu.
+- Klient: pliki o tej samej treści we wszystkich pakietach BIOS to jeden plik na dysku, widoczny pod każdą nazwą, której szuka emulator (dowiązania NTFS). Dzieje się to po instalacji i aktualizacji pakietu BIOS.
+- Kickstarty w folderach zapisów gier na Amigę też stają się dowiązaniami. Stare kopie o tej samej treści są zastępowane.
+- Dysk bez dowiązań: kopie zostają, wszystko działa jak dotąd.
+
+Zakres systemowy: wszystkie rdzenie i emulatory, reguła po treści, bez listy nazw. Osobne zostają pliki, do których emulator pisze (`.nvm`, `.ini`, `.cfg`), oraz klucze kopiowane do folderu emulatora, bo emulator może je podmienić. Pliki innych typów o znanej sumie serwer znajduje w innych podfolderach już dziś. Bez sumy o wyborze decydowałaby sama nazwa, a nazwy jak `bios.rom` powtarzają się między konsolami. Folderu BIOS na serwerze program nie zmienia.
+
+Poprzednie wersje: `emustart/bios.py` z EmustartNXT.
+
+- Jeden wspólny folder plików systemowych dla wszystkich emulatorów: przeniesione wcześniej.
+- Kopiowanie Kickstartów do folderu zapisów gry: przeniesione wcześniej, teraz jako dowiązania.
+
+U innych użytkowników: działa samo, bez ustawień.
+
 ### Plan: 8-61 — pliki systemowe MAME z folderu BIOS serwera
 
 - MAME nie podaje spisu potrzebnych plików systemowych, więc klient nie dostawał żadnego. Serwer bierze ich nazwy z listy gier z automatów: to zestawy, z których gra korzysta, a które nie są jej rodzicem.

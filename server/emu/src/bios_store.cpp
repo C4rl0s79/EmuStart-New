@@ -212,6 +212,12 @@ std::expected<std::string, std::string> read_file(infra::ContentStore& store, co
 
 namespace {
 
+// Archiwa systemowe mają nazwy zestawów, więc nazwa wystarcza do rozpoznania pliku bez sumy.
+bool is_archive(const fs::path& p) {
+    const std::string ext = lower_name(p.extension());
+    return ext == ".zip" || ext == ".7z";
+}
+
 // Starsze rdzenie MAME (2000–2016) chcą innych wersji tych plików.
 bool is_mame(const NeededItem& n) {
     return n.core == "mame" || n.core == "mamearcade" || (n.core.empty() && n.emulator_id == "mame");
@@ -235,15 +241,14 @@ std::expected<std::map<std::string, fs::path>, std::string> mame_files(db::Datab
         names.insert(s->column_text(0));
     }
     std::map<std::string, fs::path> out;
-    for (const char* dir : {"mame/bios", "mame/roms", "mame"}) {
+    for (const char* dir : {"mame/bios", "mame/roms", "mame", ""}) {  // "" = dowolny podfolder (8-62)
         const std::string place = lower_name(dir);
         for (const fs::path& f : all) {
             const fs::path rel = f.lexically_relative(folder);
-            const std::string ext = lower_name(rel.extension());
             const std::string name = lower_name(rel.stem());
-            if (lower_name(rel.parent_path()) == place && (ext == ".zip" || ext == ".7z") &&
+            if ((place.empty() || lower_name(rel.parent_path()) == place) && is_archive(rel) &&
                 names.contains(name)) {
-                out.emplace(name + ext, rel);
+                out.emplace(name + lower_name(rel.extension()), rel);
             }
         }
     }
@@ -490,7 +495,7 @@ std::expected<std::vector<BiosItem>, std::string> bios_items(db::Database& db, i
                 // nieznana, wystarczy z nazwy, a przy znanym rozmiarze i sumie nazwa może być dowolna.
                 const bool own = x.package != kBiosPackage;
                 const bool wrong = p.md5 && p.md5 != x.file.md5;
-                if ((!p.size && (x.file.md5 || own)) || (own && wrong)) {
+                if ((!p.size && (x.file.md5 || own || is_archive(x.source))) || (own && wrong)) {
                     const std::string name = lower_name(x.source.filename());
                     for (const fs::path& f : all) {
                         const bool same = lower_name(f.filename()) == name;

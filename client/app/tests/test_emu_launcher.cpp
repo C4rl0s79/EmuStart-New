@@ -138,6 +138,18 @@ TEST_CASE(
     const auto linked = link_or_copy_rom(src_rom, dst_rom);
     REQUIRE(linked.has_value());
     CHECK(read_all(dst_rom) == "NES_ROM_BYTES");
+    // 8-62: brakujący plik i kopia o tej samej treści stają się dowiązaniem, inna treść zostaje.
+    const fs::path same = root / "roms" / "kopia.nes";
+    const fs::path other = root / "roms" / "inny.nes";
+    std::ofstream(same, std::ios::binary) << "NES_ROM_BYTES";
+    std::ofstream(other, std::ios::binary) << "NES_ROM_INNYY";
+    share_file(src_rom, same);
+    share_file(src_rom, other);
+    share_file(src_rom, root / "roms" / "nowy" / "x.nes");
+    CHECK(fs::equivalent(src_rom, same));
+    CHECK(read_all(other) == "NES_ROM_INNYY");
+    CHECK(fs::equivalent(src_rom, root / "roms" / "nowy" / "x.nes"));
+    CHECK_FALSE(fs::exists(root / "roms" / "kopia.nes.es-link"));
 
     // 4. Zapis w `save_locations` bazy klienta.
     {

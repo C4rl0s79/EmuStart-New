@@ -78,4 +78,8 @@ using IniValues = std::map<std::string, std::optional<std::string>>;
 [[nodiscard]] std::expected<bool, std::string> link_or_copy_rom(const std::filesystem::path& src,
                                                                 const std::filesystem::path& dst);
 
+// Jedna kopia pliku tylko do odczytu pod dwiema nazwami (8-62): `dst` staje się dowiązaniem do `src`, gdy go
+// nie ma albo ma tę samą treść. Inna treść zostaje; dysk bez dowiązań dostaje brakujący plik jako kopię.
+void share_file(const std::filesystem::path& src, const std::filesystem::path& dst);
+
 }  // namespace es::cli::app

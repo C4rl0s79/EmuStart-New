@@ -1,5 +1,6 @@
 #include "es/cli/app/emu_config.hpp"
 
+#include "es/cli/infra/package_files.hpp"
 #include "es/common/path.hpp"
 
 #include <algorithm>
@@ -513,6 +514,37 @@ std::expected<bool, std::string> link_or_copy_rom(const std::filesystem::path& s
         return std::unexpected("link_or_copy_rom: copy failed: " + ec.message());
     }
     return false;  // fallback na kopię
+}
+
+void share_file(const std::filesystem::path& src, const std::filesystem::path& dst) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(src, ec) || std::filesystem::equivalent(src, dst, ec)) {
+        return;
+    }
+    if (!std::filesystem::exists(dst, ec)) {
+        [[maybe_unused]] const auto made = link_or_copy_rom(src, dst);
+        return;
+    }
+    const auto size = infra::size_of(src);
+    if (!size || infra::size_of(dst) != size) {
+        return;
+    }
+    const auto a = infra::sha256_file(src);
+    const auto b = infra::sha256_file(dst);
+    if (!a || !b || *a != *b) {
+        return;
+    }
+    // Najpierw dowiązanie obok, potem podmiana nazwy: `dst` istnieje przez cały czas.
+    std::filesystem::path fresh = dst;
+    fresh += ".es-link";
+    std::filesystem::remove(fresh, ec);
+    std::filesystem::create_hard_link(src, fresh, ec);
+    if (!ec) {
+        std::filesystem::rename(fresh, dst, ec);
+        if (ec) {  // plik otwarty w emulatorze: następnym razem
+            std::filesystem::remove(fresh, ec);
+        }
+    }
 }
 
 }  // namespace es::cli::app
