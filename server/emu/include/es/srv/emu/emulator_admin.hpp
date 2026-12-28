@@ -38,7 +38,7 @@ public:
     // `pending_approval` → `rejected`, pobrana paczka usunięta.
     [[nodiscard]] app::AdminResult<void> reject(std::string_view emulator_id, std::int64_t release_id,
                                                 std::string_view actor);
-    // `current` → `rejected`, pakiet od razu niedostępny; wraca poprzednia wersja w okresie łaski.
+    // `current` → `rejected`, pakiet od razu niedostępny; wraca poprzednia wersja, a bez niej `conflict`.
     [[nodiscard]] app::AdminResult<void> revoke(std::string_view emulator_id, std::int64_t release_id,
                                                 std::string_view actor);
     // Pobranie nowszej wersji rdzenia także wtedy, gdy ma politykę `manual` (FBNeo): zgoda administratora.

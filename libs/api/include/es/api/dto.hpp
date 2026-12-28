@@ -1037,7 +1037,8 @@ struct AdminEmulatorItem {
     UpdatePolicy update_policy = UpdatePolicy::auto_;
     std::optional<std::string> version;  // pakiet dla klientów; brak = jeszcze niepobrany
     std::optional<std::int64_t> size;
-    std::optional<std::int64_t> release_id;  // wydanie `current` (wycofanie); rdzenie nie mają
+    std::optional<std::int64_t> release_id;       // wydanie `current` (wycofanie); rdzenie nie mają
+    std::optional<std::string> previous_version;  // do niej wraca wycofanie; brak = nie ma do czego wrócić
     std::optional<std::int64_t> pending_id;  // wydanie czekające na zgodę; rdzeń: tylko `pending_version`
     std::optional<std::string> pending_version;
     std::optional<std::string> pending_sha256;

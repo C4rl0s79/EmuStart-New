@@ -32,7 +32,8 @@ struct Package {
     api::ReleaseSourceType source_type = api::ReleaseSourceType::github_release;
     boost::json::object source_fields;
     std::vector<std::string> requires_;
-    bool root_files = false;  // pliki zostają w korzeniu ROM-ów (pakiet `rom:`)
+    bool root_files = false;     // pliki zostają w korzeniu ROM-ów (pakiet `rom:`)
+    bool keep_previous = false;  // poprzednia wersja zostaje do następnej aktualizacji (cofanie, 8-45)
 };
 
 // Pliki już w magazynie → manifest, indeks i wersja `current`. Ta sama treść drugi raz niczego nie zmienia.

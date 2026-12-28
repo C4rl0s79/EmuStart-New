@@ -28,7 +28,7 @@ Window {
         {key: "backup", label: "Kopie"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
     property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
-    property real confirmEmulator: 0  // WYCOFAJ wydanie emulatora: drugie naciśnięcie potwierdza
+    property real confirmEmulator: 0  // cofnięcie emulatora: drugie naciśnięcie potwierdza
     property string platformId: ""  // platforma, której domyślny emulator się wybiera
     property bool showAllJobs: false
     property bool confirmCancelQueue: false
@@ -802,8 +802,8 @@ Window {
             }
             if (row.manualCore)
                 e.push({label: row.onTop ? "ZATWIERDŹ" : "AKTUALIZUJ", primary: true, run: function () { AdminState.updateCore(row.id) }})
-            if (row.releaseId > 0)
-                e.push({label: root.confirmEmulator === row.releaseId ? "POTWIERDŹ WYCOFANIE" : "WYCOFAJ", primary: false,
+            if (row.releaseId > 0 && row.previous)
+                e.push({label: root.confirmEmulator === row.releaseId ? "POTWIERDŹ COFNIĘCIE" : "COFNIJ DO " + row.previous, primary: false,
                         run: function () {
                             if (root.confirmEmulator === row.releaseId) { AdminState.emulatorAction(row.id, row.releaseId, "revoke"); root.confirmEmulator = 0 }
                             else root.confirmEmulator = row.releaseId

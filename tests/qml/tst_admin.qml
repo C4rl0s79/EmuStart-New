@@ -511,7 +511,7 @@ TestCase {
     function test_emulators_section() {
         AdminState.setSection("emulators", [
             {id: "duckstation", title: "DuckStation", kind: "emulator", version: "v1", size: "60 MB", sizeRaw: 1, source: "x",
-             releaseId: 5, pendingId: 7, pendingSha: "ab", manualCore: false, stateText: "czeka", note: "UWAGA: zapisy"},
+             releaseId: 5, previous: "v0", pendingId: 7, pendingSha: "ab", manualCore: false, stateText: "czeka", note: "UWAGA: zapisy"},
             {id: "fbneo", title: "FBNeo", kind: "rdzeń", version: "2026", size: "9 MB", sizeRaw: 1, source: "x",
              releaseId: 0, pendingId: 0, pendingSha: "", manualCore: true, stateText: "gotowy", note: "na żądanie"}])
         win.section = win.sections.findIndex(function (s) { return s.key === "emulators" })
@@ -524,7 +524,7 @@ TestCase {
         mouseClick(findChild(win.contentItem, "emulatorsCheck"))
         compare(AdminState.lastAction, "checkEmulators")
         var a = win.actionsFor("emulators", table.rows[0])
-        compare(a.map(function (x) { return x.label }), ["ZATWIERDŹ", "ODRZUĆ", "WYCOFAJ"])
+        compare(a.map(function (x) { return x.label }), ["ZATWIERDŹ", "ODRZUĆ", "COFNIJ DO v0"])
         a[0].run()
         compare(AdminState.lastAction, "approveEmulator:duckstation:7:ab")
         a[1].run()
@@ -532,9 +532,11 @@ TestCase {
         a[2].run()  // pierwsze naciśnięcie tylko prosi o potwierdzenie
         compare(AdminState.lastAction, "emulatorAction:duckstation:7:reject")
         a = win.actionsFor("emulators", table.rows[0])
-        compare(a[2].label, "POTWIERDŹ WYCOFANIE")
+        compare(a[2].label, "POTWIERDŹ COFNIĘCIE")
         a[2].run()
         compare(AdminState.lastAction, "emulatorAction:duckstation:5:revoke")
+        // 8-45: bez poprzedniej wersji nie ma czego cofać
+        compare(win.actionsFor("emulators", {id: "ares", releaseId: 5, previous: "", pendingId: 0}).length, 0)
         var c = win.actionsFor("emulators", table.rows[1])
         compare(c.map(function (x) { return x.label }), ["AKTUALIZUJ"])
         c[0].run()

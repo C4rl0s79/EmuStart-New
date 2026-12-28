@@ -3799,7 +3799,7 @@ ParseResult<AdminEmulatorList> parse_admin_emulator_list(std::string_view body) 
         out.items = o->array("items", 1024, [](const json::value& e, const std::string& ptr) {
             Scope g(e, ptr,
                     {"id", "core", "title", "source", "update_policy", "version", "size", "release_id",
-                     "pending_id", "pending_version", "pending_sha256", "hold_reason"});
+                     "previous_version", "pending_id", "pending_version", "pending_sha256", "hold_reason"});
             AdminEmulatorItem x;
             x.id = g->str("id", valid_display_text, "id");
             x.core = g->boolean("core");
@@ -3809,6 +3809,7 @@ ParseResult<AdminEmulatorList> parse_admin_emulator_list(std::string_view body) 
             x.version = g->str_opt("version", valid_display_text, "version");
             x.size = g->unix_ms_opt("size");  // liczba bajtów ≥ 0 w zakresie id
             x.release_id = g->id_opt("release_id");
+            x.previous_version = g->str_opt("previous_version", valid_display_text, "previous_version");
             x.pending_id = g->id_opt("pending_id");
             x.pending_version = g->str_opt("pending_version", valid_display_text, "pending_version");
             x.pending_sha256 = g->str_opt("pending_sha256", valid_sha256, "pending_sha256");
@@ -3837,6 +3838,7 @@ std::string to_json(const AdminEmulatorList& v) {
                                      {"version", opt_value(x.version)},
                                      {"size", opt_value(x.size)},
                                      {"release_id", opt_value(x.release_id)},
+                                     {"previous_version", opt_value(x.previous_version)},
                                      {"pending_id", opt_value(x.pending_id)},
                                      {"pending_version", opt_value(x.pending_version)},
                                      {"pending_sha256", opt_value(x.pending_sha256)},

@@ -140,6 +140,7 @@ gc_runs(id PK, started_at, phase TEXT, frozen_list_path TEXT, finished_at, error
 - Przynależność chunka do wersji: `store/chunksets/<version_id>.bin` (posortowane 32-bajtowe klucze, SHA-256 pliku w `package_versions.source_json`). Tabela `version_chunks` (plan B) odrzucona po benchmarku z Etapu 3 (ADR 0003, 2026-12-01).
 - Usunięta kolumna praw pakietu (ADR 0018). Każde konto pobiera każdy pakiet.
 - `revoked_at`: wersja wycofana natychmiast (`revoke now`, T-86), stan `retired` bez okresu łaski.
+- `retire_after` = największa liczba 64-bitowa: poprzednia wersja emulatora samodzielnego, trzymana do następnej aktualizacji (8-45).
 - GC nie usuwa chunków z wersji `current`, `staging`, niewygasłych `retiring` ani objętych aktywną dzierżawą odczytu (T-87). GC usuwa pliki tylko w `store` i w magazynie GOG (`gog_chunk`, zastąpione manifesty i extras w `<gog_root>`), **nigdy w korzeniach ROM-ów**.
 
 ## GOG

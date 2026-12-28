@@ -376,6 +376,7 @@ public:
                     {"size", AdminState::sizeText(x.size.value_or(-1))},
                     {"sizeRaw", QVariant::fromValue<qint64>(x.size.value_or(-1))},
                     {"releaseId", QVariant::fromValue<qint64>(x.release_id.value_or(0))},
+                    {"previous", x.previous_version ? qs(*x.previous_version) : QString()},
                     {"pendingId", QVariant::fromValue<qint64>(x.pending_id.value_or(0))},
                     {"pendingSha", x.pending_sha256 ? qs(*x.pending_sha256) : QString()},
                     {"manualCore", manual_core && x.version.has_value()},

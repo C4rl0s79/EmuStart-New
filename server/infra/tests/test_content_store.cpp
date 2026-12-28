@@ -397,6 +397,24 @@ TEST_CASE("ContentStore: retire_package i ponowny commit wersji retiring (powrot
     CHECK(code_of(store.commit_version(t.v1, 90, 1000)) == ContentErrc::invalid);  // wycofana nie wraca
 }
 
+TEST_CASE("8-45: poprzednia wersja zostaje do nastepnej aktualizacji, starsza znika", "[fast][content]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    const TwoVersions t = two_versions(store);
+    const std::string id = "gog:1207664663";
+    constexpr std::int64_t kLater = 9'000'000'000'000;
+    REQUIRE(store.commit_version(t.v1, 50, 1000, true).has_value());  // v2 = poprzednia bez terminu
+    CHECK(store.previous_version(id).value()->id == t.v2);
+    CHECK(store.servable_version(id, t.i2, kLater).value().version_id == t.v2);
+    REQUIRE(store.commit_version(t.v2, 60, 1000, true).has_value());  // teraz poprzednią jest v1
+    CHECK(store.previous_version(id).value()->id == t.v1);
+    REQUIRE(store.retire_package(id, 70, 1000).has_value());
+    REQUIRE(store.commit_version(t.v2, 80, 1000, true).has_value());  // v1 przestaje być trzymana
+    CHECK_FALSE(store.servable_version(id, t.i1, kLater).value().version_id.has_value());
+    CHECK_FALSE(store.previous_version("gog:5").value().has_value());
+}
+
 TEST_CASE("ContentStore: indeks zmieniony na dysku nie jest serwowany", "[fast][content]") {
     const testing::TempDir dir;
     Database db = migrated();

@@ -1459,8 +1459,8 @@ paths:
       summary: Natychmiastowe wycofanie wydania current (revoke now, T-86)
       description: >-
         Wersje pakietów z tego wydania przechodzą od razu w retired (bez okresu łaski 24 h); chunki i manifesty przestają być
-        serwowane (410 version_gone). Bieżącą wersją staje się poprzednie wydanie retired, o ile jego chunki są jeszcze
-        w magazynie; inaczej pakiet nie ma wersji current (gone w /updates/check). Wpis w audit_log.
+        serwowane (410 version_gone). Bieżącą wersją staje się poprzednia (previous_version na liście); emulatory
+        samodzielne trzymają ją do następnej aktualizacji, RetroArch 24 h. Bez poprzedniej wersji → 409. Wpis w audit_log.
       x-es-requires: {auth: local}
       x-es-max-body: 0
       x-es-errors: [unauthorized, forbidden, not_found, conflict, validation_failed, limit_exceeded, rate_limited]

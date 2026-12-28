@@ -43,6 +43,9 @@ TEST_CASE("6b-9a: lista, zgoda ze skrotem, odrzucenie, wycofanie", "[fast][serve
 
     REQUIRE(f.check(f.duck) == "nowe wydanie, zatwierdzone");
     REQUIRE(f.pack(f.duck).starts_with("spakowany v1"));
+    const auto first = *item(admin.list().value(), "duckstation", false);
+    CHECK_FALSE(first.previous_version.has_value());
+    CHECK(admin.revoke("duckstation", first.release_id.value_or(0), "t").error() == ErrorCode::conflict);
     write_zip(f.dir / "a.zip", {{"duck.exe", "exe2"}});
     f.tag = "v2";
     REQUIRE(f.check(f.duck) == "nowe wydanie, czeka na zatwierdzenie");
@@ -64,10 +67,18 @@ TEST_CASE("6b-9a: lista, zgoda ze skrotem, odrzucenie, wycofanie", "[fast][serve
     CHECK(jobs.active(es::api::ServerJobKind::emu_ingest, "").value().has_value());
     REQUIRE(f.pack(f.duck).starts_with("spakowany v2"));
 
+    // 8-45: poprzednia wersja przeżywa sprzątanie długo po dobie.
+    list = admin.list().value();
+    CHECK(item(list, "duckstation", false)->previous_version == "v1");
+    CHECK(es::api::parse_admin_emulator_list(es::api::to_json(list)).value() == list);
+    REQUIRE(f.store.gc_freeze(std::int64_t{400} * 24 * 3600 * 1000).has_value());
+    CHECK(item(admin.list().value(), "duckstation", false)->previous_version == "v1");
+
     // Wycofanie: wraca v1, a v2 nie jest pobierane od nowa.
     REQUIRE(admin.revoke("duckstation", v2, "t").has_value());
     CHECK(item(admin.list().value(), "duckstation", false)->version == "v1");
     CHECK(item(admin.list().value(), "duckstation", false)->release_id == duck.release_id);
+    CHECK_FALSE(item(admin.list().value(), "duckstation", false)->previous_version.has_value());
     CHECK(f.check(f.duck) == "wersja odrzucona, czekam na następną");
 
     f.tag = "v3";
