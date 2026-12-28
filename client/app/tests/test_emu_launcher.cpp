@@ -127,6 +127,22 @@ TEST_CASE(
     CHECK(prepare_emu_launch(ds_req)->args.front() == "--license_mask=1");
     CHECK(prepare_emu_launch(ds_req)->args.back() == es::common::utf8_of(ds_req.rom_path));
 
+    // 8-72: sam emulator, bez gry i bez argumentów, które jej wymagają.
+    for (const char* family :
+         {"duckstation", "pcsx2", "rpcs3", "dolphin", "cemu", "ares", "mgba", "ppsspp", "azahar", "snes9x",
+          "xemu", "shadps4", "mame", "flycast", "melonds", "xenia", "vita3k", "eden", "citron"}) {
+        INFO(family);
+        EmuLaunchRequest menu = ds_req;
+        menu.menu = true;
+        menu.rom_path.clear();
+        menu.emulator_exe = root / "menu" / family / (std::string(family) + ".exe");
+        const auto opened = prepare_emu_launch(menu);
+        REQUIRE(opened.has_value());
+        CHECK(opened->args.empty());
+        menu.menu = false;
+        CHECK_FALSE(prepare_emu_launch(menu).has_value());
+    }
+
     // 3. Deduplikacja ROM-u przez hardlink NTFS.
     const fs::path src_rom = root / "roms" / "orig.nes";
     const fs::path dst_rom = root / "roms" / "link.nes";

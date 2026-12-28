@@ -570,6 +570,9 @@ ClientResult<PlayResult> Launcher::run(const std::string& game_id, const fs::pat
         shortcuts->finish();
     }
     const std::int64_t ended = now_ms();
+    if (game_id.empty()) {  // sam emulator: to nie jest czas gry
+        return PlayResult{0, started, ended};
+    }
     auto id = log_.add(game_id, started, ended);
     if (!id) {
         return fail(ClientErrc::storage, "zapis sesji gry: " + id.error().message);
@@ -653,51 +656,175 @@ void Launcher::recover() {
     discard_retroarch_session(installer_->root_dir() / "data" / "tmp" / "gra");
 }
 
+namespace {
+
+std::vector<std::string> names(const mf::EsManifest& m) {
+    std::vector<std::string> out;
+    out.reserve(m.files.size());
+    for (const mf::File& f : m.files) {
+        out.push_back(slashes(f.path));
+    }
+    return out;
+}
+
+// Plik spoza manifestu albo za dowiązaniem nie jest uruchamiany (T-71).
+std::optional<fs::path> checked(const fs::path& dir, const std::vector<std::string>& files,
+                                const std::string& rel) {
+    if (std::ranges::find(files, rel) == files.end() || !plain_path(dir, common::path_of(rel))) {
+        return std::nullopt;
+    }
+    return (dir / common::path_of(rel)).lexically_normal();
+}
+
+}  // namespace
+
+ClientResult<Launcher::EmulatorProgram> Launcher::emulator_program(const std::string& package_id,
+                                                                   const std::string& family) {
+    // Emulator, który przeżył klienta, używa ustawień, zapisów i rozpakowanej gry; są podmieniane przed grą.
+    if (infra::running_under(installer_->root_dir() / "emulators")) {
+        return fail(ClientErrc::protocol,
+                    "emulator z poprzedniej gry jeszcze działa; zamknij go i spróbuj ponownie");
+    }
+    auto emulator = installer_->installed(package_id);
+    if (!emulator) {
+        return std::unexpected(std::move(emulator.error()));
+    }
+    const auto files = names(emulator->second);
+    const fs::path dir = installer_->dir_of(emulator->first);
+    const auto exe = pick_emulator_exe(files, family);
+    auto path = exe ? checked(dir, files, *exe) : std::nullopt;
+    if (!path) {
+        return fail(ClientErrc::protocol, "w pakiecie emulatora nie ma programu: " + family);
+    }
+    return EmulatorProgram{dir, std::move(*path)};
+}
+
+fs::path Launcher::extractor() const {
+    if (!extractor_.empty()) {
+        return extractor_;
+    }
+    std::wstring self(32768, L'\0');
+    self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
+    return fs::path(self).parent_path() / "es-extract.exe";
+}
+
+EmuProfile Launcher::profile_of(const std::string& family, const fs::path& emulator_dir) const {
+    return {family, emulator_dir,
+            installer_->root_dir() / "data" / "ustawienia-emulatorow" /
+                common::path_of(family + "-" + common::utf8_of(emulator_dir.filename()))};
+}
+
+ClientResult<void> Launcher::open_emulator(const std::string& package_id,
+                                           const std::function<void(const std::string&)>& stage,
+                                           const std::function<void(const std::string&)>& notice) {
+    // `emu:<emulator>:<kanał>`
+    const std::string family = emu_family(package_id.substr(4, package_id.rfind(':') - 4));
+    auto emulator = emulator_program(package_id, family);
+    if (!emulator) {
+        return std::unexpected(std::move(emulator.error()));
+    }
+    const auto login = save_account();
+    if (!login) {
+        return std::unexpected(login.error());
+    }
+    if (login->empty()) {
+        return fail(ClientErrc::protocol,
+                    "połącz się raz z serwerem, żeby ustawienia trafiły na właściwe konto");
+    }
+    const std::string account = account_folder(*login);
+    const fs::path root = installer_->root_dir();
+    const fs::path work = root / "data" / "tmp" / "gra";
+    std::error_code ec;
+    fs::remove_all(work, ec);
+    fs::create_directories(work, ec);
+    if (ec) {
+        return fail(ClientErrc::disk, "katalog roboczy emulatora: " + ec.message());
+    }
+    EmuLaunchRequest req;
+    req.menu = true;
+    req.emulator_exe = emulator->exe;
+    // Bez gry nie ma zapisów gracza: gra wczytana w samym emulatorze zapisuje się w jego folderze.
+    req.save_dir = emulator->dir / "saves";
+    req.state_dir = emulator->dir / "states";
+    req.bios_dir = root / "bios" / console_files_dir(family);
+    req.console_disk = SaveSync::dir_of(root, {account, family, "_", "dysk konsoli"}) / "xbox_hdd.qcow2";
+    req.config_dir = work;
+    if (auto r = leave_saves(root); !r) {
+        return fail(ClientErrc::disk, "nie mogę zabrać zapisów poprzedniej gry: " + r.error());
+    }
+    if (auto r = end_emu_session(root); !r) {
+        return fail(ClientErrc::disk, r.error());
+    }
+    const EmuProfile profile = profile_of(family, emulator->dir);
+    if (auto r = load_settings(profile, account); !r) {
+        return r;
+    }
+    const auto clean = [&root](const fs::path* dir) {
+        [[maybe_unused]] const auto restored = end_emu_session(root);
+        discard_retroarch_session(*dir);
+    };
+    const std::unique_ptr<const fs::path, decltype(clean)> cleanup(&work, clean);
+    if (auto r = prepare_console({family, req.emulator_exe, req.bios_dir, req.console_disk, extractor()},
+                                 run_hidden, stage);
+        !r) {
+        return r;
+    }
+    for (const fs::path& dir : {req.save_dir, req.state_dir}) {
+        fs::create_directories(dir, ec);
+    }
+    const auto spec = prepare_emu_launch(req);
+    if (!spec) {
+        return fail(ClientErrc::disk, "ustawienia emulatora: " + spec.error());
+    }
+    if (!spec->session.empty()) {
+        if (auto r = begin_emu_session(root, spec->session); !r) {
+            return fail(ClientErrc::disk, r.error());
+        }
+    }
+    std::vector<std::wstring> args;
+    for (const std::string& a : spec->args) {
+        args.push_back(wide(a));
+    }
+    if (stage) {
+        stage("Emulator otwarty");
+    }
+    EmuKeys keys = emu_keys(spec->family, spec->working_dir);
+    keys.save = keys.load = {};
+    keys.states.clear();
+    GameShortcuts shortcuts(std::move(keys), menu_);
+    if (auto r = run({}, spec->executable, args, spec->working_dir, &shortcuts, spec->env); !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    if (family == "retroarch") {
+        if (auto r = end_retroarch_session(spec->working_dir, work, spec->append_cfg); !r) {
+            return fail(ClientErrc::disk, r.error());
+        }
+    }
+    if (auto r = end_emu_session(root); !r) {
+        return fail(ClientErrc::disk, r.error());
+    }
+    if (auto r = keep_settings(profile, account); !r && notice) {
+        notice("Ustawienia emulatora zostały na tym komputerze: " + r.error().message + ".");
+    }
+    return {};
+}
+
 ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtime,
                                             const std::function<void(const std::string&)>& stage,
                                             const std::function<void(const std::string&)>& notice,
                                             SaveChoice choice, const std::string& state) {
     const auto package = [&](const std::string& id) { return installer_->installed(id); };
-    const auto names = [](const mf::EsManifest& m) {
-        std::vector<std::string> out;
-        out.reserve(m.files.size());
-        for (const mf::File& f : m.files) {
-            out.push_back(slashes(f.path));
-        }
-        return out;
-    };
-    // Plik spoza manifestu albo za dowiązaniem nie jest uruchamiany (T-71).
-    const auto checked = [&](const fs::path& dir, const std::vector<std::string>& files,
-                             const std::string& rel) -> std::optional<fs::path> {
-        if (std::ranges::find(files, rel) == files.end() || !plain_path(dir, common::path_of(rel))) {
-            return std::nullopt;
-        }
-        return (dir / common::path_of(rel)).lexically_normal();
-    };
-
-    // Emulator, który przeżył klienta, używa ustawień, zapisów i rozpakowanej gry; niżej są podmieniane.
-    if (infra::running_under(installer_->root_dir() / "emulators")) {
-        return fail(ClientErrc::protocol,
-                    "emulator z poprzedniej gry jeszcze działa; zamknij go i spróbuj ponownie");
-    }
 
     EmuLaunchRequest req;
     req.game_id = runtime.game_id;
     req.variant_id = runtime.variant_id;
     const std::string family(api::to_string(runtime.launch_profile.family));
 
-    auto emulator = package(runtime.emulator);
+    auto emulator = emulator_program(runtime.emulator, family);
     if (!emulator) {
         return std::unexpected(std::move(emulator.error()));
     }
-    const auto emulator_files = names(emulator->second);
-    const auto exe = pick_emulator_exe(emulator_files, family);
-    const auto exe_path =
-        exe ? checked(installer_->dir_of(emulator->first), emulator_files, *exe) : std::nullopt;
-    if (!exe_path) {
-        return fail(ClientErrc::protocol, "w pakiecie emulatora nie ma programu: " + family);
-    }
-    req.emulator_exe = *exe_path;
+    req.emulator_exe = emulator->exe;
 
     if (runtime.core) {
         auto core = package(*runtime.core);
@@ -738,12 +865,7 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     source.disc_count = runtime.launch_profile.disc_count;
     source.emulator = common::utf8_of(req.emulator_exe.filename());
     source.work_dir = work;
-    source.extractor = extractor_;
-    if (extractor_.empty()) {
-        std::wstring self(32768, L'\0');
-        self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
-        source.extractor = fs::path(self).parent_path() / "es-extract.exe";
-    }
+    source.extractor = extractor();
     if (!checked(source.dir, source.files, source.entry)) {
         return fail(ClientErrc::protocol, "nie ma pliku gry: " + source.entry);
     }
@@ -843,10 +965,8 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     if (auto r = end_emu_session(root); !r) {
         return fail(ClientErrc::disk, r.error());
     }
-    const fs::path emulator_dir = installer_->dir_of(emulator->first);
-    const EmuProfile profile{family, emulator_dir,
-                             root / "data" / "ustawienia-emulatorow" /
-                                 common::path_of(family + "-" + common::utf8_of(emulator_dir.filename()))};
+    const fs::path emulator_dir = emulator->dir;
+    const EmuProfile profile = profile_of(family, emulator_dir);
     if (auto r = load_settings(profile, played_saves.account); !r) {
         return std::unexpected(std::move(r.error()));
     }

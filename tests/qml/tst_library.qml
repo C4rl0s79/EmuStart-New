@@ -1328,7 +1328,8 @@ TestCase {
         key(Qt.Key_F2)
         var menu
         tryVerify(function () { menu = findChild(page, "platformMenu"); return menu !== null && menu.activeFocus })
-        compare(menu.items.map(function (i) { return i.key }), ["emulator", "hide"])
+        compare(menu.items.map(function (i) { return i.key }), ["emulator", "open", "hide"])
+        compare(menu.items[1].value, "Snes9x")  // bez wyboru gracza: domyślny
         compare(menu.items[0].value, "Automatycznie")
         if (Samples.shotDir() !== "") { win.width = 1920; win.height = 1080; wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_opcje_platformy.png") }
         key(Qt.Key_Return)
@@ -1337,7 +1338,7 @@ TestCase {
         compare(menu.items.map(function (i) { return i.value }), ["wybrany", "domyślny", ""])
         key(Qt.Key_Escape)
         tryVerify(function () { menu = findChild(page, "platformMenu"); return menu !== null && menu.activeFocus })
-        key(Qt.Key_Down); key(Qt.Key_Return)  // ukrycie
+        key(Qt.Key_Down); key(Qt.Key_Down); key(Qt.Key_Return)  // ukrycie
         tryVerify(function () { return AppState.sources.rowOf("sys:snes") < 0 })
         verify(!page.optionsOpen)
         tryVerify(function () { return page.systems.activeFocus })

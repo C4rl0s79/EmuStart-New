@@ -731,9 +731,11 @@ FocusScope {
             size: page.bodySize
             items: [{key: "", label: "Automatycznie", value: choice === "" ? mark : ""}].concat((version ? page.versions : page.view.emulators || []).map(function (v) {
                 return {key: v.key, label: v.label, value: v.key === choice ? mark : ""} }))
+                .concat(!version && page.view.emulatorKey ? [{key: "open", label: "Otwórz emulator bez gry", value: "zmiana ustawień"}] : [])
             onChosen: (key) => {
                 var kind = page.picking
                 page.picking = ""
+                if (key === "open") { AppState.openEmulator(page.view.emulatorKey); return }
                 if (kind === "version") page.chooseVersion(key)
                 else page.chooseEmulator(key)
             }

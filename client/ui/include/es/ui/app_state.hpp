@@ -278,6 +278,7 @@ public:
     // Emulator gry albo całego systemu: `key` z `game.emulators`; pusty = wybór serwera.
     Q_INVOKABLE void chooseEmulator(const QString& gameId, const QString& key);
     Q_INVOKABLE void openSystemEmulators();
+    Q_INVOKABLE void openEmulator(const QString& key);
     Q_INVOKABLE void planExport(const QString& favorites);
     Q_INVOKABLE void startExport();
     Q_INVOKABLE void stopExport();

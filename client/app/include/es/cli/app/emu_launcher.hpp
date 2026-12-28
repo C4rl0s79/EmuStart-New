@@ -29,6 +29,7 @@ struct EmuLaunchRequest {
     std::filesystem::path console_disk;  // xemu: dysk konsoli tego gracza
     std::filesystem::path config_dir;    // katalog na appendconfig / tymczasowe .m3u
     std::map<std::string, std::string> policy_overrides;
+    bool menu = false;                      // sam emulator, bez gry (8-72)
     bool keyboard = false;                  // system komputerowy: klawiatura należy do gry
     bool full_version = false;              // Xenia: gra ze sklepu jako pełna wersja
     std::optional<RaAccount> achievements;  // brak = konto wpisane w emulatorze zostaje bez zmian

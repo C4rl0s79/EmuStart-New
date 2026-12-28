@@ -84,7 +84,7 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
     if (req.emulator_exe.empty()) {
         return std::unexpected("prepare_emu_launch: missing emulator_exe");
     }
-    if (req.rom_path.empty() && req.multi_disc_paths.empty()) {
+    if (!req.menu && req.rom_path.empty() && req.multi_disc_paths.empty()) {
         return std::unexpected("prepare_emu_launch: missing rom_path");
     }
 
@@ -111,7 +111,7 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
             return std::unexpected(r.error());
         }
         target_rom = m3u_path;
-    } else if (target_rom.empty()) {
+    } else if (target_rom.empty() && !req.menu) {
         target_rom = req.multi_disc_paths.front();
     }
 
@@ -163,7 +163,7 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
         }
         spec.args.emplace_back("--appendconfig");
         spec.args.push_back(common::utf8_of(cfg_path));
-        spec.args.push_back(common::utf8_of(target_rom));
+        spec.args.push_back(req.menu ? "--menu" : common::utf8_of(target_rom));
         return spec;
     }
 
@@ -235,6 +235,10 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
         spec.session[emu_dir / "snes9x.conf"] = {
             {"Settings\\Win\\Files|Dir:SRAM", common::utf8_of(req.save_dir)},
             {"Settings\\Win\\Files|Dir:Savestates", common::utf8_of(req.state_dir)}};
+    }
+    if (req.menu) {
+        spec.args.clear();  // zwykłe okno emulatora z jego menu
+        return spec;
     }
     if (fam == "xenia" && req.full_version) {
         spec.args.emplace_back("--license_mask=1");

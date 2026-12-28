@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-72 — Emulator bez gry
+
+Gracz może otworzyć sam emulator, żeby zmienić obraz, dźwięk albo sterowanie. Zmiany zostają w jego ustawieniach.
+
+- Pozycja „Otwórz emulator bez gry” jest w opcjach platformy i w wyborze emulatora na stronie gry.
+- Otwiera się emulator, którego użyje gra. RetroArch pokazuje od razu swoje menu.
+- Przed otwarciem wczytują się ustawienia gracza, a po zamknięciu wracają do jego kopii, tak jak po grze.
+- Czas otwarcia nie liczy się do czasu gry.
+- Emulatora, którego nie ma na komputerze, program nie pobiera. Mówi, że pobierze się z pierwszą grą.
+
+Zakres systemowy: wszystkie emulatory jedną drogą, wspólną z uruchamianiem gry.
+
+Poprzednie wersje: `emustart/api.py` (`configure_emulator`), `emustart/launcher.py` (`_configure`), `emustart/ingame.py` (`config_args`), `web/options.js` (`emuSettingsItems`) z EmustartNXT.
+
+- Emulator tej gry bez gry, z ustawieniami gracza: przeniesione, dodatkowo z opcji platformy.
+- RetroArch od razu w menu: przeniesione.
+- Zmiany po zamknięciu wracają do gracza i na serwer: przeniesione.
+- Odmowa, gdy trwa gra albo emulatora nie ma: przeniesione.
+- Historia zmian ustawień: już jest (6d-3).
+- Wyłącznik shadera: pominięty, shader zmienia się w menu RetroArcha.
+
+U innych użytkowników: nic nie trzeba ustawiać.
+
 ### Plan: 8-71 — Eksport ulubionych do Batocery
 
 Ulubione gry z ROM-ów trafiają do folderu `Export\Batocera` w układzie Batocery. Wystarczy skopiować go na jej udział.

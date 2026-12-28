@@ -126,6 +126,11 @@ public:
         const api::RuntimeResolution& runtime, const std::function<void(const std::string&)>& stage = {},
         const std::function<void(const std::string&)>& notice = {}, SaveChoice saves = SaveChoice::ask,
         const std::string& state = {});
+    // Emulator bez gry (8-72): gracz zmienia jego ustawienia, a po zamknięciu trafiają do jego kopii jak po
+    // grze.
+    [[nodiscard]] ClientResult<void> open_emulator(
+        const std::string& package_id, const std::function<void(const std::string&)>& stage = {},
+        const std::function<void(const std::string&)>& notice = {});
     // Ekran „Zapisy”. Zmiana jest odrzucana, gdy działa emulator.
     // Zadanie ma osobny `Launcher` (8-33), a ekran zapisów pokazał ten drugi.
     void follow_shown(std::optional<SaveGame> shown) { shown_ = std::move(shown); }
@@ -173,6 +178,16 @@ private:
         GogSaves saves;  // `files` wskazuje na pole wyżej
         bool registry = false;
     };
+    struct EmulatorProgram {
+        std::filesystem::path dir;
+        std::filesystem::path exe;
+    };
+    // Program z zainstalowanego pakietu; błąd także, gdy emulator z poprzedniej gry jeszcze działa.
+    [[nodiscard]] ClientResult<EmulatorProgram> emulator_program(const std::string& package_id,
+                                                                 const std::string& family);
+    [[nodiscard]] std::filesystem::path extractor() const;
+    [[nodiscard]] EmuProfile profile_of(const std::string& family,
+                                        const std::filesystem::path& emulator_dir) const;
     [[nodiscard]] ClientResult<std::unique_ptr<GogGame>> gog_game(const std::string& package_id);
     // Ustawienia gracza do emulatora (przed grą) i z powrotem (po grze).
     [[nodiscard]] ClientResult<void> load_settings(const EmuProfile& emu, const std::string& account);

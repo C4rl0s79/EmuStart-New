@@ -17,6 +17,9 @@ FocusScope {
                                       || (AppState.systemEmulators.items ? "Serwer nie ma emulatora tej platformy." : "Wczytywanie…")
     signal closed()
 
+    // Emulator, który dostanie gra bez własnego wyboru.
+    readonly property var used: entry ? entry.options.find(function (o) { return entry.choice !== "" ? o.key === entry.choice : o.standard }) || null : null
+
     function current() {
         if (!entry) return waiting
         var o = entry.options.find(function (x) { return x.key === entry.choice })
@@ -37,9 +40,11 @@ FocusScope {
             title: page.label.toUpperCase()
             size: page.size
             items: page.favorites ? [{key: "batocera", label: "Eksportuj do Batocery"}] : (page.platform.startsWith("sys:") ? [{key: "emulator", label: "Emulator", value: page.current()}] : [])
+                .concat(page.used ? [{key: "open", label: "Otwórz emulator bez gry", value: page.used.label}] : [])
                 .concat([{key: "hide", label: "Ukryj platformę", value: "cofniesz w Ustawieniach"}])
             onChosen: (key) => {
                 if (key === "emulator") { page.picking = true; return }
+                if (key === "open") { AppState.openEmulator(page.used.key); page.closed(); return }
                 if (key === "batocera") { AppState.planExport(page.platform); page.exporting = true; return }
                 AppState.hideSystem(page.platform)
                 page.closed()
