@@ -5,6 +5,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-66 — kolejka pobierania
+
+Gracz widzi wszystkie zadania gier i steruje nimi: wstrzymanie, wznowienie, anulowanie i zmiana kolejności działają od razu.
+
+- Pobiera pierwsza niewstrzymana gra z listy. Przesunięcie innej przed nią wstrzymuje bieżącą, a po niej wznawia ją od miejsca, w którym stanęła.
+- „Anuluj” dla gry jeszcze niezaczętej tylko usuwa ją z listy. Dla zaczętej usuwa też niepełne pliki, tak jak dotychczasowe „Anuluj”.
+- Wejście: „Kolejka pobierania” w lewym panelu na pulpicie i w panelu filtrów, który w TV otwiera X.
+- Wstrzymana gra nie blokuje uruchamiania innych. Trwająca albo czekająca blokuje jak dotąd.
+- Łączenie z serwerem od nowa wymaga pustej kolejki, bo zadanie należy do konta i serwera.
+- Kolejka nie przechodzi przez zamknięcie programu. Niedokończone gry są wtedy oznaczone i wznawiane ze swojej strony, jak dotąd.
+- Bez zmian: sposób pobierania, sprawdzania i zapisu plików.
+
+Zakres systemowy: jedna lista dla wszystkich zadań gier (instalacja, naprawa, DLC, extras, odinstalowanie) ze wszystkich źródeł. Etapu, którego nie da się przerwać, program nie zrywa, tylko czeka na jego koniec.
+
+Poprzednie wersje: `lumen/src/main/core/jobs.ts` i `lumen/src/renderer/src/components/Jobs.tsx` z EmustartNXT.
+
+- Lista zadań z tytułem i procentem: przeniesione. Szybkość i czas do końca zostają na pasku zadania.
+- „Anuluj” przy zadaniu: przeniesione.
+- Napis „Nic się teraz nie pobiera ani nie instaluje.”: przeniesione.
+- Skrót z liczbą zadań na górnym pasku: przeniesione jako liczba przy „Kolejka pobierania”.
+- Stan pobierania gier Steam i lista konfliktów zapisów w tym samym panelu: pominięte, bo Steam pokazuje je sam, a konflikty mają własny ekran.
+
+U innych użytkowników: działa tak samo, bez ustawień.
+
 ### Plan: 8-65 — klucze serwisów na nowym komputerze, część 2: ekrany i uzgadnianie
 
 W „Dodatkowe grafiki” dochodzi część „Klucze na innych komputerach”. Domyślnie jest wyłączona.

@@ -58,4 +58,41 @@ Item {
             compare(label(bar), "Błąd: brak miejsca")
         }
     }
+
+    Component { id: queueC; QueueMenu { anchors.fill: parent; size: 18 } }
+    SignalSpy { id: dismissed; signalName: "dismissed" }
+
+    TestCase {
+        name: "QueueMenu"
+        when: windowShown
+        function cleanup() { AppState.setQueue([]); AppState.setJobFinished(true, "") }
+
+        function test_list_and_actions() {
+            AppState.setQueue([])
+            var menu = createTemporaryObject(queueC, host)
+            compare(menu.note, "Nic się teraz nie pobiera ani nie instaluje.")
+            AppState.setQueue([
+                {game: "gog:1", gameTitle: "Pierwsza", title: "Instalacja", state: "running", percent: -1, started: true},
+                {game: "gog:2", gameTitle: "Druga", title: "Instalacja", state: "paused", percent: 40, started: true},
+                {game: "gog:3", gameTitle: "", title: "Naprawa", state: "waiting", percent: -1, started: false}])
+            AppState.setJobProgress("Instalacja", 25, 100, "bytes")
+            compare(menu.items.map(function (i) { return i.label + ": " + i.value }),
+                    ["Pierwsza: 25%", "Druga: wstrzymane, 40%", "Naprawa: czeka"])
+            menu.current = 1
+            keyClick(Qt.Key_Return)
+            compare(menu.title, "DRUGA")
+            compare(menu.items.map(function (i) { return i.key }), ["resume", "first", "up", "down", "cancel"])
+            keyClick(Qt.Key_Escape)      // z czynności na listę, na tę samą grę
+            compare(menu.game, "")
+            compare(menu.current, 1)
+            menu.chosen("gog:1")
+            compare(menu.items.map(function (i) { return i.key }), ["pause", "down", "cancel"])
+            AppState.setQueue([])        // zadanie skończyło się w tym czasie
+            compare(menu.game, "")
+            dismissed.target = menu
+            dismissed.clear()
+            keyClick(Qt.Key_Escape)
+            compare(dismissed.count, 1)
+        }
+    }
 }

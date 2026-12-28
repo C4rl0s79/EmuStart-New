@@ -2788,7 +2788,8 @@ void ClientCore::endSession(const QString& message) {
 }
 
 void ClientCore::startEnroll() {
-    if (busy()) {  // łączenie czekałoby na koniec zadania, a „Anuluj” nic by nie dało
+    // Łączenie czekałoby na koniec zadania, a wstrzymane ruszyłoby już na innym koncie albo serwerze.
+    if (busy() || !queue_.jobs().empty()) {
         emit jobFinished(false,
                          QStringLiteral("Trwa zadanie z grą. Poczekaj na jego koniec albo je anuluj, a "
                                         "potem połącz się z serwerem od nowa."));
@@ -3267,9 +3268,8 @@ void ClientCore::startJob(Job job) {
             job.work();
             QMetaObject::invokeMethod(
                 this,
-                [this, done = job.done, game = job.game] {
+                [this, done = job.done] {
                     job_running_ = playing_ = false;
-                    job_games_.remove(game);
                     if (!job_background_) {
                         cancel_ = false;  // anulowanie dotyczyło tego zadania, nie następnego
                         emit jobRunning(false, {}, {});
@@ -3296,22 +3296,24 @@ void ClientCore::runJob(
     if (stopping_) {
         return;
     }
-    if (const auto it = job_games_.constFind(gameId); it != job_games_.cend()) {
-        if (!(playing && *it)) {  // drugie naciśnięcie GRAJ: bez komunikatu
+    if (const GameJob* job = queue_.find(gameId)) {
+        if (!(playing && job->playing)) {  // drugie naciśnięcie GRAJ: bez komunikatu
             emit jobFinished(false, QStringLiteral("Ta gra ma już zadanie. Poczekaj, aż się skończy."));
         }
         return;
     }
-    job_games_.insert(gameId, playing);
     if (playerJob()) {
         emit jobFinished(true, QStringLiteral("W kolejce: %1. Zacznie się po bieżącym zadaniu.").arg(title));
     } else {
         cancel_ = false;
         emit jobProgress(title, 0, 0, QStringLiteral("bytes"));
     }
-    exclusive([this, title, gameId, op = std::move(op), after = std::move(after), playing] {
+    const auto known = cache_->find(utf8(gameId));
+    const QString game_title = known && *known ? qs((*known)->title) : QString();
+    auto start = [this, title, gameId, game_title, op = std::move(op), after = std::move(after), playing] {
         if (!job_.actions || !link_) {
-            job_games_.remove(gameId);
+            queue_.remove(gameId);
+            publishQueue();
             emit jobFinished(false, QStringLiteral("Brak połączenia z serwerem."));
             if (after) {
                 after();
@@ -3321,11 +3323,10 @@ void ClientCore::runJob(
         struct Result {
             std::optional<app::ClientResult<void>> value;
             QString notes;
+            int percent = -1;
         };
         const auto result = std::make_shared<Result>();
         job_title_ = title;
-        const auto known = cache_->find(utf8(gameId));
-        const QString game_title = known && *known ? qs((*known)->title) : QString();
         const auto work = [this, title, op, result, gameId] {
             const auto v = viewOf(*job_db_, job_, utf8(gameId));
             if (!v) {
@@ -3336,8 +3337,12 @@ void ClientCore::runJob(
             QString current = title;  // nazwa etapu zostaje przy liczbach tego etapu
             app::InstallOptions o;
             o.cancel = [this] { return cancel_.load(); };
-            o.pause = [this] { return stopping_.load(); };
+            o.pause = [this] { return stopping_ || yield_game_; };
             o.progress = [&](std::uint64_t done, std::uint64_t total) {
+                result->percent =
+                    total > 0
+                        ? static_cast<int>(static_cast<double>(done) * 100.0 / static_cast<double>(total))
+                        : -1;
                 const auto now = std::chrono::steady_clock::now();
                 if (now - last >= std::chrono::milliseconds(250) || done == total) {
                     last = now;
@@ -3356,19 +3361,99 @@ void ClientCore::runJob(
             emit jobProgress(title, 0, 0, QStringLiteral("bytes"));
             result->value = op(*v, o);
         };
-        const auto done = [this, gameId, result, after] {
+        const auto done = [this, title, gameId, game_title, result, after] {
             const auto& r = *result->value;
-            emit jobFinished(r.has_value(), r ? result->notes : describe(r.error()));
+            GameJob* job = queue_.find(gameId);
+            const bool kept = job != nullptr && !r && r.error().code == app::ClientErrc::paused && !stopping_;
+            if (kept) {  // pobrane części zostają; wznowi je to samo zadanie
+                job->running = false;
+                job->percent = result->percent;
+                emit jobFinished(
+                    true,
+                    job->paused
+                        ? QStringLiteral("Wstrzymane: %1.").arg(game_title.isEmpty() ? title : game_title)
+                        : QString());
+            } else {
+                queue_.remove(gameId);
+                emit jobFinished(r.has_value(), r ? result->notes : describe(r.error()));
+            }
+            publishQueue();
             publishInstalled();
             if (shown_game_ == gameId) {
                 openGame(gameId);  // gracz mógł w tym czasie otworzyć inną grę
             }
-            if (after) {
+            if (after && !kept) {
                 after();
             }
+            pumpGames();
         };
         startJob({.work = work, .done = done, .playing = playing, .game = gameId, .game_title = game_title});
+    };
+    queue_.add({.game = gameId,
+                .game_title = game_title,
+                .title = title,
+                .start = std::move(start),
+                .playing = playing});
+    publishQueue();
+    pumpGames();
+}
+
+void ClientCore::pumpGames() {
+    if (std::exchange(games_pumped_, true)) {
+        return;
+    }
+    exclusive([this] {
+        games_pumped_ = false;
+        GameJob* job = queue_.next();
+        if (job == nullptr) {
+            return;
+        }
+        yield_game_ = false;
+        if (job->cancelled) {
+            cancel_ = true;  // dokończenie anulowania: usuwa pobrane części
+        }
+        job->running = job->started = true;
+        const auto start = job->start;  // zadanie może się od razu usunąć z kolejki
+        start();
+        publishQueue();
     });
+}
+
+void ClientCore::changeQueue(const QString& gameId, const QString& action) {
+    const GameJob* job = queue_.find(gameId);
+    if (job == nullptr) {
+        return;
+    }
+    if (action == QStringLiteral("cancel") && job->running) {
+        cancel_ = true;
+    }
+    queue_.change(gameId, action);
+    yield_game_ = queue_.must_yield();
+    publishQueue();
+    if (!playerJob()) {
+        pumpGames();
+    }
+}
+
+void ClientCore::publishQueue() {
+    QVariantList out;
+    for (const GameJob& j : queue_.jobs()) {
+        if (j.playing) {
+            continue;
+        }
+        const char* state = j.cancelled                ? "cancelling"
+                            : j.running && yield_game_ ? "yielding"
+                            : j.running                ? "running"
+                            : j.paused                 ? "paused"
+                                                       : "waiting";
+        out.append(QVariantMap{{QStringLiteral("game"), j.game},
+                               {QStringLiteral("gameTitle"), j.game_title},
+                               {QStringLiteral("title"), j.title},
+                               {QStringLiteral("state"), QLatin1String(state)},
+                               {QStringLiteral("percent"), j.percent},
+                               {QStringLiteral("started"), j.started}});
+    }
+    emit queueLoaded(out);
 }
 
 void ClientCore::install(const QString& gameId, const QStringList& languages, bool withExtras,
@@ -3547,7 +3632,8 @@ void ClientCore::play(const QString& gameId, const QString& saves, const QString
                         : saves == QStringLiteral("remote") ? app::SaveChoice::remote
                                                             : app::SaveChoice::ask;
     // Gra nie może wystartować sama, gdy instalacja, także dopiero czekająca, skończy się za godzinę.
-    if (!job_games_.value(gameId) && busy()) {
+    const GameJob* own = queue_.find(gameId);
+    if (own != nullptr ? !own->playing : busy()) {
         emit jobFinished(false, QStringLiteral("Trwa inne zadanie. Grę uruchomisz, gdy się skończy."));
         emit playEnded(gameId, false);
         return;

@@ -569,6 +569,131 @@ TEST_CASE("8-33: w trakcie instalacji dzialaja ustawienia i inne gry, zadania id
     CHECK(state_of("7") == "installed");
 }
 
+TEST_CASE("8-66: kolejnosc kolejki decyduje, co pracuje", "[fast][client]") {
+    es::ui::GameQueue q;
+    const auto add = [&](const char* game) { q.add({.game = game}); };
+    const auto next = [&] { return q.next() == nullptr ? QString() : q.next()->game; };
+    CHECK(next().isEmpty());
+    add("a");
+    add("b");
+    add("c");
+    q.next()->running = q.next()->started = true;
+    CHECK_FALSE(q.must_yield());
+    q.change("b", "first");
+    CHECK(next() == "b");
+    CHECK(q.must_yield());  // a ustępuje i zostaje druga
+    q.change("b", "down");
+    CHECK(next() == "a");
+    CHECK_FALSE(q.must_yield());
+    q.change("a", "pause");
+    CHECK(q.must_yield());
+    q.find("a")->running = false;
+    q.change("b", "cancel");  // niezaczęta: znika
+    CHECK(next() == "c");
+    q.change("a", "cancel");  // zaczęta: jeszcze raz, żeby posprzątać
+    CHECK(next() == "a");
+    q.remove("a");
+    q.change("c", "pause");
+    CHECK(q.next() == nullptr);
+    q.change("c", "resume");
+    q.find("c")->playing = q.find("c")->running = true;
+    add("d");
+    q.change("d", "first");
+    CHECK_FALSE(q.must_yield());  // uruchomionej gry kolejka nie przerywa
+}
+
+TEST_CASE("8-66: wstrzymanie, zmiana kolejnosci i anulowanie pobierania", "[fast][client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+    Fixture f;
+    {
+        auto db = open_server_db(f);
+        es::srv::infra::LibraryStore store(db);
+        for (const char* pid : {"7", "8"}) {
+            es::srv::domain::Game g;
+            g.title = std::string("Gra ") + pid;
+            g.sort_title = g.title;
+            REQUIRE(store.save_game(g, pid).has_value());
+        }
+    }
+    const auto files = [](char first) {
+        std::vector<TestFile> out;
+        for (int i = 0; i < 60; ++i) {
+            out.push_back({"plik" + std::to_string(i), {std::string(20'000, first) + std::to_string(i)}});
+        }
+        return out;
+    };
+    publish(f, files('a'), "1", 60'000, "gog:7", "Gra7");
+    publish(f, files('b'), "1", 60'000, "gog:8", "Gra8");
+    const auto root = f.dir.path / "klient";
+    {
+        const auto client = infra::ClientRoot::open(root).value();
+        REQUIRE(infra::save_device(client.device_file(), enrolled(f)).has_value());
+    }
+    const auto state_of = [&](const std::string& id) {
+        auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
+        auto s = db.prepare("SELECT state FROM packages_installed WHERE package_id = ?1");
+        REQUIRE(s.has_value());
+        REQUIRE(s->bind_text(1, "gog:" + id).has_value());
+        return s->step().value() ? s->column_text(0) : std::string();
+    };
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
+    std::vector<std::string> log;
+    QVariantList queue;
+    QStringList errors;
+    QObject::connect(&core, &es::ui::ClientCore::jobRunning, [&](bool on, const QString& game) {
+        log.push_back(on ? "start " + game.toStdString() : "koniec");
+    });
+    QObject::connect(&core, &es::ui::ClientCore::queueLoaded, [&](const QVariantList& l) { queue = l; });
+    QObject::connect(&core, &es::ui::ClientCore::jobFinished, [&](bool ok, const QString& m) {
+        if (!ok) {
+            errors << m;
+        }
+    });
+    const auto shown = [&](int i) { return queue.value(i).toMap()["state"].toString(); };
+    core.start(QString::fromStdWString(root.wstring()));
+
+    // B przed A: A staje, B pobiera się całe, A wznawia się i kończy.
+    core.install("gog:7", {}, false, {}, {});
+    REQUIRE(pump([&] { return log.size() == 1; }));
+    core.install("gog:8", {}, false, {}, {});
+    CHECK(queue.size() == 2);
+    core.changeQueue("gog:8", "first");
+    CHECK(shown(1) == "yielding");
+    REQUIRE(pump([&] { return queue.isEmpty(); }));
+    CHECK(log == std::vector<std::string>{"start gog:7", "koniec", "start gog:8", "koniec", "start gog:7",
+                                          "koniec"});
+    CHECK(state_of("7") == "installed");
+    CHECK(state_of("8") == "installed");
+
+    // Wstrzymana zostaje na dysku i nie blokuje gry; łączenie od nowa czeka na pustą kolejkę.
+    core.remove("gog:7", true, {});
+    REQUIRE(pump([&] { return queue.isEmpty() && state_of("7").empty(); }));
+    log.clear();
+    core.install("gog:7", {}, false, {}, {});
+    REQUIRE(pump([&] { return !state_of("7").empty(); }));
+    core.changeQueue("gog:7", "pause");
+    REQUIRE(pump([&] { return shown(0) == "paused"; }));
+    REQUIRE(pump([&] { return log.size() == 2; }));
+    CHECK(state_of("7") == "installing");
+    bool enrolling = false;
+    QObject::connect(&core, &es::ui::ClientCore::enrollOpened, [&] { enrolling = true; });
+    CHECK(errors.isEmpty());
+    core.startEnroll();
+    CHECK_FALSE(enrolling);
+    CHECK(errors.size() == 1);
+
+    // Anulowanie wstrzymanej usuwa pobrane pliki.
+    core.changeQueue("gog:7", "cancel");
+    REQUIRE(pump([&] { return queue.isEmpty(); }));
+    CHECK(state_of("7").empty());
+    core.install("gog:7", {}, false, {}, {});  // anulowanie nie przechodzi na następne zadanie
+    REQUIRE(pump([&] { return queue.isEmpty(); }));
+    CHECK(state_of("7") == "installed");
+}
+
 TEST_CASE("8-36: wolny serwer nie zatrzymuje polecen, a stara sesja nie zmienia nowej", "[fast][client]") {
     int argc = 1;
     char name[] = "es_ui_core_tests";

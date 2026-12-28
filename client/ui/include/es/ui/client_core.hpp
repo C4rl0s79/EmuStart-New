@@ -25,6 +25,7 @@
 #include "es/net/public_https.hpp"
 #include "es/storage/secret_store.hpp"
 #include "es/ui/art_run.hpp"
+#include "es/ui/game_queue.hpp"
 #include "es/ui/group_tree.hpp"
 
 #include <QHash>
@@ -95,7 +96,8 @@ public slots:
     // Połączenie z serwerem od nowa: ekran rejestracji; plik urządzenia zostaje do udanej rejestracji.
     void startEnroll();
     void cancelEnroll();
-    void stopEnroll();  // przerywa łączenie, formularz zostaje
+    void changeQueue(const QString& gameId, const QString& action);  // akcje: `GameQueue::change`
+    void stopEnroll();                                               // przerywa łączenie, formularz zostaje
     // `dlcs`: gotowa lista, nie QVariant z QML — ten bywa żywym obiektem ekranu i nie wolno go czytać w tym
     // wątku.
     void measureInstall(const QString& package, const QStringList& languages,
@@ -219,6 +221,8 @@ signals:
     void achievementsLoaded(const QVariantMap& state);
     // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.
     void updatesChecked(const QString& summary);
+    // Zadania gier po kolei: {game, gameTitle, title, state, percent, started}.
+    void queueLoaded(const QVariantList& jobs);
     void unfinishedLoaded(const QStringList& ids);  // wstrzymane instalacje
     // dir.games i dir.roms: {path, custom, free}; message, failed (8-37).
     void foldersLoaded(const QVariantMap& folders);
@@ -381,8 +385,10 @@ private:
     void nextJob();
     void startJob(Job job);  // tylko z `exclusive`
     [[nodiscard]] bool playerJob() const { return job_running_ && !job_background_; }
-    // Zadanie gracza trwa albo czeka w kolejce, np. za pracą w tle.
-    [[nodiscard]] bool busy() const { return playerJob() || !job_games_.isEmpty(); }
+    // Zadanie gracza trwa albo czeka w kolejce, np. za pracą w tle. Wstrzymane nie przeszkadza grać.
+    [[nodiscard]] bool busy() { return playerJob() || queue_.next() != nullptr; }
+    void pumpGames();  // rusza pierwsze niewstrzymane zadanie, gdy wątek zadań jest wolny
+    void publishQueue();
     // W czasie gry praca w tle czeka na jej koniec.
     [[nodiscard]] bool resting(void (ClientCore::*slice)());
     void runJob(const QString& title, const QString& gameId,
@@ -390,8 +396,9 @@ private:
                                                            const cli::app::InstallOptions&)>
                     op,
                 std::function<void()> after = {}, bool playing = false);
-    QHash<QString, bool> job_games_;  // gry z zadaniem trwającym albo w kolejce; true = uruchamianie
-    QString job_title_;               // tytuł zadania na czas po oknie UAC
+    GameQueue queue_;
+    bool games_pumped_ = false;  // `pumpGames` czeka już na wolny wątek
+    QString job_title_;          // tytuł zadania na czas po oknie UAC
 
     std::filesystem::path root_;
     std::unique_ptr<cli::infra::ClientRoot> client_root_;
@@ -496,6 +503,7 @@ private:
     bool catch_up_ = false;                // start bez serwera: zaległości po połączeniu
     QTimer* pump_ = nullptr;
     std::atomic<bool> cancel_{false};
+    std::atomic<bool> yield_game_{false};  // trwające zadanie gry ma się wstrzymać
     std::atomic<bool> stopping_{false};
     std::atomic<bool> enroll_cancel_{false};
     bool enroll_queued_ = false;  // czeka na koniec pracy w tle

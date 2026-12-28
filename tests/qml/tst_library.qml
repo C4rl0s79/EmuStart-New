@@ -375,10 +375,41 @@ TestCase {
         verify(page.grid.contentY > 0)
         hold(page.grid, Qt.Key_Up, 5)
         page.sidebar.forceActiveFocus()
-        win.height = 240
+        win.height = 272
         tryVerify(function () { return page.sidebar.contentHeight > page.sidebar.height })
         hold(page.sidebar, Qt.Key_Down, page.sidebar.count - 1)
         verify(page.sidebar.contentY > 0)
+    }
+
+    // 8-66: kolejka z lewego panelu na pulpicie i z panelu filtrów (X) w TV; B wraca tam, skąd otwarto.
+    function test_queue_entry_data() { return [{tag: "pulpit", tv: false}, {tag: "tv", tv: true}] }
+    function test_queue_entry(row) {
+        AppState.tv = row.tv
+        AppState.setQueue([{game: "gog:1", gameTitle: "Pierwsza gra", title: "Instalacja", state: "running", percent: 25, started: true},
+                           {game: "gog:2", gameTitle: "Druga gra", title: "Instalacja", state: "paused", percent: 40, started: true},
+                           {game: "gog:3", gameTitle: "Trzecia gra", title: "Naprawa", state: "waiting", percent: -1, started: false}])
+        tryVerify(function () { return screen() !== null && screen().item !== null })
+        var page = screen().item
+        if (row.tv) {
+            page.filterOpen = true
+            tryVerify(function () { return findChild(page, "libraryFilter") !== null })
+            shot("filtry_tv")
+            findChild(page, "libraryFilter").chosen("queue")
+        } else {
+            compare(findChild(page, "queueLink").text, "Kolejka pobierania  (3)")
+            mouseClick(findChild(page, "queueLink"))
+        }
+        tryVerify(function () { return findChild(page, "queueMenu") !== null && findChild(page, "queueMenu").activeFocus })
+        shot("kolejka_" + row.tag)
+        key(Qt.Key_Down)
+        key(Qt.Key_Return)
+        shot("kolejka_" + row.tag + "_gra")
+        key(Qt.Key_Escape)
+        key(Qt.Key_Escape)
+        tryVerify(function () { return findChild(page, "queueMenu") === null })
+        compare(page.filterOpen, row.tv)
+        page.filterOpen = false
+        AppState.setQueue([])
     }
 
     // 5c-35e: pulpit po powrocie ze szczegółów zostaje przy wybranym systemie (jak TV), nie wraca do „Wszystkie”.

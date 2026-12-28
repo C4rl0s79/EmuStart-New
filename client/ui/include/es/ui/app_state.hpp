@@ -79,6 +79,8 @@ class AppState : public QObject {
     Q_PROPERTY(double jobEta READ jobEta NOTIFY jobChanged)
     // Wynik ostatniego zadania (błąd albo pusty).
     Q_PROPERTY(QString jobMessage READ jobMessage NOTIFY jobChanged)
+    // Kolejka zadań gier (8-66): `ClientCore::queueLoaded`.
+    Q_PROPERTY(QVariantList queue READ queue NOTIFY queueChanged)
     // Ustawienia: profile (desktop/tv), interval (daily/weekly), policy (ask/auto).
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
     // Znane pady w kolejności graczy: `id`, `name`, `player` (0 = niepodłączony).
@@ -160,6 +162,8 @@ public:
     [[nodiscard]] double jobEta() const noexcept { return job_eta_; }
     [[nodiscard]] QString jobUnit() const { return job_unit_; }
     [[nodiscard]] QString jobMessage() const { return job_message_; }
+    [[nodiscard]] QVariantList queue() const { return queue_; }
+    Q_INVOKABLE void setQueue(const QVariantList& jobs);  // także dla testów ekranu
     [[nodiscard]] QVariantMap settings() const { return settings_; }
     [[nodiscard]] QVariantList pads() const { return pads_; }
     Q_INVOKABLE void setPads(const QVariantList& connected);
@@ -284,6 +288,7 @@ public:
     // `extrasRemove`: ścieżki z `game.extrasFiles` do usunięcia; reszta extras zostaje na dysku.
     Q_INVOKABLE void remove(const QString& gameId, bool removeGame, const QStringList& extrasRemove);
     Q_INVOKABLE void cancelJob();
+    Q_INVOKABLE void changeQueue(const QString& gameId, const QString& action);
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
     Q_INVOKABLE void setArtKey(const QString& provider, const QString& key);
     // Grafika z przeglądarki dla gry; pusty `ref` = z powrotem domyślna.
@@ -322,6 +327,7 @@ signals:
     void emuSettingsChanged();
     void systemEmulatorsChanged();
     void jobChanged();
+    void queueChanged();
     void settingsChanged();
     void padsChanged();
     void padKindChanged();
@@ -397,6 +403,7 @@ private:
     es::cli::app::Eta eta_;
     QElapsedTimer eta_clock_;
     QString job_message_;
+    QVariantList queue_;
     bool job_running_ = false;  // zadanie gracza trwa (8-33)
     QString job_game_;
     QString job_game_title_;

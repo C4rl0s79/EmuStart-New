@@ -427,6 +427,7 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
     connect(core_, &ClientCore::systemEmulatorsLoaded, this, &AppState::setSystemEmulators);
     connect(core_, &ClientCore::playEnded, this, &AppState::playEnded);
     connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
+    connect(core_, &ClientCore::queueLoaded, this, &AppState::setQueue);
     connect(core_, &ClientCore::jobFinished, this, &AppState::setJobFinished);
     connect(core_, &ClientCore::jobRunning, this,
             [this](bool running, const QString& game, const QString& title) {
@@ -878,6 +879,15 @@ void AppState::cancelJob() {
     if (core_ != nullptr) {
         core_->requestCancel();  // flaga atomowa: zadanie trwa na wątku roboczym, kolejka by czekała
     }
+}
+
+void AppState::changeQueue(const QString& gameId, const QString& action) {
+    post([c = core_, gameId, action] { c->changeQueue(gameId, action); });
+}
+
+void AppState::setQueue(const QVariantList& jobs) {
+    queue_ = jobs;
+    emit queueChanged();
 }
 
 void AppState::setSettings(const QVariantMap& settings) {
