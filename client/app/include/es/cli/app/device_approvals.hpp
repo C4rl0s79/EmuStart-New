@@ -27,6 +27,8 @@ public:
                                                                             const std::string& query);
     [[nodiscard]] ClientResult<void> set_description(const std::string& game,
                                                      const api::DescriptionMatch& match);
+    // Miejsce wydania gry (8-75); obowiązuje u wszystkich graczy.
+    [[nodiscard]] ClientResult<void> set_release(const std::string& game, const api::ReleaseFix& fix);
 
 private:
     Session* session_;

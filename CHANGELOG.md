@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-75 — Łączenie wydań także po nazwach z LaunchBoxa i ręczne poprawki
+
+Po kroku 8-20 część wydań tej samej gry znów stała na liście osobno, bo własna lista tytułów nie zna wszystkich nazw.
+
+- Wydania łączy własna lista razem z bazą LaunchBox. Baza jest dodatkiem: bez niej działa sama lista.
+- Tytuły z różnym numerem w tym samym kraju to dalej osobne części gry.
+- Administrator ma na stronie gry „Popraw wydania”. Może tam pokazać wydanie jako osobną grę, połączyć je z inną grą albo wrócić do łączenia automatycznego.
+- Poprawka działa u wszystkich graczy i zostaje po skanie oraz po nowej wersji list.
+- Pliki, zapisy, wybory graczy i zainstalowane gry zostają bez zmian.
+- Zwykły gracz tej pozycji nie widzi, a serwer odrzuca jego żądanie.
+
+Zakres systemowy: jedno miejsce liczy wszystkie połączenia, przy starcie serwera, po skanie, po pobraniu bazy LaunchBox i po poprawce. Dotyczy wszystkich platform oprócz automatów, które łączą się po zestawie.
+
+Poprzednie wersje: przeczytane `translations.py`, `library.py` i `launchbox.py` z `EmustartNXT/emustart`.
+
+- Tłumaczenie schowane pod oryginałem: przeniesione wcześniej, zostaje.
+- Dodatkowe nazwy z LaunchBoxa: przeniesione, tam służyły tylko do szukania opisu.
+- Łączenie wydań pod różnymi tytułami i ręczne poprawki: nie było.
+
+U innych użytkowników: działa bez ustawień. Połączenia z LaunchBoxa pojawiają się, gdy serwer pierwszy raz przeczyta tę bazę.
+
 ### Plan: 8-74 — Nowa platforma od razu dostaje emulator
 
 Po dodaniu gier z nowej platformy emulator pobierał się dopiero przy codziennym sprawdzeniu, czyli nawet dobę później.

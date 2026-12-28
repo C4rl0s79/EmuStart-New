@@ -73,3 +73,4 @@ Kolekcja ma kilka TB, więc policzenie sum wszystkich plików trwałoby dni. Pak
 
 ## Historia zmian
 - 2026-11-25: pierwsza wersja.
+- 2026-12-28 (8-75): wydania pod różnymi tytułami łączy lista `releases.json` razem z bazą LaunchBox. Ręczna korekta dotyczy całego wydania (`release_fix`) i robi się ją na stronie gry w kliencie, nie w panelu.

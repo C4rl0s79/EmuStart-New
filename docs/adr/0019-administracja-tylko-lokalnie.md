@@ -52,3 +52,4 @@ Administracja serwera (logowanie GOG, sekrety, importy GogGui i ROM-ów, konta, 
 - 2026-11-25 (rewizja, część 9): usługa serwera na koncie użytkownika przyjęta.
 - 2026-11-27: decyzja użytkownika „tylko Windows” — usunięty wariant panelu przez gniazdo Unix na Linuksie.
 - 2026-12-28 (8-70, decyzja użytkownika): rola `admin` w kliencie może też poprawić dopasowanie opisu gry z ROM-u: `POST /games/{id}/description/search` i `PUT /games/{id}/description`. Tylko strefa prywatna i z wpisem w `audit_log`. Zmienia nazwę, po której serwer szuka opisu, nigdy tekst, pliki ani ustawienia serwera.
+- 2026-12-28 (8-75, decyzja użytkownika): rola `admin` w kliencie może też rozłączyć wydanie gry albo dołączyć je do innej gry: `PUT /games/{id}/release`. Te same warunki: strefa prywatna i wpis w `audit_log`. Zmienia tylko układ listy gier, nigdy pliki, zapisy ani wybory graczy.

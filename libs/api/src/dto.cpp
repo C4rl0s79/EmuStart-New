@@ -2166,6 +2166,28 @@ std::string to_json(const DescriptionMatch& v) {
     return dump(o);
 }
 
+ParseResult<ReleaseFix> parse_release_fix(std::string_view body) noexcept {
+    return parse_dto<ReleaseFix>(body, request_limit(RouteId::setReleaseFix), [](const json::value& v) {
+        Scope o(v, "", {"automatic", "main"});
+        ReleaseFix out;
+        out.automatic = o->boolean("automatic");
+        out.main = o->str_opt("main", valid_game_key, "main");
+        if (out.automatic && out.main) {
+            invalid("/main", "gra docelowa przy łączeniu automatycznym");
+        }
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const ReleaseFix& v) {
+    json::object o{{"automatic", v.automatic}};
+    if (v.main) {
+        o["main"] = *v.main;
+    }
+    return dump(o);
+}
+
 ParseResult<SeriesLookup> parse_series_lookup(std::string_view body) noexcept {
     return parse_dto<SeriesLookup>(body, request_limit(RouteId::lookupSeries), [](const json::value& v) {
         Scope o(v, "", {"games"});

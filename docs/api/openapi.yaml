@@ -495,6 +495,34 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /games/{id}/release:
+    put:
+      operationId: setReleaseFix
+      tags: [library]
+      summary: Miejsce wydania gry dla wszystkich graczy (rola admin, 8-75)
+      description: >-
+        `automatic` = znów według list serwera. Bez `main` wydanie jest osobną grą, z `main` należy do wskazanej gry z tego samego systemu (inny system albo ta sama gra → 422). Pliki, zapisy i klucze gier zostają. Wpis w audit_log.
+      x-es-requires: {auth: bearer, role: admin, network: private}
+      x-es-max-body: 512
+      x-es-errors: [unauthorized, forbidden, bad_request, validation_failed, not_found, limit_exceeded, rate_limited]
+      parameters:
+        - {$ref: '#/components/parameters/GameId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReleaseFix'}
+      responses:
+        '204': {description: Zapisane}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   /games/{id}/runtime:
     get:
       operationId: getGameRuntime
@@ -3308,6 +3336,13 @@ components:
       properties:
         title: {type: string, maxLength: 256}
         id: {type: integer, format: int64, minimum: 1}
+    ReleaseFix:
+      type: object
+      required: [automatic]
+      additionalProperties: false
+      properties:
+        automatic: {type: boolean, description: 'true tylko bez main'}
+        main: {$ref: '#/components/schemas/GameKey'}
     SeriesLookup:
       type: object
       required: [games]

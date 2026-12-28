@@ -71,6 +71,8 @@ descriptions(game_id → games, source TEXT,             -- DescriptionSource
 description_choice(game_id PK → games, source TEXT NULL)        -- NULL = auto: manual > gog > steam > launchbox > igdb
 description_match(game_id PK → games ON DELETE CASCADE, title, launchbox_id NULL)
                                                        -- 8-70, migracja 38; dopasowanie poprawione przez administratora
+release_fix(game_id PK → games ON DELETE CASCADE, target_id NULL → games ON DELETE CASCADE)
+                                                       -- 8-75, migracja 39; miejsce wydania od administratora, NULL = osobna gra
 launchbox_names(platform, key, id, name, year NULL, PK(platform, key, id)) WITHOUT ROWID
                                                        -- 8-70; nazwy główne i dodatkowe z bazy LaunchBox, tylko do wyszukiwania
 media(id PK, sha256 BLOB UNIQUE, mime, w, h, animated, bytes, rel_path)    -- tylko wynik ponownego kodowania (T-66)

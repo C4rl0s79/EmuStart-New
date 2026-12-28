@@ -602,6 +602,13 @@ struct DescriptionMatch {
 
     friend bool operator==(const DescriptionMatch&, const DescriptionMatch&) = default;
 };
+// Miejsce wydania ustalone przez administratora (8-75).
+struct ReleaseFix {
+    bool automatic = false;           // true = znów według list serwera, wtedy bez `main`
+    std::optional<std::string> main;  // klucz gry, do której należy wydanie; brak = osobna gra
+
+    friend bool operator==(const ReleaseFix&, const ReleaseFix&) = default;
+};
 // Gry, których serwer nie ma w bibliotece (Steam, 8-58): numer w sklepie i tytuł wystarczą do rozpoznania.
 struct SeriesLookup {
     struct Game {
@@ -1432,6 +1439,8 @@ struct Problem {
 [[nodiscard]] std::string to_json(const DescriptionCandidates& v);
 [[nodiscard]] ParseResult<DescriptionMatch> parse_description_match(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const DescriptionMatch& v);
+[[nodiscard]] ParseResult<ReleaseFix> parse_release_fix(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const ReleaseFix& v);
 [[nodiscard]] ParseResult<SeriesLookup> parse_series_lookup(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const SeriesLookup& v);
 [[nodiscard]] ParseResult<SaveList> parse_save_list(std::string_view body) noexcept;

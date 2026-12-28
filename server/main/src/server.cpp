@@ -392,6 +392,11 @@ struct Server::Impl {
         return uri + "&code=" + std::string(code) + "&fp=" + tls.spki_sha256;
     }
 
+    bool group_releases() {
+        auto tx = db.begin();
+        return tx && emu::group_releases(db, library_store, systems) && tx->commit();
+    }
+
     // Nasłuchy z konfiguracji: start serwera i przeładowanie z panelu (żaden `TlsServer` wtedy nie działa).
     http::TlsServerOptions listen_options(const ServerConfig& cfg) {
         active = cfg;
@@ -405,6 +410,10 @@ struct Server::Impl {
             return queue_now(jobs, api::ServerJobKind::launchbox_sync, now()) &&
                    queue_now(jobs, api::ServerJobKind::description_resolve, now(), emu::kIgdbTarget);
         });
+        dispatcher->set_release_fixer(
+            [this](std::string_view game, const api::ReleaseFix& fix, std::string_view actor) {
+                return emu::set_release_fix(db, library_store, systems, game, fix, actor, now());
+            });
         dispatcher->set_saves(saves.get());
         http::TlsServerOptions o;
         o.threads = 8;  // logowanie Google zajmuje wątek na czas zapytania (najwyżej 2 naraz, `WebPortal`)
@@ -695,8 +704,7 @@ struct Server::Impl {
         if (auto sys = emu::load_systems_file(exe_dir() / "data" / "systems.json")) {
             systems = std::move(*sys);
             // Nowa lista tytułów działa od razu po aktualizacji serwera, bez czekania na skan (8-20).
-            if (auto tx = db.begin();
-                !tx || !emu::group_releases(db, library_store, systems) || !tx->commit()) {
+            if (!group_releases()) {
                 std::cerr << "es-server: scalanie wydań gier nie powiodło się\n";
             }
             if (auto emus = emu::load_emulators_dir(exe_dir() / "data", systems)) {
@@ -730,9 +738,14 @@ struct Server::Impl {
         executor.on(api::ServerJobKind::launchbox_sync,
                     Interruptible{{[this](app::JobContext& c) {
                                       const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
-                                      return emu::launchbox_step(c, db, emu_net(), extractor,
-                                                                 emu_downloads.parent_path() / "launchbox",
-                                                                 now());
+                                      auto step = emu::launchbox_step(
+                                          c, db, emu_net(), extractor,
+                                          emu_downloads.parent_path() / "launchbox", now());
+                                      // Nowe pozycje w bazie LaunchBox łączą kolejne wydania (8-75).
+                                      if (step.outcome == app::JobOutcome::done && !group_releases()) {
+                                          return app::JobStep{app::JobOutcome::retry, "wydania gier: baza"};
+                                      }
+                                      return step;
                                   }},
                                   &stopping});
         net::PublicHttpsOptions emu_opt;

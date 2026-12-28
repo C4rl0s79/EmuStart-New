@@ -28,12 +28,14 @@ FocusScope {
             list.currentIndex = start(i) < i ? start(i) : start(Math.max(0, i - 1))
         }
     }
+    // Zakres pamięta fokus pola, więc samo `forceActiveFocus` wróciłoby do pisania.
+    function toList() { field.focus = false; forceActiveFocus() }
     function toField() { if (placeholder !== "") field.forceActiveFocus() }
     Component.onCompleted: forceActiveFocus()
     Keys.onPressed: (event) => {
         if (field.activeFocus) {
             switch (Input.action(event)) {
-            case "up": if (list.count > 0) { field.focus = false; menu.forceActiveFocus() } break
+            case "up": if (list.count > 0) menu.toList(); break
             case "accept":
                 if (field.text.trim() !== "") { menu.typed(field.text.trim()); field.text = "" }
                 break

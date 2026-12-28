@@ -369,6 +369,29 @@ TEST_CASE("LaunchBox: prawdziwa baza", "[.real]") {
     }
 }
 
+// Sama KOPIA bazy serwera (ES_LB_DB): ile wydań się łączy i jak długo to trwa.
+TEST_CASE("Laczenie wydan: prawdziwa baza", "[.real]") {
+    const char* base = std::getenv("ES_LB_DB");  // NOLINT(concurrency-mt-unsafe)
+    REQUIRE(base != nullptr);
+    auto db = es::db::Database::open(base);
+    REQUIRE(db.has_value());
+    REQUIRE(es::db::migrate(*db, infra::server_migrations(), infra::kApplicationId).has_value());
+    const auto systems = load_systems_file(fs::path(ES_SERVER_DATA_DIR) / "systems.json");
+    REQUIRE(systems.has_value());
+    infra::LibraryStore library(*db);
+    for (int i = 0; i < 2; ++i) {
+        const auto t0 = std::chrono::steady_clock::now();
+        auto tx = db->begin();
+        REQUIRE((tx && group_releases(*db, library, *systems) && tx->commit()));
+        std::cerr << "dolaczone wydania "
+                  << db->query_text("SELECT count(*) FROM games WHERE main_id IS NOT NULL AND deleted = 0")
+                         .value()
+                         .value_or("?")
+                  << ", " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()
+                  << " s\n";
+    }
+}
+
 TEST_CASE("8-20: wydania jednej gry pod roznymi tytulami", "[fast][server][emu]") {
     LaunchboxFixture f;
     f.game(11, "snes", "Sand II");
@@ -417,6 +440,67 @@ TEST_CASE("8-20: wydania jednej gry pod roznymi tytulami", "[fast][server][emu]"
 
     CHECK_FALSE(load_releases_json(R"({"systems": {"snes": [["sand", 1]]}})", fixed).has_value());
     CHECK_FALSE(load_releases_json("[]", fixed).has_value());
+}
+
+TEST_CASE("8-75: wydania laczy tez LaunchBox, a poprawka administratora ma pierwszenstwo",
+          "[fast][server][emu]") {
+    LaunchboxFixture f;
+    f.game(11, "snes", "Sand II");
+    f.game(12, "snes", "Sand");
+    f.game(13, "snes", "Wueste, The");
+    f.game(14, "snes", "Quest");
+    f.game(15, "snes", "Quest 2");
+    f.game(16, "nes", "Sand");
+    REQUIRE(f.db.execute("UPDATE games SET deleted = 1 WHERE id < 10").has_value());
+    REQUIRE(f.db.execute("UPDATE games SET launchbox_id = CASE WHEN id IN (14, 15) THEN 8 ELSE 7 END")
+                .has_value());
+    REQUIRE(f.db.execute("INSERT INTO rom_variants(id, game_id, system_id, name, regions_json) "
+                         "SELECT id, id, system_id, title, CASE id WHEN 11 THEN '[\"Europe\"]' WHEN 13 THEN "
+                         "'[\"Germany\"]' ELSE '[\"USA\"]' END FROM games WHERE id > 10")
+                .has_value());
+    REQUIRE(f.db.execute("INSERT INTO game_ext_ids(game_id, source, ext_id) "
+                         "SELECT id, 'emu', system_id || ':' || id FROM games WHERE id > 10")
+                .has_value());
+    const auto mains = [&f] {
+        return f.one(
+            "SELECT group_concat(id || '>' || main_id, ' ') FROM (SELECT id, main_id FROM games "
+            "WHERE main_id IS NOT NULL ORDER BY id)");
+    };
+    SystemsCatalog list;
+    infra::LibraryStore library(f.db);
+    REQUIRE(group_releases(f.db, library, list));
+    CHECK(mains() == "11>12 13>12");  // części z tego samego kraju i inny system zostają osobno
+
+    const auto fix = [&](const char* game, const api::ReleaseFix& to) {
+        return set_release_fix(f.db, library, list, game, to, "device:1", 5);
+    };
+    REQUIRE(fix("emu:snes:13", {}).has_value());
+    CHECK(mains() == "11>12");
+    REQUIRE(fix("emu:snes:13", {false, "emu:snes:14"}).has_value());
+    CHECK(mains() == "11>12 13>14");
+    REQUIRE(group_releases(f.db, library, list));  // kolejny skan nie cofa poprawki
+    CHECK(mains() == "11>12 13>14");
+    // Dołączone wydanie z USA nie zajmuje miejsca gry; poprawka w drugą stronę zastępuje poprzednią.
+    REQUIRE(fix("emu:snes:12", {false, "emu:snes:11"}).has_value());
+    CHECK(mains() == "12>11 13>14");
+    REQUIRE(fix("emu:snes:11", {false, "emu:snes:12"}).has_value());
+    CHECK(mains() == "11>12 13>14");
+    // Rozłączona gra główna zostawia resztę razem.
+    REQUIRE(fix("emu:snes:11", {true, {}}).has_value());
+    REQUIRE(fix("emu:snes:13", {true, {}}).has_value());
+    REQUIRE(fix("emu:snes:12", {}).has_value());
+    CHECK(mains() == "13>11");
+    REQUIRE(fix("emu:snes:12", {true, {}}).has_value());
+    CHECK(mains() == "11>12 13>12");
+    CHECK(f.one("SELECT count(*) FROM release_fix") == "0");
+    CHECK(f.one("SELECT detail FROM audit_log WHERE action = 'release.fix' ORDER BY id LIMIT 1") ==
+          "emu:snes:13 -> osobno");
+
+    CHECK(fix("emu:snes:99", {}).error() == api::ErrorCode::not_found);
+    CHECK(fix("gog:1", {}).error() == api::ErrorCode::not_found);
+    CHECK(fix("emu:snes:13", {false, "emu:snes:99"}).error() == api::ErrorCode::not_found);
+    CHECK(fix("emu:snes:13", {false, "emu:snes:13"}).error() == api::ErrorCode::validation_failed);
+    CHECK(fix("emu:snes:13", {false, "emu:nes:16"}).error() == api::ErrorCode::validation_failed);
 }
 
 // Klucze w pliku liczy skrypt; muszą być takie jak na serwerze, inaczej lista po cichu nic nie łączy.
