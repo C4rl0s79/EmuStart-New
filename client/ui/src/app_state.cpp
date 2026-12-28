@@ -69,6 +69,10 @@ AppState::AppState(QObject* parent) : QObject(parent) {
                               library_.groupCount(QStringLiteral("grp:collections"))};
         if (tiles != group_tiles_) {
             rebuildSources();
+            if ((library_.filter() == QStringLiteral("grp:collections") && tiles.second == 0) ||
+                (library_.filter() == QStringLiteral("grp:series") && tiles.first == 0)) {
+                library_.setFilter({});
+            }
         }
     });
 }
@@ -463,6 +467,7 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
             [this, root](const QVariantMap& player, const QString& folder) {
                 setPlayer(player);
                 if (const std::filesystem::path account(folder.toStdWString()); account != account_dir_) {
+                    navigation_.reset();
                     account_dir_ = account;
                     art_.setBackend([root, account] { return ArtBrowser::program(root, account); });
                 }
@@ -881,7 +886,7 @@ void AppState::setSettings(const QVariantMap& settings) {
         library_.setHiddenFlags(flags);
         library_.setHiddenSeries(settings_.value(series).toString());
         rebuildSources();
-        if (sources_.rowOf(library_.filter()) < 0) {
+        if (library_.filter() == QStringLiteral("grp:series") && group_tiles_.first == 0) {
             library_.setFilter(QString());  // otwarta pozycja panelu właśnie zniknęła
         }
         emit systemsChanged();

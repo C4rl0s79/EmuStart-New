@@ -56,42 +56,64 @@ FocusScope {
             page.opened(AppState.library.get(row))
     }
 
-    // Nowa lista źródeł (np. bez serwera zostają tylko zainstalowane gry): zaznaczenie idzie za filtrem, a gdy
-    // wybrany system zniknął, wraca „Wszystkie”.
+    readonly property bool browsing: AppState.navigation.depth === 2
+    function choose(row) {
+        AppState.navigation.choose(row)
+        if (page.browsing) {
+            page.show(0)
+            grid.forceActiveFocus()
+        }
+    }
+    function back() {
+        if (page.browsing && page.leaveGroup()) return true
+        if (!AppState.navigation.back()) return false
+        sidebar.forceActiveFocus()
+        return true
+    }
     Connections {
-        target: AppState.sources
-        function onCountChanged() {
-            var row = Math.max(0, AppState.sources.rowOf(AppState.library.filter))
-            sidebar.currentIndex = row
-            AppState.library.filter = AppState.sources.keyAt(row)
+        target: AppState.navigation
+        function onMoved() {
+            sidebar.currentIndex = AppState.navigation.position
+            if (!page.browsing && !page.platformKey) sidebar.forceActiveFocus()
         }
     }
 
     Component.onCompleted: {
-        for (var i = 0; i < AppState.sources.count; ++i) {
-            if (AppState.sources.keyAt(i) === AppState.library.filter)
-                sidebar.currentIndex = i
-        }
+        sidebar.currentIndex = AppState.navigation.position
         search.text = AppState.library.search
         var row = AppState.library.rowOf(restoreKey)
         if (row >= 0)
             page.show(row)  // 5c-36: przywrócona gra widoczna
         ready = true
-        grid.forceActiveFocus()
+        if (page.browsing) grid.forceActiveFocus()
+        else sidebar.forceActiveFocus()
     }
 
     Rectangle {
+        visible: !page.browsing
+        anchors.fill: parent
+        color: Theme.background
+        z: 2
+        MouseArea { anchors.fill: parent }
+    }
+    Rectangle {
         id: side
-        width: 260
+        z: 3
+        width: page.browsing ? 260 : Math.min(page.width, 500)
+        x: page.browsing ? 0 : (page.width - width) / 2
         anchors.top: parent.top
         anchors.bottom: jobs.top
-        anchors.left: parent.left
         color: Theme.surface
 
         Text {
             id: logo
             x: 24; y: 20
-            text: "EMUSTART"
+            text: AppState.navigation.depth === 0 ? "EMUSTART" : "‹  " + AppState.navigation.heading
+            MouseArea {
+                anchors.fill: parent
+                enabled: AppState.navigation.depth > 0
+                onClicked: page.back()
+            }
             color: Theme.primary
             font.family: Theme.displayFont
             font.pixelSize: 28
@@ -155,16 +177,12 @@ FocusScope {
             anchors.bottomMargin: 16
             width: parent.width
             clip: true
-            model: AppState.sources
+            model: AppState.navigation
             keyNavigationEnabled: false
             boundsBehavior: Flickable.StopAtBounds
             highlightFollowsCurrentItem: false
             SmoothWheel { id: sideWheel; target: sidebar }
-            // Filtr zmienia dopiero użytkownik: przy tworzeniu strony indeks 0 zerowałby filtr (5c-35e, jak TV).
-            onCurrentIndexChanged: {
-                sideWheel.follow()
-                if (page.ready && currentIndex >= 0 && currentIndex < AppState.sources.count) AppState.library.filter = AppState.sources.keyAt(currentIndex)
-            }
+            onCurrentIndexChanged: sideWheel.follow()
 
             delegate: Rectangle {
                 required property int index
@@ -178,6 +196,8 @@ FocusScope {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     x: 24
+                    width: parent.width - 100
+                    elide: Text.ElideRight
                     text: label
                     color: Theme.text
                     font.family: Theme.bodyFont
@@ -200,17 +220,17 @@ FocusScope {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (mouse) => {
                         if (mouse.button === Qt.RightButton) { page.openPlatform(index); return }
-                        sidebar.currentIndex = index
-                        sidebar.forceActiveFocus()
+                        page.choose(index)
                     }
                 }
             }
 
             Keys.onPressed: (event) => {
                 switch (Input.action(event)) {
-                case "up": decrementCurrentIndex(); break
-                case "down": incrementCurrentIndex(); break
-                case "right": case "accept": grid.forceActiveFocus(); break
+                case "up": decrementCurrentIndex(); AppState.navigation.highlight(currentIndex); break
+                case "down": incrementCurrentIndex(); AppState.navigation.highlight(currentIndex); break
+                case "right": case "accept": page.choose(currentIndex); break
+                case "back": if (!page.back()) return; break
                 case "options": page.openPlatform(currentIndex); break
                 default: return
                 }
@@ -222,9 +242,9 @@ FocusScope {
     property string platformKey: ""
     property string platformLabel: ""
     function openPlatform(row) {
-        var key = AppState.sources.keyAt(row)
+        var key = AppState.navigation.keyAt(row)
         if (!key.startsWith("sys:") && !key.startsWith("src:")) return
-        platformLabel = AppState.sources.labelAt(row)
+        platformLabel = AppState.navigation.labelAt(row)
         platformKey = key
     }
     Loader {
@@ -342,6 +362,7 @@ FocusScope {
 
     EmptyLibrary {
         id: empty
+        visible: page.browsing && AppState.library.count === 0
         objectName: "emptyLibrary"
         z: 1
         anchors.centerIn: grid
@@ -378,6 +399,7 @@ FocusScope {
 
     GridView {
         id: grid
+        visible: page.browsing
         anchors.left: side.right
         anchors.right: parent.right
         anchors.top: crumbs.bottom
@@ -481,7 +503,7 @@ FocusScope {
             case "accept": if (AppState.library.count === 0) empty.act(); else page.open(currentIndex); break
             case "zoomOut": page.show(AppState.library.jump(currentIndex, false)); break
             case "zoomIn": page.show(AppState.library.jump(currentIndex, true)); break
-            case "back": if (!page.leaveGroup()) return; break
+            case "back": if (!page.back()) return; break
             default: return
             }
             event.accepted = true
@@ -490,6 +512,7 @@ FocusScope {
 
     Rectangle {
         id: jobs
+        z: 3
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

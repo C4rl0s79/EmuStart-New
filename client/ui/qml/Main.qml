@@ -7,12 +7,10 @@ Window {
 
     property var details: null
     property string lastKey  // zaznaczenie w bibliotece; ekrany powstają od nowa po każdym powrocie (8-5)
-    property string lastPlatform  // zaznaczenie w wyborze platformy, pusty = platforma biblioteki
     property bool settingsOpen: false
     property string settingsSection: ""  // dział otwarty od razu
     onSettingsOpenChanged: if (!settingsOpen) settingsSection = ""
     property bool exitOpen: false
-    property bool platformsOpen: false
     property bool updateOpen: false
     property string offeredVersion  // propozycja nowej wersji programu raz na uruchomienie, tylko w bibliotece
     readonly property bool offerUpdate: AppState.newVersion !== "" && AppState.newVersion !== offeredVersion && active
@@ -47,6 +45,7 @@ Window {
     Connections {
         target: AppState
         function onTvChanged() { root.fullscreen = AppState.tv }
+        function onPlayerChanged() { root.lastKey = ""; root.details = null }
     }
     // Deck (8-14): zamknięte okno chowa się do ikony przy zegarze, a wraca przy pytaniu, błędzie albo z menu ikony.
     readonly property bool deckOn: AppState.settings.deck === "1" && !AppState.tv && AppState.phase !== "accounts"
@@ -115,7 +114,7 @@ Window {
                        : root.settingsOpen ? settingsPage
                        : root.details !== null ? detailsPage
                        : !AppState.tv ? desktopPage
-                       : root.platformsOpen ? platformsPage : tvPage
+                       : AppState.navigation.depth < 2 ? platformsPage : tvPage
         // Start / F10 z biblioteki otwiera ustawienia (klawisz, którego ekran nie obsłużył).
         Keys.onPressed: (event) => {
             if (Input.action(event) === "menu" && root.details === null && AppState.phase !== "enroll" && AppState.phase !== "accounts") {
@@ -329,21 +328,18 @@ Window {
             restoreKey: root.lastKey
             onCurrentKeyChanged: if (ready && currentKey !== "") root.lastKey = currentKey
             onSettingsRequested: (section) => { root.settingsSection = section; root.settingsOpen = true }
-            onPlatformsRequested: { root.lastPlatform = ""; root.platformsOpen = true }
+            onPlatformsRequested: AppState.navigation.back()
             onOpened: (game) => { root.details = game; AppState.openGame(game.gameId) }
         }
     }
     Component {
         id: platformsPage
         PlatformsTv {
-            restoreKey: root.lastPlatform !== "" ? root.lastPlatform : AppState.library.filter
-            onMoved: (key) => root.lastPlatform = key
             onExitRequested: root.exitOpen = true
             onChosen: (key) => {
                 if (key !== AppState.library.filter)
                     root.lastKey = ""
-                AppState.library.filter = key
-                root.platformsOpen = false
+                AppState.navigation.choose(AppState.navigation.rowOf(key))
             }
         }
     }

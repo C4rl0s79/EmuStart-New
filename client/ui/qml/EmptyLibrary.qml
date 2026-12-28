@@ -22,7 +22,7 @@ Column {
     function act() {
         if (reason === "filters") AppState.resetView()
         else if (reason === "offline") AppState.connectNow()
-        else if (reason === "place") library.filter = ""
+        else if (reason === "place") AppState.navigation.showAll()
     }
 
     visible: library.count === 0

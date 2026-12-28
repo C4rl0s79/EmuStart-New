@@ -16,6 +16,7 @@ TestCase {
 
     function init() {
         AppState.tv = false
+        AppState.navigation.showAll()
         AppState.library.filter = ""
         AppState.library.search = ""
         AppState.setSetting("library.show", "all")
@@ -47,6 +48,95 @@ TestCase {
     function key(k) {
         keyClick(k)
         wait(0)
+    }
+
+    function test_two_levels_data() {
+        return [{tag: "desktop", tv: false}, {tag: "tv", tv: true}]
+    }
+    function shot(name) {
+        if (Samples.shotDir() === "") return
+        win.width = 1920; win.height = 1080
+        wait(700)
+        grabImage(win.contentItem).save(Samples.shotDir() + "/" + name + ".png")
+    }
+    function test_two_levels(row) {
+        var nav = AppState.navigation
+        Samples.showGroups(true, true)
+        nav.reset()
+        AppState.tv = row.tv
+        var next = row.tv ? Qt.Key_Right : Qt.Key_Down
+        tryVerify(function () {
+            return row.tv ? screen().item.systems.activeFocus : screen().item.sidebar.activeFocus
+        })
+        compare(nav.depth, 0)
+        compare(nav.count, 6)
+        shot(row.tag + "_poziom1")
+        key(next)
+        key(Qt.Key_Return)
+        compare(nav.heading, "PC")
+        compare(nav.position, 0)
+        key(next)
+        shot(row.tag + "_poziom2")
+        key(Qt.Key_Return)
+        compare(nav.depth, 2)
+        compare(AppState.library.count, 2)
+        Samples.showGroups(true, false)
+        compare(AppState.library.count, 0)
+        compare(nav.gamesAt(1), 0)
+        key(Qt.Key_Escape)
+        compare(nav.position, 1)
+        key(Qt.Key_Escape)
+        compare(nav.depth, 0)
+        compare(nav.keyAt(nav.position), "fam:pc")
+        Samples.showGroups(false)
+    }
+
+    function test_desktop_category_click_refresh_and_fallback() {
+        var page = screen().item
+        var nav = AppState.navigation
+        nav.reset()
+        var pick = function(key) {
+            var row = nav.rowOf(key)
+            verify(row >= 0)
+            page.sidebar.forceLayout()
+            var cell = page.sidebar.itemAtIndex(row)
+            verify(cell !== null)
+            mouseClick(cell, 40, cell.height / 2)
+            wait(0)
+        }
+        pick("fam:console")
+        compare(nav.heading, "Konsole")
+        pick("sys:snes")
+        compare(nav.depth, 2)
+        compare(AppState.library.count, 20)
+        AppState.setSetting("library.hide", "demo")
+        compare(nav.gamesAt(nav.position), 19)
+        AppState.library.genre = "platform"
+        compare(nav.gamesAt(nav.position), AppState.library.count)
+        Samples.showLibrary(false)
+        compare(nav.keyAt(nav.position), "sys:snes")
+        Samples.showLibrary(true)
+        compare(nav.keyAt(nav.position), "sys:snes")
+        AppState.setSetting("library.hidden", "sys:snes")
+        compare(nav.position, 0)
+        compare(AppState.library.filter, "fam:console")
+        compare(nav.gamesAt(0), 8)
+        compare(AppState.library.count, 8)
+    }
+
+    function test_collection_menu_tracks_player_entries() {
+        var nav = AppState.navigation
+        nav.reset()
+        nav.choose(nav.rowOf("grp:collections"))
+        compare(nav.labelAt(0), "Brak kolekcji")
+        Samples.showGroups(true)
+        compare(nav.labelAt(0), "Na wieczór")
+        nav.choose(0)
+        compare(AppState.library.count, 4)
+        Samples.showGroups(false)
+        compare(nav.depth, 1)
+        compare(nav.labelAt(0), "Brak kolekcji")
+        compare(nav.heading, "Kolekcje")
     }
 
     function test_model_filter_and_search() {
@@ -85,10 +175,13 @@ TestCase {
         key(Qt.Key_Left)
         key(Qt.Key_Left)
         verify(page.sidebar.activeFocus)
-        for (var n = AppState.sources.rowOf("src:gog"); n > 0; --n) key(Qt.Key_Down)
+        key(Qt.Key_Escape); key(Qt.Key_Escape)
+        key(Qt.Key_Down); key(Qt.Key_Return)
+        compare(AppState.navigation.heading, "PC")
+        for (var n = AppState.navigation.rowOf("src:gog"); n > 0; --n) key(Qt.Key_Down)
+        key(Qt.Key_Return)
         compare(AppState.library.filter, "src:gog")
         compare(AppState.library.count, 30)
-        key(Qt.Key_Right)
         verify(page.grid.activeFocus)
 
         // Góra z pierwszego wiersza → wyszukiwanie; wpisany tekst filtruje.
@@ -121,12 +214,14 @@ TestCase {
         compare(page.flow.currentIndex, AppState.library.count - 1)  // zawija się jak karuzela
 
         // RB: następna pozycja, na końcu kategorii GOG; LB wraca do „Wszystkie”.
-        var gog = AppState.sources.rowOf("src:gog")
+        AppState.library.filter = "fam:pc"
+        var gog = AppState.navigation.rowOf("src:gog")
         for (var n = 0; n < gog; ++n) key(Qt.Key_PageDown)
         compare(AppState.library.filter, "src:gog")
         compare(page.flow.currentIndex, 0)
         for (n = 0; n < gog; ++n) key(Qt.Key_PageUp)
-        compare(AppState.library.filter, "")
+        compare(AppState.library.filter, "fam:pc")
+        AppState.navigation.showAll()
 
         // Kliknięcie myszą nie zmienia fokusu ani elementu (mysz nie steruje w TV).
         verify(!page.flow.interactive)
@@ -290,7 +385,8 @@ TestCase {
     function test_desktop_return_from_details_keeps_filter() {
         var page = screen().item
         tryVerify(function () { return page.grid.activeFocus })
-        page.sidebar.currentIndex = AppState.sources.rowOf("src:gog")
+        AppState.library.filter = "fam:pc"
+        page.choose(AppState.navigation.rowOf("src:gog"))
         compare(AppState.library.filter, "src:gog")
         key(Qt.Key_Return)
         tryVerify(function () { return win.details !== null })
@@ -298,7 +394,7 @@ TestCase {
         tryVerify(function () { return win.details === null && screen().item.grid !== undefined })
         page = screen().item
         compare(AppState.library.filter, "src:gog")
-        compare(page.sidebar.currentIndex, AppState.sources.rowOf("src:gog"))
+        compare(page.sidebar.currentIndex, AppState.navigation.rowOf("src:gog"))
     }
 
     // 6b-18: filtr zainstalowanych i ukryte systemy.
@@ -515,20 +611,21 @@ TestCase {
         AppState.setPhase("offline")
         Samples.showLibrary(false)
         verify(note.visible)
-        compare(AppState.library.filter, "")
-        compare(selected(), 0)
-        compare(AppState.library.count, 20)
+        compare(AppState.library.filter, "src:gog")
+        compare(selected(), AppState.navigation.rowOf("src:gog"))
+        compare(AppState.library.count, 0)
 
         // Filtr, który został, ma ten sam klucz pod innym numerem po powrocie serwera.
-        var snes = AppState.sources.rowOf("sys:snes")
+        AppState.library.filter = "fam:console"
+        var snes = AppState.navigation.rowOf("sys:snes")
         if (row.tv) page.selectSystem(snes)
-        else page.sidebar.currentIndex = snes
+        else page.choose(snes)
         compare(AppState.library.filter, "sys:snes")
         AppState.setPhase("ready")
         Samples.showLibrary(true)
         verify(!note.visible)
         compare(AppState.library.filter, "sys:snes")
-        compare(AppState.sources.keyAt(selected()), "sys:snes")
+        compare(AppState.navigation.keyAt(selected()), "sys:snes")
         compare(AppState.library.count, 20)
     }
 
@@ -709,14 +806,15 @@ TestCase {
         key(Qt.Key_Escape)
         tryVerify(function () { return screen().item.systems !== undefined })
         var page = screen().item
-        compare(page.systems.count, AppState.sources.count)
+        key(Qt.Key_Escape)
+        compare(page.systems.count, 6)
         compare(page.systems.currentIndex, 0)
         // 7-7k: „Wszystkie” i GOG mają własne ilustracje.
         var picture = findChild(page.systems.currentItem, "platformLogo")
         compare(picture.source.toString(), "qrc:/emustart/platform-all.png")
         tryCompare(picture, "status", Image.Ready)
         key(Qt.Key_Right)
-        compare(AppState.sources.keyAt(page.systems.currentIndex), "fam:pc")
+        compare(AppState.navigation.keyAt(page.systems.currentIndex), "fam:pc")
         picture = findChild(page.systems.currentItem, "platformLogo")
         compare(picture.source.toString(), "qrc:/emustart/platform-pc.png")
         tryCompare(picture, "status", Image.Ready)
@@ -725,8 +823,9 @@ TestCase {
             wait(700)
             grabImage(win.contentItem).save(Samples.shotDir() + "/platformy_kategorie.png")
         }
-        page.systems.currentIndex = AppState.sources.rowOf("src:gog")
-        compare(AppState.sources.keyAt(page.systems.currentIndex), "src:gog")
+        key(Qt.Key_Return)
+        page.systems.currentIndex = AppState.navigation.rowOf("src:gog")
+        compare(AppState.navigation.keyAt(page.systems.currentIndex), "src:gog")
         picture = findChild(page.systems.currentItem, "platformLogo")
         compare(picture.source.toString(), "qrc:/emustart/platform-gog.png")
         tryCompare(picture, "status", Image.Ready)
@@ -735,7 +834,10 @@ TestCase {
             wait(500)
             grabImage(win.contentItem).save(Samples.shotDir() + "/platformy_gog.png")
         }
-        page.systems.currentIndex = AppState.sources.rowOf("sys:snes")
+        key(Qt.Key_Escape)
+        page.systems.currentIndex = AppState.navigation.rowOf("fam:console")
+        key(Qt.Key_Return)
+        page.systems.currentIndex = AppState.navigation.rowOf("sys:snes")
         compare(findChild(page.systems.currentItem, "platformLogo").source.toString(), "image://es/" + "e".repeat(64))
         var info = findChild(page, "platformInfo")
         verify(info.text.indexOf("20") >= 0)
@@ -750,8 +852,8 @@ TestCase {
         compare(AppState.library.count, 20)
         key(Qt.Key_Escape)  // powrót na wybraną platformę
         tryVerify(function () { return screen().item.systems !== undefined })
-        compare(AppState.sources.keyAt(screen().item.systems.currentIndex), "sys:snes")
-        win.platformsOpen = false
+        compare(AppState.navigation.keyAt(screen().item.systems.currentIndex), "sys:snes")
+        AppState.navigation.showAll()
     }
 
     // 6b-18: B na wyborze platformy pyta o wyjście; B zamyka pytanie i fokus wraca do listy.
@@ -768,6 +870,8 @@ TestCase {
         key(Qt.Key_Escape)
         tryVerify(function () { return screen().item.systems !== undefined && screen().item.systems.activeFocus })
         key(Qt.Key_Escape)
+        compare(AppState.navigation.depth, 0)
+        key(Qt.Key_Escape)
         tryVerify(function () { return win.exitOpen })
         var dialog = findChild(win.contentItem, "exitDialog")
         tryVerify(function () { return dialog.item && findChild(dialog.item, "dialogConfirm").activeFocus })
@@ -776,7 +880,7 @@ TestCase {
         tryVerify(function () { return screen().item.systems.activeFocus })
         key(Qt.Key_Right)
         compare(screen().item.systems.currentIndex, 1)
-        win.platformsOpen = false
+        AppState.navigation.showAll()
         AppState.tv = false
         AppState.tv = true
         compare(win.visibility, Window.FullScreen)
@@ -925,7 +1029,7 @@ TestCase {
         compare(throughSettings().flow.currentIndex, 40)
         key(Qt.Key_Right)
         compare(throughSettings().flow.currentIndex, 41)
-        key(Qt.Key_PageDown)  // serie: kafelek nie ma identyfikatora gry
+        key(Qt.Key_PageDown); key(Qt.Key_PageDown)  // serie: kafelek nie ma identyfikatora gry
         key(Qt.Key_Right)
         compare(screen().item.current.title, "Kraina")
         compare(throughSettings().current.title, "Kraina")
@@ -948,10 +1052,10 @@ TestCase {
         compare(throughSettings().systems.currentIndex, chosen)
         Samples.showGroups(true)  // lista platform wczytana od nowa
         var page = screen().item
-        tryVerify(function () { return page.systems.count === AppState.sources.count })
-        compare(AppState.sources.keyAt(page.systems.currentIndex), AppState.sources.keyAt(chosen + 2))
+        tryVerify(function () { return page.systems.count === AppState.navigation.count })
+        compare(AppState.navigation.keyAt(page.systems.currentIndex), AppState.navigation.keyAt(chosen))
         Samples.showGroups(false)
-        win.platformsOpen = false
+        AppState.navigation.showAll()
     }
 
     function test_desktop_selection_and_search_survive_settings() {
@@ -985,7 +1089,7 @@ TestCase {
         win.width = 1920; win.height = 1080
         compare(AppState.sources.keyAt(1), "grp:series")
         compare(AppState.sources.keyAt(2), "grp:collections")
-        key(Qt.Key_PageDown)
+        key(Qt.Key_PageDown); key(Qt.Key_PageDown)
         var page = screen().item
         var lib = AppState.library
         compare(lib.count, 2)  // „Gra SNES”, „Kraina”
@@ -1021,7 +1125,7 @@ TestCase {
         tryVerify(function () { return screen().item.systems !== undefined })
         compare(findChild(screen().item, "platformInfo").text, "serie: 2")
         if (Samples.shotDir() !== "") { wait(700); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_platforma_serie.png") }
-        win.platformsOpen = false
+        AppState.navigation.showAll()
         Samples.showGroups(false)
         compare(AppState.sources.keyAt(1), "fam:pc")
         compare(lib.filter, "")
@@ -1056,7 +1160,7 @@ TestCase {
         AppState.setSetting("profile", "desktop")
         tryVerify(function () { return screen().item.grid !== undefined })
         page = screen().item
-        page.sidebar.currentIndex = AppState.sources.rowOf("grp:series")
+        page.choose(AppState.navigation.rowOf("grp:series"))
         page.grid.forceLayout()
         verify(page.grid.cellWidth >= 368 && page.grid.width - page.grid.columns * page.grid.cellWidth < page.grid.columns)
         var cell = page.grid.itemAtIndex(0)
@@ -1111,7 +1215,7 @@ TestCase {
         Samples.showGroups(true)
         var page = screen().item
         var lib = AppState.library
-        page.sidebar.currentIndex = AppState.sources.rowOf("grp:series")
+        page.choose(AppState.navigation.rowOf("grp:series"))
         page.grid.forceActiveFocus()
         compare(lib.count, 2)
         lib.search = "kraina"  // nazwa grupy pokazuje całą grupę
@@ -1138,7 +1242,7 @@ TestCase {
         key(Qt.Key_Escape)
         compare(lib.crumbs, "")
         compare(page.grid.currentIndex, 1)
-        page.sidebar.currentIndex = AppState.sources.rowOf("grp:collections")
+        AppState.library.filter = "grp:collections"
         compare(lib.count, 1)
         compare(lib.get(0).system, "4 gry")
         Samples.showGroups(false)
@@ -1159,7 +1263,10 @@ TestCase {
         var page = screen().item
         key(Qt.Key_F2)  // „Wszystkie”: to nie platforma, więc bez opcji
         verify(!page.optionsOpen)
-        page.systems.currentIndex = AppState.sources.rowOf("sys:snes")
+        key(Qt.Key_Escape)
+        page.systems.currentIndex = AppState.navigation.rowOf("fam:console")
+        key(Qt.Key_Return)
+        page.systems.currentIndex = AppState.navigation.rowOf("sys:snes")
         key(Qt.Key_F2)
         var menu
         tryVerify(function () { menu = findChild(page, "platformMenu"); return menu !== null && menu.activeFocus })
@@ -1178,14 +1285,15 @@ TestCase {
         tryVerify(function () { return page.systems.activeFocus })
         AppState.setSetting("library.hidden", "")
         tryVerify(function () { return AppState.sources.rowOf("sys:snes") >= 0 })
-        win.platformsOpen = false
+        AppState.navigation.showAll()
 
         AppState.setSetting("profile", "desktop")
         tryVerify(function () { return screen().item.openPlatform !== undefined })
         page = screen().item
         page.openPlatform(0)
         compare(page.platformKey, "")
-        page.openPlatform(AppState.sources.rowOf("src:gog"))
+        AppState.library.filter = "fam:pc"
+        page.openPlatform(AppState.navigation.rowOf("src:gog"))
         tryVerify(function () { menu = findChild(page, "platformMenu"); return menu !== null && menu.activeFocus })
         compare(menu.items.map(function (i) { return i.key }), ["hide"])  // sklep nie ma emulatora
         key(Qt.Key_Escape)

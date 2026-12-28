@@ -39,20 +39,17 @@ FocusScope {
         if (flow.count > 0 && flow.currentIndex >= flow.count) page.jumpTo(0)
     }
     function selectSystem(i) {
-        if (i < 0 || i >= AppState.sources.count)
+        if (i < 0 || i >= AppState.navigation.count)
             return
         systemIndex = i
-        AppState.library.filter = AppState.sources.keyAt(i)
+        AppState.navigation.choose(i)
         page.jumpTo(0)
     }
 
     // Jak na pulpicie: nowa lista źródeł, zaznaczenie idzie za filtrem albo wraca do „Wszystkie”.
     Connections {
-        target: AppState.sources
-        function onCountChanged() {
-            page.systemIndex = Math.max(0, AppState.sources.rowOf(AppState.library.filter))
-            AppState.library.filter = AppState.sources.keyAt(page.systemIndex)
-        }
+        target: AppState.navigation
+        function onMoved() { page.systemIndex = AppState.navigation.position }
     }
 
     // Klawisze na poziomie strony: fokus bywa na delegacie karuzeli, a zdarzenie i tak dochodzi tutaj.
@@ -78,10 +75,7 @@ FocusScope {
     }
 
     Component.onCompleted: {
-        for (var i = 0; i < AppState.sources.count; ++i) {
-            if (AppState.sources.keyAt(i) === AppState.library.filter)
-                systemIndex = i
-        }
+        systemIndex = AppState.navigation.position
         var row = AppState.library.rowOf(restoreKey)
         if (row >= 0)
             page.jumpTo(row)

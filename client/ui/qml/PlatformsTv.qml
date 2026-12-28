@@ -7,14 +7,13 @@ FocusScope {
 
     signal chosen(string key)
     signal exitRequested()
-    signal moved(string key)  // gracz przesunął zaznaczenie
-    property string restoreKey: AppState.library.filter
 
     readonly property real u: Theme.tvScale(width, height)
     readonly property real bodySize: Theme.tvText * u
     readonly property alias systems: systems
 
-    readonly property string currentKey: { AppState.sources.count; return AppState.sources.keyAt(systems.currentIndex) }
+    property int revision: 0
+    readonly property string currentKey: { page.revision; return AppState.navigation.keyAt(systems.currentIndex) }
     readonly property bool hasOptions: currentKey.startsWith("sys:") || currentKey.startsWith("src:")
     property bool optionsOpen: false
     function openOptions() { if (hasOptions) optionsOpen = true }
@@ -23,20 +22,20 @@ FocusScope {
     function restore() {
         var d = systems.highlightMoveDuration
         systems.highlightMoveDuration = 0
-        systems.currentIndex = Math.max(0, AppState.sources.rowOf(restoreKey))
+        systems.currentIndex = AppState.navigation.position
         systems.highlightMoveDuration = d
     }
 
     Keys.onPressed: (event) => {
         switch (Input.action(event)) {
-        case "left": case "up": systems.decrementCurrentIndex(); page.moved(AppState.sources.keyAt(systems.currentIndex)); break
-        case "right": case "down": systems.incrementCurrentIndex(); page.moved(AppState.sources.keyAt(systems.currentIndex)); break
+        case "left": case "up": systems.decrementCurrentIndex(); AppState.navigation.highlight(systems.currentIndex); break
+        case "right": case "down": systems.incrementCurrentIndex(); AppState.navigation.highlight(systems.currentIndex); break
         case "accept":
             if (systems.currentIndex >= 0)
-                page.chosen(AppState.sources.keyAt(systems.currentIndex))
+                page.chosen(AppState.navigation.keyAt(systems.currentIndex))
             break
         case "options": page.openOptions(); break
-        case "back": page.exitRequested(); break
+        case "back": if (!AppState.navigation.back()) page.exitRequested(); break
         default: return
         }
         event.accepted = true
@@ -47,8 +46,8 @@ FocusScope {
     }
     // Lista wczytana od nowa: zaznaczenie zostaje na tej samej platformie.
     Connections {
-        target: AppState.sources
-        function onCountChanged() { page.restore() }
+        target: AppState.navigation
+        function onMoved() { ++page.revision; page.restore() }
     }
 
     Backdrop { anchors.fill: parent }
@@ -59,7 +58,7 @@ FocusScope {
         anchors.topMargin: page.height * 0.05
         anchors.left: parent.left
         anchors.leftMargin: page.width * 0.05
-        text: "PLATFORMY"
+        text: AppState.navigation.heading.toUpperCase()
         color: Theme.text
         font.family: Theme.displayFont
         font.pixelSize: 26 * page.u
@@ -73,7 +72,7 @@ FocusScope {
         anchors.bottom: info.top
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width
-        model: AppState.sources
+        model: AppState.navigation
         pathItemCount: 5
         preferredHighlightBegin: 0.5
         preferredHighlightEnd: 0.5
@@ -84,6 +83,8 @@ FocusScope {
 
         delegate: FlowSlot {
             id: cell
+            required property int index
+            TapHandler { onTapped: page.chosen(AppState.navigation.keyAt(cell.index)) }
             required property string label
             required property string logo
             height: systems.height
@@ -134,7 +135,7 @@ FocusScope {
             width: page.width * 0.9
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
-            text: { AppState.sources.count; return AppState.sources.labelAt(systems.currentIndex).toUpperCase() }
+            text: { page.revision; return AppState.navigation.labelAt(systems.currentIndex).toUpperCase() }
             color: Theme.text
             font.family: Theme.displayFont
             font.pixelSize: 26 * page.u
@@ -143,10 +144,10 @@ FocusScope {
         Text {
             objectName: "platformInfo"
             anchors.horizontalCenter: parent.horizontalCenter
-            text: { AppState.sources.count; 
-                var key = AppState.sources.keyAt(systems.currentIndex)
+            text: { AppState.navigation.count; page.revision;
+                var key = AppState.navigation.keyAt(systems.currentIndex)
                 return (key === "grp:series" ? "serie: " : key === "grp:collections" ? "kolekcje: " : "gry: ")
-                       + AppState.sources.gamesAt(systems.currentIndex)
+                       + AppState.navigation.gamesAt(systems.currentIndex)
             }
             color: Theme.text
             font.family: Theme.bodyFont
@@ -161,7 +162,7 @@ FocusScope {
         anchors.bottomMargin: page.height * 0.05
         anchors.horizontalCenter: parent.horizontalCenter
         textSize: page.bodySize
-        hints: [{button: "A", label: "Otwórz"}].concat(page.hasOptions ? [{button: "X", label: "Opcje"}] : [], [{button: "START", label: "Ustawienia"}, {button: "B", label: "Wyjdź"}])
+        hints: [{button: "A", label: "Otwórz"}].concat(page.hasOptions ? [{button: "X", label: "Opcje"}] : [], [{button: "START", label: "Ustawienia"}, {button: "B", label: AppState.navigation.depth === 0 ? "Wyjdź" : "Poziom wyżej"}])
     }
 
     Loader {
@@ -170,7 +171,7 @@ FocusScope {
         sourceComponent: PlatformMenu {
             size: page.bodySize
             onClosed: page.optionsOpen = false
-            Component.onCompleted: label = AppState.sources.labelAt(systems.currentIndex)
+            Component.onCompleted: label = AppState.navigation.labelAt(systems.currentIndex)
             platform: page.currentKey
         }
         onLoaded: item.forceActiveFocus()

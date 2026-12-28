@@ -644,6 +644,7 @@ FocusScope {
             readonly property string choice: version ? page.view.versionChoice || "" : chosenHere ? page.view.emulatorKey || "" : ""
             objectName: "versionMenu"
             title: version ? "WYDANIE GRY" : "EMULATOR TEJ GRY"
+            note: version ? "" : "Serwer pobierze wybrany rdzeń. Stany zapisu mogą nie pasować do innego rdzenia."
             size: page.bodySize
             items: [{key: "", label: "Automatycznie", value: choice === "" ? mark : ""}].concat((version ? page.versions : page.view.emulators || []).map(function (v) {
                 return {key: v.key, label: v.label, value: v.key === choice ? mark : ""} }))
