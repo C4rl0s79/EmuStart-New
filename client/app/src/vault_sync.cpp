@@ -88,9 +88,9 @@ bool move_key(storage::SecretStore& keys, const std::string& from, const std::st
     return value && keys.set(to, *value) && keys.erase(from);
 }
 
-void retire(VaultState& state) {
-    if (state.base && !std::ranges::contains(state.retired, state.base->vault_id)) {
-        state.retired.push_back(state.base->vault_id);
+void retire(VaultState& state, const std::string& vault_id) {
+    if (!vault_id.empty() && !std::ranges::contains(state.retired, vault_id)) {
+        state.retired.push_back(vault_id);
         if (state.retired.size() > kRetiredMax) {
             state.retired.erase(state.retired.begin());
         }
@@ -151,6 +151,10 @@ VaultMerge merge_vault(const VaultRecords* base, const VaultRecords& local, cons
         out.records.emplace(name, storage::SecretValue(std::string(take)));
     }
     return out;
+}
+
+bool has_owner(const storage::SecretStore& keys) {
+    return keys.contains(kOwner);
 }
 
 std::optional<bool> claim_keys(storage::SecretStore& keys, const VaultOwner& owner, std::string_view login) {
@@ -225,7 +229,7 @@ VaultState load_vault(const storage::SecretStore& keys, const VaultOwner& owner)
     if (line() != owner.server_id || line() != std::to_string(owner.user_id)) {
         return out;
     }
-    const bool fresh = line() == "1";
+    const std::string_view mark = line();  // „0” albo „1” i numer zastępowanej paczki
     const auto raw = crypto::base64url_decode(line());
     crypto::SecretKey key;
     if (!raw || raw->size() != key.bytes.size()) {
@@ -237,7 +241,8 @@ VaultState load_vault(const storage::SecretStore& keys, const VaultOwner& owner)
     out.key = key;
     if (auto vault = api::parse_secret_vault(rest)) {
         out.base = std::move(*vault);
-        out.fresh = fresh;
+        out.fresh = mark.starts_with('1');
+        out.replaces = mark.substr(std::min<std::size_t>(1, mark.size()));
     }
     return out;
 }
@@ -247,10 +252,10 @@ bool save_vault(storage::SecretStore& keys, const VaultState& state) {
         return false;
     }
     return keys
-        .set(kState, storage::SecretValue(
-                         std::format("{}\n{}\n{}\n{}\n{}", state.owner.server_id, state.owner.user_id,
-                                     state.fresh ? 1 : 0, crypto::base64url_encode(state.key->bytes),
-                                     state.base ? api::to_json(*state.base) : std::string())))
+        .set(kState, storage::SecretValue(std::format(
+                         "{}\n{}\n{}{}\n{}\n{}", state.owner.server_id, state.owner.user_id,
+                         state.fresh ? 1 : 0, state.replaces, crypto::base64url_encode(state.key->bytes),
+                         state.base ? api::to_json(*state.base) : std::string())))
         .has_value();
 }
 
@@ -276,7 +281,9 @@ VaultResult<VaultState> start_vault(VaultState state, std::string_view code) {
     if (!made) {
         return std::unexpected(made.error());
     }
-    retire(state);
+    if (!state.fresh) {
+        state.replaces = state.base ? state.base->vault_id : std::string();
+    }
     state.key = made->key;
     state.base = std::move(made->vault);
     state.fresh = true;
@@ -463,7 +470,14 @@ std::optional<bool> apply_vault(storage::SecretStore& keys, const VaultState& be
         }
     }
     if (result.key) {
-        const VaultState next{before.owner, result.key, result.base, false, before.retired, {}};
+        VaultState next = before;
+        next.key = result.key;
+        next.base = result.base;
+        next.fresh = false;
+        next.replaces.clear();
+        if (before.fresh && result.status == VaultStatus::on) {
+            retire(next, before.replaces);
+        }
         if (!save_vault(keys, next)) {
             return std::nullopt;
         }
@@ -471,7 +485,7 @@ std::optional<bool> apply_vault(storage::SecretStore& keys, const VaultState& be
         // Na serwerze jest inna paczka: stary klucz jej nie otworzy.
         VaultState old = before;
         if (!old.fresh) {  // niewysłanej serwer nigdy nie miał
-            retire(old);
+            retire(old, old.base ? old.base->vault_id : std::string());
         }
         if (!save_retired(keys, old) || !forget_vault(keys)) {
             return std::nullopt;

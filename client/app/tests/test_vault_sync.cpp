@@ -252,3 +252,27 @@ TEST_CASE("8-65: klucze poprzedniej osoby nie przechodza na inne konto", "[fast]
     CHECK(app::claim_keys(keys, {std::string(32, 'b'), 1}, "OLA") == false);
     CHECK(keys.contains("art.iidb"));
 }
+
+TEST_CASE("8-65: dobra paczka przywrocona przed wyslaniem nowej nie jest uznana za cofnieta",
+          "[fast][client][vault]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Pc a(f.dir.path / "a.bin", session);
+    a.set("art.iidb", "iidb-1");
+    const std::string code = a.start();
+    CHECK(a.sync() == app::VaultStatus::on);
+    const auto envelope = [&](es::db::Sql sql) {
+        auto db = open_server_db(f);
+        REQUIRE(db.execute(sql).has_value());
+    };
+    envelope(es::db::Sql("ALTER TABLE user_secret_vaults ADD COLUMN kopia TEXT"));
+    envelope(es::db::Sql("UPDATE user_secret_vaults SET kopia = envelope"));
+    envelope(es::db::Sql("UPDATE user_secret_vaults SET envelope = NULL"));
+    CHECK(a.sync() == app::VaultStatus::missing);
+    a.start();
+    CHECK_FALSE(a.state().replaces.empty());
+    envelope(es::db::Sql("UPDATE user_secret_vaults SET envelope = kopia"));  // administrator odtworzył kopię
+    CHECK(a.sync() == app::VaultStatus::locked);
+    CHECK(a.join(code) == app::VaultStatus::on);
+    CHECK(a.get("art.iidb") == "iidb-1");
+}
