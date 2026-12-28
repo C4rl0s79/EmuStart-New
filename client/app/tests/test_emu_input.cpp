@@ -404,6 +404,11 @@ TEST_CASE("6b-21b: Home otwiera menu bez Select", "[es_cli_app][fast]") {
     CHECK(app::emu_keys("retroarch", {}).retroarch);
     CHECK(app::emu_keys("xenia", {}).screenshot == "F12");
     CHECK(app::emu_keys("xenia", {}).menu.empty());
+    // 8-69: „Zapisz i wyjdź” tylko tam, gdzie stan da się potem wczytać przy starcie.
+    CHECK(app::emu_keys("dolphin", "emu").states == std::filesystem::path("emu/User/StateSaves"));
+    for (const char* other : {"xenia", "pcsx2", "duckstation", "ppsspp", "retroarch"}) {
+        CHECK(app::emu_keys(other, {}).states.empty());
+    }
     // RetroArch przyjmuje polecenia tylko z tego komputera.
     CHECK(app::default_emu_policy("retroarch").at("network_cmd_bind_address") == "127.0.0.1");
 }

@@ -138,3 +138,31 @@ TEST_CASE("6c-3: wybrany stan wczytuje sie jako autozapis, a autozapis gracza wr
     CHECK_FALSE(fs::exists(live));
     CHECK_FALSE(app::begin_chosen_state(dir, "gra.srm").has_value());
 }
+
+TEST_CASE("8-69: Zapisz i wyjdz pamieta stan Dolphina do nastepnego uruchomienia", "[fast][client]") {
+    const Dir d;
+    const auto states = d.path / "states";
+    fs::create_directories(states);
+    CHECK_FALSE(app::newest_dolphin_state(states).has_value());
+    CHECK_FALSE(app::resume_state(d.path).has_value());
+    put(states / "GALE01.s01", "stary", 1);
+    put(states / "GALE01.s02", "nowy", 5);
+    put(states / "lastState.sav", "inny", 9);
+    put(states / "GALE01.s02123.tmp", "polowa", 9);
+    const auto newest = app::newest_dolphin_state(states);
+    REQUIRE(newest.has_value());
+    CHECK(newest->name == "GALE01.s02");
+    REQUIRE(app::set_resume_state(d.path, newest->name).has_value());
+    CHECK(app::resume_state(d.path) == "GALE01.s02");
+    fs::remove(states / "GALE01.s02");  // usunięty na innym komputerze
+    CHECK_FALSE(app::resume_state(d.path).has_value());
+    // Znak przychodzi z zapisami z serwera: tylko nazwa stanu, nigdy ścieżka.
+    put(d.path / "obcy.s01", "x", 1);
+    for (const char* bad : {"../obcy.s01", "..\\obcy.s01", "gra.exe", ".s01", ""}) {
+        put(d.path / "wznowienie.txt", bad, 1);
+        CHECK_FALSE(app::resume_state(d.path).has_value());
+    }
+    REQUIRE(app::set_resume_state(d.path, {}).has_value());
+    CHECK_FALSE(fs::exists(d.path / "wznowienie.txt"));
+    REQUIRE(app::set_resume_state(d.path, {}).has_value());
+}

@@ -224,9 +224,12 @@ Window {
         active: AppState.gameMenu !== ""
         sourceComponent: MoreMenu {
             title: "GRA"
+            note: AppState.gameMenu.split(" ").indexOf("failed") >= 0 ? "Nie udało się zapisać stanu. Gra nie została zamknięta."
+                  : AppState.gameMenu.split(" ").indexOf("save_exit") >= 0 ? "Po „Zapisz i wyjdź” następnym razem zaczniesz od tego miejsca." : ""
             size: AppState.tv ? Theme.tvText * Theme.tvScale(root.width, root.height) : 18
             items: [{key: "back", label: "Wróć do gry"}]
-                .concat([{key: "save", label: "Zapisz stan"}, {key: "load", label: "Wczytaj stan"}]
+                .concat([{key: "save", label: "Zapisz stan"}, {key: "load", label: "Wczytaj stan"},
+                         {key: "save_exit", label: "Zapisz i wyjdź"}]
                         .filter(function (e) { return AppState.gameMenu.split(" ").indexOf(e.key) >= 0 }))
                 .concat([{key: "exit", label: "Wyjdź z gry"}])
             onChosen: (key) => AppState.chooseGameMenu(key)

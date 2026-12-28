@@ -30,6 +30,7 @@ struct EmuKeys {
     std::string screenshot;
     std::string record;
     std::string fast_forward;
+    std::filesystem::path states;    // folder stanów, z którym „Zapisz i wyjdź” umie wrócić do gry (8-69)
     bool native_home = false;        // Home pada XInput emulator obsługuje sam
     bool retroarch = false;          // tylko Home, poleceniem do RetroArcha
     bool hold_fast_forward = false;  // przyspieszenie działa, dopóki klawisz jest wciśnięty
@@ -74,11 +75,17 @@ private:
     Clock::time_point pick_until_{};
 };
 
-enum class GameMenuAction { none, back, save, load, exit };
+enum class GameMenuAction { none, back, save, load, save_exit, exit };
 
 // Menu EmuStart nad grą, której emulator nie ma własnego. Funkcje wołane z wątku, który czeka na koniec gry.
 struct GameMenu {
-    std::function<void(bool save, bool load)> open;  // co emulator umie i na co pozwala tryb gry
+    struct Offer {  // co emulator umie i na co pozwala tryb gry
+        bool save = false;
+        bool load = false;
+        bool save_exit = false;
+        bool failed = false;  // „Zapisz i wyjdź” nie zapisało stanu, gra działa dalej
+    };
+    std::function<void(const Offer&)> open;
     std::function<void()> close;
     std::function<GameMenuAction()> action;  // wybór gracza, raz; `none` = jeszcze nic
 };
@@ -89,14 +96,19 @@ public:
     GameShortcuts(EmuKeys keys, const GameMenu& menu) : keys_(std::move(keys)), menu_(&menu) {}
     void tick(infra::GameProcess& game);
     void finish();  // gra się skończyła
+    // Stan z „Zapisz i wyjdź”; pusty = gracz wyszedł inaczej.
+    [[nodiscard]] const std::string& saved_state() const { return saved_; }
 
 private:
     void press(PadShortcut shortcut);
+    void show_menu(bool failed);
+    [[nodiscard]] std::string save_now() const;
     void act(GameMenuAction action, const std::vector<std::uint32_t>& pids);
 
     EmuKeys keys_;
     const GameMenu* menu_;
     ShortcutReader reader_;
+    std::string saved_;
     bool menu_open_ = false;
     bool fast_ = false;
     std::optional<ShortcutReader::Clock::time_point> kill_at_;

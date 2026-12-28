@@ -1,5 +1,6 @@
 #include "es/cli/app/save_states.hpp"
 
+#include "es/cli/infra/package_files.hpp"
 #include "es/common/path.hpp"
 
 #include <windows.h>
@@ -238,6 +239,63 @@ std::vector<SavedState> list_states(const fs::path& dir) {
         return a.at != b.at ? a.at > b.at : a.name < b.name;
     });
     return out;
+}
+
+namespace {
+
+bool dolphin_state(std::string_view name) {
+    const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    return name.size() > 4 && name.substr(name.size() - 4, 2) == ".s" && digit(name[name.size() - 2]) &&
+           digit(name.back());
+}
+
+fs::path resume_mark(const fs::path& saves) {
+    return saves / "wznowienie.txt";
+}
+
+}  // namespace
+
+std::optional<DolphinState> newest_dolphin_state(const fs::path& dir) {
+    std::optional<DolphinState> out;
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        std::string name = common::utf8_of(it->path().filename());
+        if (!dolphin_state(name) || !it->is_regular_file(ec)) {
+            continue;
+        }
+        const std::int64_t at = file_time(it->path());
+        if (!out || at > out->at) {
+            out = DolphinState{std::move(name), at, infra::size_of(it->path()).value_or(0)};
+        }
+    }
+    return out;
+}
+
+std::optional<std::string> resume_state(const fs::path& saves) {
+    std::ifstream in(resume_mark(saves), std::ios::binary);
+    std::string name;
+    if (!in || !std::getline(in, name) || !dolphin_state(name)) {
+        return std::nullopt;
+    }
+    std::error_code ec;
+    for (fs::directory_iterator it(saves / "states", ec), end; !ec && it != end; it.increment(ec)) {
+        if (common::utf8_of(it->path().filename()) == name && it->is_regular_file(ec)) {
+            return name;
+        }
+    }
+    return std::nullopt;
+}
+
+ClientResult<void> set_resume_state(const fs::path& saves, const std::string& name) {
+    std::error_code ec;
+    if (name.empty()) {
+        fs::remove(resume_mark(saves), ec);
+        return ec ? fail("znak wznowienia gry: " + ec.message()) : ClientResult<void>{};
+    }
+    std::ofstream out(resume_mark(saves), std::ios::binary | std::ios::trunc);
+    out << name;
+    out.close();
+    return out ? ClientResult<void>{} : fail("znak wznowienia gry");
 }
 
 std::vector<int> free_state_numbers(const fs::path& dir, const std::string& name) {
