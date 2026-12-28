@@ -114,6 +114,60 @@ constexpr std::array<Pair, 25> kDolphinPad{{{"Buttons/A", "`Button A`"},
                                             {"Main Stick/Calibration", "100.00"},
                                             {"C-Stick/Calibration", "100.00"}}};
 
+// Pilot Wii z Nunchukiem na padzie. Prawa gałka przesuwa wskaźnik, a po puszczeniu zostawia go w miejscu:
+// inaczej nie dałoby się wskazać przycisku i nacisnąć A tym samym kciukiem.
+constexpr std::array<Pair, 32> kDolphinWiimote{{{"Buttons/A", "`Button A`"},
+                                                {"Buttons/B", "`Button B` | `Trigger R`"},
+                                                {"Buttons/1", "`Button X`"},
+                                                {"Buttons/2", "`Button Y`"},
+                                                {"Buttons/-", "`Back`"},
+                                                {"Buttons/+", "`Start`"},
+                                                {"Buttons/Home", "`Thumb L`"},
+                                                {"D-Pad/Up", "`Pad N`"},
+                                                {"D-Pad/Down", "`Pad S`"},
+                                                {"D-Pad/Left", "`Pad W`"},
+                                                {"D-Pad/Right", "`Pad E`"},
+                                                {"IR/Up", "`Right Y+`"},
+                                                {"IR/Down", "`Right Y-`"},
+                                                {"IR/Left", "`Right X-`"},
+                                                {"IR/Right", "`Right X+`"},
+                                                {"IR/Recenter", "`Thumb R`"},
+                                                {"IR/Relative Input", "True"},
+                                                {"Shake/X", "`Shoulder R`"},
+                                                {"Shake/Y", "`Shoulder R`"},
+                                                {"Shake/Z", "`Shoulder R`"},
+                                                {"Extension", "Nunchuk"},
+                                                {"Nunchuk/Buttons/C", "`Shoulder L`"},
+                                                {"Nunchuk/Buttons/Z", "`Trigger L`"},
+                                                {"Nunchuk/Stick/Up", "`Left Y+`"},
+                                                {"Nunchuk/Stick/Down", "`Left Y-`"},
+                                                {"Nunchuk/Stick/Left", "`Left X-`"},
+                                                {"Nunchuk/Stick/Right", "`Left X+`"},
+                                                {"Nunchuk/Stick/Calibration", "100.00"},
+                                                {"Nunchuk/Shake/X", "`Shoulder R`"},
+                                                {"Nunchuk/Shake/Y", "`Shoulder R`"},
+                                                {"Nunchuk/Shake/Z", "`Shoulder R`"},
+                                                {"Rumble/Motor", "`Motor L` | `Motor R`"}}};
+
+// Przypisania, które Dolphin wpisuje sam; zmiana choć jednego oznacza sterowanie ustawione przez gracza.
+constexpr std::array<Pair, 17> kDolphinMouseWiimote{{{"Buttons/A", "`Click 0`"},
+                                                     {"Buttons/B", "`Click 1`"},
+                                                     {"Buttons/1", "`1`"},
+                                                     {"Buttons/2", "`2`"},
+                                                     {"Buttons/-", "Q"},
+                                                     {"Buttons/+", "E"},
+                                                     {"D-Pad/Up", "UP"},
+                                                     {"D-Pad/Down", "DOWN"},
+                                                     {"D-Pad/Left", "LEFT"},
+                                                     {"D-Pad/Right", "RIGHT"},
+                                                     {"IR/Up", "`Cursor Y-`"},
+                                                     {"Extension", "Nunchuk"},
+                                                     {"Nunchuk/Buttons/C", "LCONTROL"},
+                                                     {"Nunchuk/Buttons/Z", "LSHIFT"},
+                                                     {"Nunchuk/Stick/Up", "W"},
+                                                     {"Nunchuk/Stick/Left", "A"},
+                                                     {"Shake/X", "`Click 2`"}}};
+
 constexpr std::string_view kDolphinKeyboard = "DInput/0/Keyboard Mouse";
 
 std::string upper(std::string_view s) {
@@ -285,33 +339,50 @@ std::string dolphin_device(const infra::GamePad& pad) {
            (pad.xinput ? "Gamepad" : pad.name);
 }
 
-std::expected<void, std::string> prepare_dolphin_pads(const fs::path& config,
+// Pady jednej konsoli: plik z przypisaniami, sekcja gracza i miejsce, w którym Dolphin włącza jego gniazdo.
+struct DolphinPads {
+    const char* file;
+    std::string_view section;
+    std::span<const Pair> profile;
+    const char* port_file;
+    std::string_view port;
+    std::string_view plugged;
+};
+
+std::expected<void, std::string> prepare_dolphin_pads(const fs::path& config, const DolphinPads& pads,
                                                       const std::vector<infra::GamePad>& players) {
-    const fs::path file = config / "GCPadNew.ini";
+    const fs::path file = config / pads.file;
     IniValues values;
     IniValues ports;
     for (std::size_t n = 0; n < kDolphinSeats; ++n) {
-        const std::string name = "GCPad" + std::to_string(n + 1);
+        const std::string name = std::format("{}{}", pads.section, n + 1);
         const auto bound = read_ini_section(file, name);
         const auto get = [&](std::string_view key) {
             const auto it = bound.find(std::string(key));
             return it == bound.end() ? std::string() : it->second;
         };
         const std::string device = get("Device");
-        const bool free = device.empty() || get("Buttons/A").empty();
-        const bool ours =
-            (device.starts_with("XInput/") || device.starts_with("SDL/")) &&
-            std::ranges::all_of(kDolphinPad, [&](const Pair& p) { return get(p.first) == p.second; });
-        if (n == 0 && !ours && !bound.empty()) {
-            return {};  // własne sterowanie gracza 1
+        // Pilot Wii, którego Dolphin sam ustawił na klawiaturę i mysz przy pierwszym uruchomieniu.
+        const bool untouched = device == kDolphinKeyboard &&
+                               std::ranges::all_of(kDolphinMouseWiimote,
+                                                   [&](const Pair& p) { return get(p.first) == p.second; });
+        const bool free = device.empty() || get("Buttons/A").empty() || untouched;
+        const bool profile =
+            std::ranges::all_of(pads.profile, [&](const Pair& p) { return get(p.first) == p.second; });
+        const bool ours = profile && (device.starts_with("XInput/") || device.starts_with("SDL/"));
+        const bool released = profile && device.empty();  // poprzednia gra ruszyła bez tego pada
+        const std::string source = get("Source");
+        const bool real = !source.empty() && source != "0" && source != "1";  // prawdziwy pilot Wii
+        if (real || (n == 0 && !bound.empty() && !ours && !released && !untouched)) {
+            return {};  // własne sterowanie gracza
         }
-        const std::string port = "Core|SIDevice" + std::to_string(n);
+        const std::string port = pads.port.empty() ? name + "|Source" : std::format("{}{}", pads.port, n);
         if (n < players.size() && (free || (ours && device != dolphin_device(players[n])))) {
             values[name + "|Device"] = dolphin_device(players[n]);
-            for (const auto& [key, value] : kDolphinPad) {
-                values[name + "|" + std::string(key)] = std::string(value);
+            for (const auto& [key, value] : pads.profile) {
+                values[std::format("{}|{}", name, key)] = std::string(value);
             }
-            ports[port] = "6";  // pad GameCube w gnieździe
+            ports[port] = std::string(pads.plugged);
         } else if (n >= players.size() && ours) {
             values[name + "|Device"] = "";
             ports[port] = "0";
@@ -323,7 +394,7 @@ std::expected<void, std::string> prepare_dolphin_pads(const fs::path& config,
     if (auto r = write_ini_values(file, values); !r) {
         return r;
     }
-    return write_ini_values(config / "Dolphin.ini", ports);
+    return write_ini_values(config / pads.port_file, ports);
 }
 
 std::expected<void, std::string> prepare_dolphin(const fs::path& emu_dir,
@@ -331,8 +402,12 @@ std::expected<void, std::string> prepare_dolphin(const fs::path& emu_dir,
     const fs::path config = emu_dir / "User" / "Config";
     std::error_code ec;
     fs::create_directories(config, ec);
-    if (auto r = prepare_dolphin_pads(config, players); !r) {
-        return r;
+    for (const DolphinPads& pads :
+         {DolphinPads{"GCPadNew.ini", "GCPad", kDolphinPad, "Dolphin.ini", "Core|SIDevice", "6"},
+          DolphinPads{"WiimoteNew.ini", "Wiimote", kDolphinWiimote, "WiimoteNew.ini", "", "1"}}) {
+        if (auto r = prepare_dolphin_pads(config, pads, players); !r) {
+            return r;
+        }
     }
 
     const fs::path file = config / "Hotkeys.ini";

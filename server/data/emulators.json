@@ -150,7 +150,7 @@
       "asset_regex": "flycast-win64-.*\\.zip$",
       "update_policy": "auto",
       "savestate": {"kind": "manual"},
-      "args": "",
+      "args": "-config window:fullscreen=yes",
       "portable": "",
       "keep": ["emu.cfg", "data/*"]
     },
@@ -192,7 +192,7 @@
       "asset_regex": "rpcs3-.*_win64.*\\.7z$",
       "update_policy": "auto",
       "savestate": {"kind": "manual"},
-      "args": "--no-gui",
+      "args": "--no-gui --fullscreen",
       "portable": "",
       "keep": ["config/*", "dev_hdd0/*", "dev_hdd1/*", "GuiConfigs/*", "cache/*"]
     },
@@ -220,7 +220,7 @@
       "asset_regex": "Eden-Windows-.*amd64-clang-pgo\\.zip$",
       "update_policy": "auto",
       "savestate": {"kind": "manual"},
-      "args": "",
+      "args": "-f -g",
       "portable": "",
       "keep": ["user/*"]
     },
@@ -234,7 +234,7 @@
       "asset_regex": "citron.*(msvc|windows.*x64)\\.zip$",
       "update_policy": "auto",
       "savestate": {"kind": "manual"},
-      "args": "",
+      "args": "-f -g",
       "portable": "",
       "keep": ["user/*"]
     },
