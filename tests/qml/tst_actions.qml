@@ -291,6 +291,14 @@ Item {
             verify(findChild(single, "optionsDialog") === null)
         }
 
+        function test_chosen_dlcs_leave_the_screen_as_plain_text() {
+            var chosen = {dlc: ["11", "12"].filter(function () { return true })}
+            compare(Samples.chosenDlcs(chosen.dlc), "[11,12]")
+            compare(Samples.chosenDlcs([]), "[]")               // żaden dodatek
+            compare(Samples.chosenDlcs(undefined), "wszystkie")
+            compare(Samples.chosenDlcs(null), "wszystkie")
+        }
+
         function test_install_dialog_single_language() {
             // 5c-16: języki gry się wykluczają — wybór jednego, nagłówek mówi to wprost.
             var page = details({gameId: "gog:5", package: "gog:7", state: "none", description: "",

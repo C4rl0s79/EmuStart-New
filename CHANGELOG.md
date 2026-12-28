@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-41 — wybór języków i dodatków nie zamyka programu
+
+Zgłoszenie użytkownika 2026-12-27: przy instalacji gry z GOG zaznaczenie drugiego albo trzeciego języka zamyka albo zawiesza klienta.
+
+Przyczyna: przy każdej zmianie wyboru ekran prosi o nowy rozmiar gry i podaje listę zaznaczonych dodatków (DLC). Lista trafiała do wątku poleceń jako żywy obiekt ekranu i dopiero tam była czytana, w tym samym czasie, w którym ekran na niej pracował. To samo dotyczyło naciśnięcia „Zainstaluj”.
+
+- Lista jest zamieniana na zwykły tekst od razu, w wątku ekranu. Wątek poleceń przyjmuje tylko gotową listę, więc żywego obiektu nie da się tam już podać.
+- Bez zmian: brak listy znaczy „wszystkie dodatki”, pusta lista znaczy „żaden”.
+- Test: trzy przypadki (brak, pusta, wybrane) podane z ekranu, sprawdzony typ po drugiej stronie.
+
+Zakres systemowy: wszystkie gry z językami lub dodatkami, na pulpicie i w TV. Przejrzane zostały wszystkie polecenia ekranu w kliencie i w panelu serwera; żywy obiekt przyjmowały tylko te dwa.
+
+Poprzednie wersje: `web/app.js` starego EmuStartu wysyłał wybór jako tekst JSON, więc problem tam nie występował. Pominięte: nie ma czego przenosić.
+
+U innych użytkowników: usterka zależy od szybkości komputera i liczby dodatków, nie od konkretnej gry, więc mogła wystąpić u każdego.
+
 ### Plan: 8-35…8-39 — poprawki po audycie użyteczności i audycie współbieżności klienta
 
 Dwa audyty użytkownika z 2026-12-25: użyteczność dla osób nietechnicznych (UX-01…23) i współbieżność klienta (CORE-01…11). Każdy punkt jest sprawdzany w kodzie przed zmianą. CORE-01 i CORE-04 naprawił krok 8-33. Opcje na ekranie gry zostają tam, gdzie są (decyzja użytkownika), więc UX-11 nie wchodzi.
