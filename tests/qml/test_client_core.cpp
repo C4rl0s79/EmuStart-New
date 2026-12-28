@@ -2,10 +2,12 @@
 // bibliotekę między pełną a samymi zainstalowanymi grami.
 #include "../../client/app/tests/package_fixture.hpp"
 
+#include "es/cli/app/vault_sync.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/cli/infra/device_file.hpp"
 #include "es/cli/infra/package_store.hpp"
 #include "es/srv/infra/library_store.hpp"
+#include "es/storage/secret_store.hpp"
 #include "es/ui/client_core.hpp"
 #include "es/ui/library_model.hpp"
 
@@ -709,11 +711,13 @@ TEST_CASE("Polaczenie od nowa: niewyslane ustawienia zostaja tylko przy tym samy
     };
     struct Case {
         const char* folder;
-        const char* player;
+        const char* player;  // nazwa zapamiętana na komputerze
+        bool same_id;
         const char* sort;
         const char* expected;
     };
-    for (const Case& c : {Case{"ten sam", "alice", "old", "old"}, Case{"inny", "bob", "size", "old"}}) {
+    for (const Case& c :
+         {Case{"ten sam", "dawna nazwa", true, "old", "old"}, Case{"inny", "alice", false, "size", "old"}}) {
         INFO(c.folder);
         const auto root = f.dir.path / c.folder;
         QString phase;
@@ -739,6 +743,12 @@ TEST_CASE("Polaczenie od nowa: niewyslane ustawienia zostaja tylko przy tym samy
             REQUIRE(rename.has_value());
             REQUIRE(rename->bind_text(1, std::string(c.player)).has_value());
             REQUIRE(rename->step().has_value());
+        }
+        if (!c.same_id) {
+            auto keys = es::storage::SecretStore::open(root / "data" / "keys.bin").value();
+            auto owner = es::cli::app::keys_owner(keys).value();
+            ++owner.user_id;
+            REQUIRE(es::cli::app::claim_keys(keys, owner).has_value());
         }
         {
             const auto client = infra::ClientRoot::open(root).value();

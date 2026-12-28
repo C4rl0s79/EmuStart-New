@@ -18,7 +18,6 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr std::string_view kKey = "retroachievements";  // „nazwa:token”
 constexpr std::size_t kBlock = 16;
 
 bool alnum(char c) {
@@ -143,12 +142,12 @@ KeyCheck ra_login(storage::SecretStore& keys, std::string_view user, std::string
 
 bool ra_save(storage::SecretStore& keys, const RaAccount& account) {
     return valid(account.user, account.token.reveal()) &&
-           keys.set(kKey, storage::SecretValue(account.user + ":" + std::string(account.token.reveal())))
+           keys.set(kRaKey, storage::SecretValue(account.user + ":" + std::string(account.token.reveal())))
                .has_value();
 }
 
 std::optional<RaAccount> ra_account(const storage::SecretStore& keys) {
-    const auto stored = keys.get(kKey);
+    const auto stored = keys.get(kRaKey);
     if (!stored) {
         return std::nullopt;
     }
@@ -162,7 +161,7 @@ std::optional<RaAccount> ra_account(const storage::SecretStore& keys) {
 }
 
 bool ra_logout(storage::SecretStore& keys) {
-    return keys.erase(kKey).has_value();
+    return keys.erase(kRaKey).has_value();
 }
 
 std::vector<RaFound> ra_found(const fs::path& emulators) {

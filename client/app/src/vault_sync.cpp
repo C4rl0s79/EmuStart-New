@@ -1,10 +1,12 @@
 #include "es/cli/app/vault_sync.hpp"
 
+#include "es/cli/app/achievements.hpp"
 #include "es/crypto/base64.hpp"
 
 #include <boost/beast/http/verb.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <format>
 #include <set>
 #include <utility>
@@ -153,39 +155,34 @@ VaultMerge merge_vault(const VaultRecords* base, const VaultRecords& local, cons
     return out;
 }
 
-bool has_owner(const storage::SecretStore& keys) {
-    return keys.contains(kOwner);
+std::optional<VaultOwner> keys_owner(const storage::SecretStore& keys) {
+    const auto stored = keys.get(kOwner);
+    if (!stored) {
+        return std::nullopt;
+    }
+    std::string_view rest = stored->reveal();
+    VaultOwner out{std::string(take_line(rest)), 0};
+    std::from_chars(rest.data(), rest.data() + rest.size(), out.user_id);
+    return out;
 }
 
-std::optional<bool> claim_keys(storage::SecretStore& keys, const VaultOwner& owner, std::string_view login) {
+std::optional<bool> claim_keys(storage::SecretStore& keys, const VaultOwner& owner) {
     const std::string user = std::to_string(owner.user_id);
-    const std::string now = std::format("{}\n{}\n{}", owner.server_id, user, login);
     bool changed = false;
-    const auto before = keys.get(kOwner);
-    if (!before || before->reveal() != now) {
+    const auto before = keys_owner(keys);
+    if (before != owner) {
         if (before) {
-            std::string_view rest = before->reveal();
-            const std::string_view old_server = take_line(rest);
-            const std::string_view old_user = take_line(rest);
-            const auto equal = [](char a, char b) {
-                const auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
-                return low(a) == low(b);
-            };
-            const bool same_person =
-                old_server == owner.server_id ? old_user == user : std::ranges::equal(rest, login, equal);
-            if (!same_person) {
-                const std::string prefix = kept(old_server, old_user);
-                for (const std::string& name : keys.names()) {
-                    if (vault_allows(name) || name == kState || name == kRetired) {
-                        if (!move_key(keys, name, prefix + name)) {
-                            return std::nullopt;
-                        }
-                        changed = true;
+            const std::string prefix = kept(before->server_id, std::to_string(before->user_id));
+            for (const std::string& name : keys.names()) {
+                if (vault_allows(name) || name == kState || name == kRetired || name == kRaKey) {
+                    if (!move_key(keys, name, prefix + name)) {
+                        return std::nullopt;
                     }
+                    changed = true;
                 }
             }
         }
-        if (!keys.set(kOwner, storage::SecretValue(now))) {
+        if (!keys.set(kOwner, storage::SecretValue(std::format("{}\n{}", owner.server_id, user)))) {
             return std::nullopt;
         }
     }

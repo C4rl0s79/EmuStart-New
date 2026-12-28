@@ -358,6 +358,7 @@ private:
     using VaultResult = cli::app::ClientResult<cli::app::VaultSync>;
     // `work` z siecią i liczeniem klucza poza wątkiem poleceń; kolejne prośby czekają na poprzednią. `false`
     // = brak połączenia, komunikat jest już pokazany.
+    [[nodiscard]] QString keysBlocked() const;
     bool keysMine(const QString& provider);
     bool vaultDo(std::function<VaultResult(Link&, const cli::app::VaultState&)> work,
                  std::function<void(const VaultResult&)> done);

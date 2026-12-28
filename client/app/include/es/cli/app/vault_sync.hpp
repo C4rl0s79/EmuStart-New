@@ -56,13 +56,13 @@ struct VaultMerge {
 [[nodiscard]] VaultMerge merge_vault(const VaultRecords* base, const VaultRecords& local,
                                      const VaultRecords& remote, const VaultChoices& choices = {});
 
-// Klucze serwisów należą do konta (8-65). Po zalogowaniu się kogoś innego klucze poprzedniej osoby są
-// odkładane i wracają, gdy ona wróci. To samo konto na nowym serwerze poznaje się po nazwie. `nullopt` = błąd
-// zapisu, inaczej czy klucze się zmieniły.
-[[nodiscard]] std::optional<bool> claim_keys(storage::SecretStore& keys, const VaultOwner& owner,
-                                             std::string_view login);
+// Klucze serwisów i logowanie RetroAchievements należą do konta na danym serwerze (8-65). Po połączeniu z
+// innym kontem albo serwerem są odkładane i wracają razem z nim; nazwa konta nie ma znaczenia. `nullopt` =
+// błąd zapisu, inaczej czy coś się zmieniło.
+[[nodiscard]] std::optional<bool> claim_keys(storage::SecretStore& keys, const VaultOwner& owner);
 
-[[nodiscard]] bool has_owner(const storage::SecretStore& keys);  // już kiedyś przypisane do konta
+// Do kogo należą teraz; `nullopt` = jeszcze nieprzypisane.
+[[nodiscard]] std::optional<VaultOwner> keys_owner(const storage::SecretStore& keys);
 
 // Stan z sejfu tego komputera. Paczka innego konta albo serwera jest pomijana.
 [[nodiscard]] VaultState load_vault(const storage::SecretStore& keys, const VaultOwner& owner);
