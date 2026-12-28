@@ -12,7 +12,7 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 18> kMigrations{{
+constexpr std::array<db::Migration, 19> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
@@ -31,6 +31,7 @@ constexpr std::array<db::Migration, 18> kMigrations{{
     {16, "ponowne szukanie serii", &client_schema_0016_script},
     {17, "producent, regiony i rozmiar gry", &client_schema_0017_script},
     {18, "lokalne grafiki i instalacje ROM", &client_schema_0018_script},
+    {19, "opisy gier Steam", &client_schema_0019_script},
 }};
 
 template <class T>
@@ -314,6 +315,14 @@ std::string client_schema_0015_script() {
     return "CREATE TABLE setting_pending(key TEXT PRIMARY KEY) WITHOUT ROWID;\n";
 }
 
+// 8-52: odpowiedź sklepu Steam o grze; pusta = sklep jej nie zna. Serie gier Steam mogły być szukane bez
+// klucza IGDB, więc bez dat: ujemny termin znaczy „pytaj, gdy jest klucz”.
+std::string client_schema_0019_script() {
+    return "CREATE TABLE steam_store(game_id TEXT PRIMARY KEY, fetched_at INTEGER NOT NULL, year INTEGER, "
+           "details_json TEXT NOT NULL) WITHOUT ROWID;\n"
+           "UPDATE series_search SET retry_at = -retry_at WHERE retry_at > 0 AND game LIKE 'steam:%';\n";
+}
+
 std::string client_schema_0018_script() {
     return R"sql(
 ALTER TABLE art_choice ADD COLUMN displayed_sha256 TEXT;
@@ -498,6 +507,11 @@ db::DbResult<bool> LibraryCache::set_steam(const std::vector<api::LibraryItem>& 
         if (auto r = upsert(g); !r) {
             return std::unexpected(std::move(r.error()));
         }
+    }
+    if (auto r = db_->execute("UPDATE library SET year = (SELECT s.year FROM steam_store s WHERE s.game_id = "
+                              "library.game_id) WHERE source = 'steam'");
+        !r) {
+        return std::unexpected(std::move(r.error()));
     }
     if (auto r = tx->commit(); !r) {
         return std::unexpected(std::move(r.error()));

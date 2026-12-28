@@ -192,6 +192,39 @@ TEST_CASE("7-7c: serie na serwer i dla drugiego komputera, ponowienia", "[fast][
     REQUIRE(b.execute("DELETE FROM series_search WHERE game = 'gog:3'").has_value());
     auto order = sync(b);
     REQUIRE(order.begin().value());
-    REQUIRE(order.batch().size() == 2);
-    CHECK(order.batch()[1].id == "gog:2");  // nieudana na końcu
+    REQUIRE(order.batch().size() == 3);         // także gog:1, zapisana bez klucza
+    CHECK(order.batch().back().id == "gog:2");  // nieudana na końcu
+}
+
+TEST_CASE("8-52: gra Steam szukana bez klucza IGDB jest pytana od razu, gdy klucz jest", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    std::int64_t now = kNow;
+    const auto client = [&](const std::string& name) {
+        auto db = infra::open_client_db(f.dir.path / name).value();
+        es::api::LibraryItem game;
+        game.id = "steam:7";
+        game.source = es::api::GameSource::steam;
+        game.title = game.sort_title = "Gra";
+        REQUIRE(infra::LibraryCache(db).set_steam({game}).value());
+        return db;
+    };
+    const auto sync = [&](es::db::Database& db, bool igdb) {
+        return app::SeriesSync(session, db, igdb, [&now] { return now; });
+    };
+    auto a = client("a.sqlite");
+    auto keyless = sync(a, false);
+    REQUIRE(keyless.begin().value());
+    app::SeriesFound found;
+    found.games = {{"steam:7", "", "", {"Seria"}, {}, 0}};
+    REQUIRE_OK(keyless.save(found));
+    CHECK_FALSE(sync(a, false).begin().value());  // bez klucza dopiero za 30 dni
+    auto keyed = sync(a, true);
+    REQUIRE(keyed.begin().value());
+    found.games[0].order = 571'449'600;
+    REQUIRE_OK(keyed.save(found));
+    CHECK(a.query_text("SELECT released FROM series WHERE target = 'steam:7'").value() == "571449600");
+    CHECK_FALSE(sync(a, true).begin().value());
+    now += 31 * kDay;
+    CHECK_FALSE(sync(a, true).begin().value());
 }

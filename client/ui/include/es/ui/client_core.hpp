@@ -16,6 +16,7 @@
 #include "es/cli/app/series_art.hpp"
 #include "es/cli/app/series_sync.hpp"
 #include "es/cli/app/steam_library.hpp"
+#include "es/cli/app/steam_store.hpp"
 #include "es/cli/app/system_logos.hpp"
 #include "es/cli/app/update_scheduler.hpp"
 #include "es/cli/infra/accounts.hpp"
@@ -227,6 +228,8 @@ private:
     void publishLibrary(bool force = false);
     void publishInstalled();
     void scanSteam();
+    // Dane gry ze sklepu Steam, gdy ich nie ma albo są stare (8-52); po nich strona gry od nowa.
+    void askSteamStore(const QString& gameId);
     void publishGroups();
     void syncCollections();
     void syncMedia();
@@ -407,6 +410,7 @@ private:
     std::vector<const cli::app::SystemLogo*> logo_queue_;
     QHash<QString, QString> logos_;
     bool logo_busy_ = false;
+    std::int64_t steam_store_rest_ = 0;  // ms: do tej chwili sklep Steam odmawia (limit zapytań)
     std::unique_ptr<net::PublicHttpsClient> logo_http_;  // tylko w `back_net_`
     // Ilustracje serii z serwera, po jednej na przebieg pętli zdarzeń.
     std::unique_ptr<cli::app::SeriesArt> series_art_;
