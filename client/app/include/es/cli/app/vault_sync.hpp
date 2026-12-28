@@ -31,6 +31,7 @@ struct VaultState {
     std::optional<crypto::SecretKey> key;
     std::optional<api::SecretVault> base;  // ostatnia uzgodniona; brak po podaniu kodu, a przed uzgodnieniem
     bool fresh = false;                    // nowa paczka, której serwer jeszcze nie potwierdził
+    std::vector<std::string> retired;      // numery paczek zastąpionych: ich powrót to cofnięty serwer
     VaultRecords local;                    // klucze serwisów z tego komputera
 };
 
@@ -53,6 +54,12 @@ struct VaultMerge {
 };
 [[nodiscard]] VaultMerge merge_vault(const VaultRecords* base, const VaultRecords& local,
                                      const VaultRecords& remote, const VaultChoices& choices = {});
+
+// Klucze serwisów należą do konta (8-65). Po zalogowaniu się kogoś innego klucze poprzedniej osoby są
+// odkładane i wracają, gdy ona wróci. To samo konto na nowym serwerze poznaje się po nazwie. `nullopt` = błąd
+// zapisu, inaczej czy klucze się zmieniły.
+[[nodiscard]] std::optional<bool> claim_keys(storage::SecretStore& keys, const VaultOwner& owner,
+                                             std::string_view login);
 
 // Stan z sejfu tego komputera. Paczka innego konta albo serwera jest pomijana.
 [[nodiscard]] VaultState load_vault(const storage::SecretStore& keys, const VaultOwner& owner);

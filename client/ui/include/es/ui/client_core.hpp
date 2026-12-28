@@ -356,8 +356,9 @@ private:
     void keyChecked(const QString& provider, cli::app::KeyCheck r);
     void raChecked(cli::app::KeyCheck r);
     using VaultResult = cli::app::ClientResult<cli::app::VaultSync>;
-    // `work` z siecią i liczeniem klucza poza wątkiem poleceń; kolejne prośby czekają na poprzednią.
-    void vaultDo(std::function<VaultResult(Link&, const cli::app::VaultState&)> work,
+    // `work` z siecią i liczeniem klucza poza wątkiem poleceń; kolejne prośby czekają na poprzednią. `false`
+    // = brak połączenia, komunikat jest już pokazany.
+    bool vaultDo(std::function<VaultResult(Link&, const cli::app::VaultState&)> work,
                  std::function<void(const VaultResult&)> done);
     void vaultNext();
     void publishVault(const QString& message = {}, bool failed = false);

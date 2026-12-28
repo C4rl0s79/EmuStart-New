@@ -63,7 +63,8 @@ Column {
             off: "Wyłączone. Po włączeniu wpisujesz każdy klucz tylko raz, a nowy komputer wczyta je po podaniu kodu odzyskiwania. "
                  + "Serwer przechowuje klucze zaszyfrowane i nie zna kodu.",
             waiting: "Włączone. Zmiany trafią na pozostałe komputery po połączeniu z serwerem.",
-            on: "Włączone. Nowy, zmieniony i usunięty klucz trafia na wszystkie Twoje komputery z włączonym przenoszeniem.",
+            on: "Włączone. Nowy, zmieniony i usunięty klucz trafia na wszystkie Twoje komputery z włączonym przenoszeniem. "
+                + "Jeśli ktoś obcy poznał kod odzyskiwania, usuń klucze z serwera, włącz przenoszenie od nowa i wymień klucze w serwisach.",
             locked: "Twoje klucze czekają na serwerze. Wpisz kod odzyskiwania, a wczytają się wszystkie. "
                     + "Klucze wpisane już na tym komputerze zostaną do nich dołączone.",
             missing: "Kluczy nie ma już na serwerze, bo zostały z niego usunięte. Na tym komputerze zostały.",

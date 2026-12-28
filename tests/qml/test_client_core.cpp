@@ -843,11 +843,21 @@ TEST_CASE("8-65: klucze przechodza na nowy komputer przez ekran ustawien", "[fas
     b.core.deleteVault("zle-haslo-konta");
     REQUIRE(pump([&] { return b.vault["failed"].toBool() && b.is("on"); }));
     b.core.deleteVault(QString::fromStdString(kHaslo));
-    REQUIRE(pump([&] { return b.is("off"); }));
+    REQUIRE(pump([&] { return b.is("missing"); }));
 
     Pc a(root_a);
     REQUIRE(pump([&] { return a.is("missing"); }));
     CHECK(a.ready("iidb"));  // usunięcie z serwera nie rusza kluczy na komputerze
     a.core.leaveVault();
     REQUIRE(pump([&] { return a.is("off"); }));
+
+    // Kod niezapisany przed połączeniem od nowa nie zostaje na ekranie; bez serwera widać dlaczego nic nie
+    // działa.
+    a.core.startVault();
+    REQUIRE(pump([&] { return a.is("on") && !a.vault["code"].toString().isEmpty(); }));
+    a.core.startEnroll();
+    CHECK(a.vault["code"].toString().isEmpty());
+    a.core.deleteVault("cokolwiek-dluzszego");
+    CHECK(a.vault["failed"].toBool());
+    CHECK_FALSE(a.vault["message"].toString().isEmpty());
 }
