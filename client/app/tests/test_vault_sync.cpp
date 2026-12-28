@@ -157,6 +157,7 @@ TEST_CASE("8-65: nowy kod, usuniecie z serwera i stary stan", "[fast][client][va
     Pc a(f.dir.path / "a.bin", session);
     Pc b(f.dir.path / "b.bin", session);
     a.set("art.iidb", "iidb-1");
+    a.set("art.thegamesdb", "tgdb-1");
     const std::string first = a.start();
     CHECK(a.sync() == app::VaultStatus::on);
     CHECK(b.join(first) == app::VaultStatus::on);
@@ -194,9 +195,60 @@ TEST_CASE("8-65: nowy kod, usuniecie z serwera i stary stan", "[fast][client][va
     CHECK(app::delete_vault(session, kHaslo).value() == app::VaultStatus::off);
     CHECK(a.sync() == app::VaultStatus::missing);  // sama nie wraca na serwer
     CHECK(a.get("art.iidb") == "iidb-1");
+    const auto lost = *a.state().base;
+    REQUIRE(c.keys.erase("art.thegamesdb"));  // usunięty, zanim powstała nowa paczka
+    const std::string again = c.start();
+    CHECK(c.sync() == app::VaultStatus::on);
+    CHECK(a.sync() == app::VaultStatus::locked);         // inna paczka: potrzebny jej kod
+    CHECK(a.join(again) == app::VaultStatus::conflict);  // usunięty tam klucz nie wraca po cichu
+    CHECK(a.sync() == app::VaultStatus::conflict);
+    CHECK(app::delete_vault(session, kHaslo).value() == app::VaultStatus::off);
     c.start();
     CHECK(c.sync() == app::VaultStatus::on);
-    CHECK(a.sync() == app::VaultStatus::locked);  // inna paczka: potrzebny jej kod
+    CHECK(a.sync() == app::VaultStatus::locked);  // nie „uszkodzona”: nikt jej tu jeszcze nie otworzył
+
+    // Serwer odtworzony z kopii oddaje paczkę, którą ten komputer pamięta jako zastąpioną.
+    {
+        auto db = open_server_db(f);
+        auto s = db.prepare("UPDATE user_secret_vaults SET vault_id = ?1, revision = ?2, envelope = ?3");
+        REQUIRE(s.has_value());
+        REQUIRE(s->bind_text(1, lost.vault_id).has_value());
+        REQUIRE(s->bind_int(2, lost.revision).has_value());
+        const std::string text = es::api::to_json(lost);
+        REQUIRE(s->bind_text(3, text).has_value());
+        REQUIRE(s->step().has_value());
+    }
+    CHECK(a.sync() == app::VaultStatus::suspicious);
+    CHECK(a.join(code.reveal()) == app::VaultStatus::suspicious);
     CHECK_FALSE(a.state().key.has_value());
     CHECK(a.get("art.iidb") == "iidb-1");
+}
+
+TEST_CASE("8-65: klucze poprzedniej osoby nie przechodza na inne konto", "[fast][vault]") {
+    const Dir dir;
+    auto keys = SecretStore::open(dir.path / "keys.bin").value();
+    const app::VaultOwner ola{std::string(32, 'a'), 7};
+    const app::VaultOwner jan{std::string(32, 'a'), 8};
+    REQUIRE(keys.set("art.iidb", SecretValue("oli")));
+    REQUIRE(keys.set("player.pin", SecretValue("1234")));
+    CHECK(app::claim_keys(keys, ola, "Ola") == false);  // klucze sprzed 8-65 należą do obecnego konta
+    const auto code = app::make_recovery_code().value();
+    REQUIRE(app::save_vault(keys, app::start_vault(app::load_vault(keys, ola), code.reveal()).value()));
+
+    CHECK(app::claim_keys(keys, jan, "Jan") == true);
+    CHECK(app::load_vault(keys, jan).local.empty());
+    CHECK_FALSE(app::has_vault(keys));
+    CHECK(keys.contains("player.pin"));
+    REQUIRE(keys.set("art.igdb", SecretValue("jana")));
+    CHECK(app::claim_keys(keys, jan, "Jan") == false);
+
+    CHECK(app::claim_keys(keys, ola, "ola") == true);  // wraca: własne klucze i otwarta paczka
+    const auto back = app::load_vault(keys, ola);
+    CHECK(back.local.size() == 1);
+    CHECK(back.local.at("art.iidb").reveal() == "oli");
+    CHECK(back.key.has_value());
+
+    // Serwer postawiony od nowa, ta sama nazwa konta: klucze zostają w użyciu.
+    CHECK(app::claim_keys(keys, {std::string(32, 'b'), 1}, "OLA") == false);
+    CHECK(keys.contains("art.iidb"));
 }

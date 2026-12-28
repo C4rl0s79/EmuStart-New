@@ -64,6 +64,10 @@ Bytes context(std::string_view what, const VaultOwner& owner, const api::SecretV
 Bytes payload_context(const VaultOwner& owner, const api::SecretVault& v) {
     Bytes out = context("EmuStart vault payload", owner, v);
     put(out, static_cast<std::uint64_t>(v.revision), 8);
+    // Zawinięty klucz razem z treścią: starego kodu nie da się podłożyć do nowszej wersji.
+    for (const std::string& s : {v.salt, v.wrapped_dek.nonce, v.wrapped_dek.ciphertext, v.wrapped_dek.tag}) {
+        put(out, s);
+    }
     return out;
 }
 
@@ -340,14 +344,11 @@ VaultResult<api::SecretVault> change_code(const VaultOwner& owner, const api::Se
     if (!records) {
         return std::unexpected(records.error());
     }
-    auto next = update_vault(owner, vault, key, *records);
-    if (!next) {
-        return next;
-    }
-    if (auto r = wrap(owner, *next, key, code); !r) {
+    api::SecretVault next = vault;
+    if (auto r = wrap(owner, next, key, code); !r) {
         return std::unexpected(r.error());
     }
-    return next;
+    return update_vault(owner, next, key, *records);
 }
 
 }  // namespace es::cli::app

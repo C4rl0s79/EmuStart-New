@@ -110,6 +110,10 @@ TEST_CASE("8-64: kolejna wersja paczki i nowy kod", "[fast][vault]") {
     CHECK(unlock_vault(kOwner, third, first.reveal()).error() == VaultErrc::bad_code);
     const auto key = unlock_vault(kOwner, third, code.reveal()).value();
     CHECK(same(open_vault(kOwner, third, key).value(), changed));
+    auto old_code = third;  // serwer podkłada zawinięcie poprzedniego kodu
+    old_code.salt = second.salt;
+    old_code.wrapped_dek = second.wrapped_dek;
+    CHECK(open_vault(kOwner, old_code, key).error() == VaultErrc::rejected);
 }
 
 TEST_CASE("8-64: do paczki wchodza tylko klucze serwisow", "[fast][vault]") {

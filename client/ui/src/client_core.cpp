@@ -239,6 +239,7 @@ void ClientCore::closeLink() {
     vault_status_.reset();
     vault_conflicts_.clear();
     vault_choices_.clear();
+    vault_code_ = storage::SecretValue("");
     account_id_ = 0;
     publishVault();
 }
@@ -805,6 +806,17 @@ bool ClientCore::confirmAccount() {
         return true;
     }
     account_id_ = session_->user_id();
+    if (keys_ && account_id_ != 0) {
+        const auto claimed = app::claim_keys(*keys_, {session_->identity().server_id, account_id_}, login);
+        if (!claimed) {
+            account_id_ = 0;  // klucze zostają tutaj: nie wiadomo, czyje są
+            publishVault(QStringLiteral("Nie da się zapisać kluczy na dysku tego komputera."), true);
+        } else if (*claimed) {
+            publishArtSources();
+            stopSeries();
+            restartArt();
+        }
+    }
     if (verifying_account_) {
         const auto before = db_->query_text(
             "SELECT a.name FROM accounts a JOIN settings s ON s.key = 'accounts.active' AND a.id = "
@@ -1016,7 +1028,11 @@ void ClientCore::keyChecked(const QString& provider, app::KeyCheck r) {
     QString message;
     switch (r) {
         case app::KeyCheck::saved:
-            message = QStringLiteral("Klucz działa i jest zapisany.");
+            message = vault_status_ == app::VaultStatus::off
+                          ? QStringLiteral(
+                                "Klucz działa i jest zapisany. Niżej możesz włączyć przenoszenie "
+                                "kluczy na inne komputery.")
+                          : QStringLiteral("Klucz działa i jest zapisany.");
             break;
         case app::KeyCheck::malformed:
             message = QStringLiteral("To nie wygląda na klucz API. Skopiuj go w całości ze strony serwisu.");
@@ -1101,16 +1117,16 @@ void ClientCore::vaultNext() {
     }
 }
 
-void ClientCore::vaultDo(std::function<VaultResult(Link&, const app::VaultState&)> work,
+bool ClientCore::vaultDo(std::function<VaultResult(Link&, const app::VaultState&)> work,
                          std::function<void(const VaultResult&)> done) {
     if (!keys_ || !link_ || !online_ || account_id_ == 0) {
         publishVault(QString::fromUtf8(kNoServer), true);
-        return;
+        return false;
     }
     if (vault_busy_) {
         vault_next_.emplace_back(
             [this, work = std::move(work), done = std::move(done)] { vaultDo(work, done); });
-        return;
+        return true;
     }
     vault_busy_ = true;
     const auto before = std::make_shared<const app::VaultState>(
@@ -1135,13 +1151,13 @@ void ClientCore::vaultDo(std::function<VaultResult(Link&, const app::VaultState&
                 restartArt();
             }
             vault_busy_ = false;
-            if (!changed) {
+            done(r);
+            if (!changed) {  // po `done`: nowy kod działa już na serwerze, więc musi być widoczny
                 publishVault(QStringLiteral("Nie da się zapisać kluczy na dysku tego komputera."), true);
-            } else {
-                done(r);
             }
             vaultNext();
         });
+    return true;
 }
 
 void ClientCore::syncVault() {
@@ -1201,8 +1217,10 @@ void ClientCore::startVault() {
 }
 
 void ClientCore::joinVault(const QString& code) {
-    vaultDo([code = storage::SecretValue(utf8(code))](
-                Link& l, const app::VaultState& s) { return app::join_vault(*l.session, s, code.reveal()); },
+    if (vaultDo(
+            [code = storage::SecretValue(utf8(code))](Link& l, const app::VaultState& s) {
+                return app::join_vault(*l.session, s, code.reveal());
+            },
             [this](const VaultResult& r) {
                 if (!r) {
                     publishVault(describe(r.error()), true);
@@ -1213,8 +1231,9 @@ void ClientCore::joinVault(const QString& code) {
                     publishVault(r->status == app::VaultStatus::on ? QStringLiteral("Klucze są przywrócone.")
                                                                    : QString());
                 }
-            });
-    publishVault();
+            })) {
+        publishVault();
+    }
 }
 
 void ClientCore::chooseVaultKey(const QString& name, bool mine) {
@@ -1228,22 +1247,27 @@ void ClientCore::renewVaultCode() {
         publishVault(QStringLiteral("Nie da się przygotować kodu odzyskiwania."), true);
         return;
     }
-    vaultDo(
-        [code = *code](Link& l, const app::VaultState& s) {
-            return app::renew_vault_code(*l.session, s, code.reveal());
-        },
-        [this, code = *code](const VaultResult& r) {
-            if (r && r->status == app::VaultStatus::on) {
-                vault_code_ = code;
-                publishVault();
-            } else {
-                // Odpowiedź mogła zginąć już po zmianie, więc nie wiadomo, który kod działa.
-                publishVault(QStringLiteral("Nie udało się potwierdzić nowego kodu, a poprzedni może już "
-                                            "nie działać. Ustaw nowy kod jeszcze raz."),
-                             true);
-            }
-        });
-    publishVault();
+    if (vaultDo(
+            [code = *code](Link& l, const app::VaultState& s) {
+                return app::renew_vault_code(*l.session, s, code.reveal());
+            },
+            [this, code = *code](const VaultResult& r) {
+                if (r && r->status == app::VaultStatus::on) {
+                    vault_code_ = code;
+                    publishVault();
+                } else if (r) {
+                    publishVault();  // nic nie zmieniono: najpierw wybór klucza albo kod innej paczki
+                } else {
+                    // Odpowiedź mogła zginąć już po zmianie, więc nie wiadomo, który kod działa.
+                    vault_code_ = code;
+                    publishVault(QStringLiteral(
+                                     "Serwer nie potwierdził nowego kodu. Zapisz go i zachowaj poprzedni, a "
+                                     "po połączeniu ustaw kod jeszcze raz."),
+                                 true);
+                }
+            })) {
+        publishVault();
+    }
 }
 
 void ClientCore::hideVaultCode() {
@@ -1269,30 +1293,31 @@ void ClientCore::leaveVault() {
 }
 
 void ClientCore::deleteVault(const QString& password) {
-    vaultDo(
-        [password = utf8(password)](Link& l, const app::VaultState&) -> VaultResult {
-            const auto r = app::delete_vault(*l.session, password);
-            if (!r) {
-                return std::unexpected(r.error());
-            }
-            app::VaultSync out;
-            out.status = *r;
-            return out;
-        },
-        [this](const VaultResult& r) {
-            if (!r) {
-                publishVault(describe(r.error()), true);
-            } else if (r->status == app::VaultStatus::bad_password) {
-                publishVault(QStringLiteral("Złe hasło konta."), true);
-            } else {
-                vault_code_ = storage::SecretValue("");
-                const bool ok = keys_ && app::forget_vault(*keys_);
-                publishVault(ok ? QStringLiteral("Klucze usunięte z serwera. Na komputerach zostały.")
-                                : QStringLiteral("Nie da się zapisać zmiany na dysku tego komputera."),
-                             !ok);
-            }
-        });
-    publishVault();
+    if (vaultDo(
+            [password = utf8(password)](Link& l, const app::VaultState&) -> VaultResult {
+                const auto r = app::delete_vault(*l.session, password);
+                if (!r) {
+                    return std::unexpected(r.error());
+                }
+                app::VaultSync out;
+                out.status = *r;
+                return out;
+            },
+            [this](const VaultResult& r) {
+                if (!r) {
+                    publishVault(describe(r.error()), true);
+                } else if (r->status == app::VaultStatus::bad_password) {
+                    publishVault(QStringLiteral("Złe hasło konta."), true);
+                } else {
+                    vault_code_ = storage::SecretValue("");
+                    if (keys_ && app::has_vault(*keys_)) {
+                        vault_status_ = app::VaultStatus::missing;  // lista usuniętych kluczy zostaje
+                    }
+                    publishVault(QStringLiteral("Klucze usunięte z serwera. Na komputerach zostały."));
+                }
+            })) {
+        publishVault();
+    }
 }
 
 void ClientCore::publishAchievements(const QString& message, bool failed) {
@@ -1401,7 +1426,7 @@ void ClientCore::removeArtKey(const QString& provider) {
     }
     publishArtSources(provider,
                       !ok ? QStringLiteral("Nie udało się usunąć klucza.")
-                      : app::has_vault(*keys_)
+                      : app::has_vault(*keys_) && vault_status_ != app::VaultStatus::missing
                           ? QStringLiteral("Klucz usunięty. Zniknie też z pozostałych Twoich komputerów.")
                           : QStringLiteral("Klucz usunięty z tego komputera."),
                       !ok);

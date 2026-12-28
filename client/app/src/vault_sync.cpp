@@ -16,6 +16,9 @@ namespace {
 namespace http = boost::beast::http;
 
 constexpr const char* kState = "vault.state";
+constexpr const char* kRetired = "vault.retired";
+constexpr const char* kOwner = "vault.owner";
+constexpr std::size_t kRetiredMax = 32;
 constexpr const char* kPath = "/api/v1/me/secret-vault";
 constexpr int kTries = 4;  // zapis z innego komputera w tej samej chwili
 
@@ -68,6 +71,44 @@ ClientResult<bool> put(Session& session, const api::SecretVault& vault) {
     return res->result_int() == 204;
 }
 
+// Pierwszy wiersz; `rest` przechodzi za niego.
+std::string_view take_line(std::string_view& rest) {
+    const std::size_t end = rest.find('\n');
+    const std::string_view line = rest.substr(0, end);
+    rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+    return line;
+}
+
+std::string kept(std::string_view server, std::string_view user) {
+    return std::format("kept:{}:{}:", server, user);
+}
+
+bool move_key(storage::SecretStore& keys, const std::string& from, const std::string& to) {
+    const auto value = keys.get(from);
+    return value && keys.set(to, *value) && keys.erase(from);
+}
+
+void retire(VaultState& state) {
+    if (state.base && !std::ranges::contains(state.retired, state.base->vault_id)) {
+        state.retired.push_back(state.base->vault_id);
+        if (state.retired.size() > kRetiredMax) {
+            state.retired.erase(state.retired.begin());
+        }
+    }
+}
+
+bool save_retired(storage::SecretStore& keys, const VaultState& state) {
+    if (state.retired.empty()) {
+        return true;
+    }
+    std::string text = std::format("{}\n{}", state.owner.server_id, state.owner.user_id);
+    for (const std::string& id : state.retired) {
+        text += '\n';
+        text += id;
+    }
+    return keys.set(kRetired, storage::SecretValue(std::move(text))).has_value();
+}
+
 bool same(const VaultRecords& a, const VaultRecords& b) {
     return std::ranges::equal(a, b, [](const auto& x, const auto& y) {
         return x.first == y.first && x.second.reveal() == y.second.reveal();
@@ -112,6 +153,52 @@ VaultMerge merge_vault(const VaultRecords* base, const VaultRecords& local, cons
     return out;
 }
 
+std::optional<bool> claim_keys(storage::SecretStore& keys, const VaultOwner& owner, std::string_view login) {
+    const std::string user = std::to_string(owner.user_id);
+    const std::string now = std::format("{}\n{}\n{}", owner.server_id, user, login);
+    bool changed = false;
+    const auto before = keys.get(kOwner);
+    if (!before || before->reveal() != now) {
+        if (before) {
+            std::string_view rest = before->reveal();
+            const std::string_view old_server = take_line(rest);
+            const std::string_view old_user = take_line(rest);
+            const auto equal = [](char a, char b) {
+                const auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+                return low(a) == low(b);
+            };
+            const bool same_person =
+                old_server == owner.server_id ? old_user == user : std::ranges::equal(rest, login, equal);
+            if (!same_person) {
+                const std::string prefix = kept(old_server, old_user);
+                for (const std::string& name : keys.names()) {
+                    if (vault_allows(name) || name == kState || name == kRetired) {
+                        if (!move_key(keys, name, prefix + name)) {
+                            return std::nullopt;
+                        }
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if (!keys.set(kOwner, storage::SecretValue(now))) {
+            return std::nullopt;
+        }
+    }
+    // Także po przerwaniu poprzedniej próby.
+    const std::string mine = kept(owner.server_id, user);
+    for (const std::string& name : keys.names()) {
+        if (name.starts_with(mine)) {
+            const std::string own = name.substr(mine.size());
+            if (!(keys.contains(own) ? keys.erase(name).has_value() : move_key(keys, name, own))) {
+                return std::nullopt;
+            }
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 VaultState load_vault(const storage::SecretStore& keys, const VaultOwner& owner) {
     VaultState out;
     out.owner = owner;
@@ -120,18 +207,21 @@ VaultState load_vault(const storage::SecretStore& keys, const VaultOwner& owner)
             out.local.emplace(name, *keys.get(name));
         }
     }
+    if (const auto retired = keys.get(kRetired)) {
+        std::string_view rest = retired->reveal();
+        if (take_line(rest) == owner.server_id && take_line(rest) == std::to_string(owner.user_id)) {
+            while (!rest.empty()) {
+                out.retired.emplace_back(take_line(rest));
+            }
+        }
+    }
     // Wiersze: serwer, konto, „nowa”, klucz, paczka (może być pusta).
     const auto state = keys.get(kState);
     if (!state) {
         return out;
     }
     std::string_view rest = state->reveal();
-    const auto line = [&rest] {
-        const std::size_t end = rest.find('\n');
-        const std::string_view l = rest.substr(0, end);
-        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
-        return l;
-    };
+    const auto line = [&rest] { return take_line(rest); };
     if (line() != owner.server_id || line() != std::to_string(owner.user_id)) {
         return out;
     }
@@ -153,7 +243,7 @@ VaultState load_vault(const storage::SecretStore& keys, const VaultOwner& owner)
 }
 
 bool save_vault(storage::SecretStore& keys, const VaultState& state) {
-    if (!state.key) {
+    if (!state.key || !save_retired(keys, state)) {
         return false;
     }
     return keys
@@ -173,10 +263,20 @@ bool forget_vault(storage::SecretStore& keys) {
 }
 
 VaultResult<VaultState> start_vault(VaultState state, std::string_view code) {
-    auto made = create_vault(state.owner, code, state.local);
+    // Usunięte klucze przechodzą do nowej paczki, żeby nie wróciły z komputera, który o tym nie wie.
+    VaultRecords records = state.local;
+    if (state.base && state.key) {
+        if (const auto old = open_vault(state.owner, *state.base, *state.key)) {
+            for (const auto& [name, value] : *old) {
+                records.try_emplace(name, "");
+            }
+        }
+    }
+    auto made = create_vault(state.owner, code, records);
     if (!made) {
         return std::unexpected(made.error());
     }
+    retire(state);
     state.key = made->key;
     state.base = std::move(made->vault);
     state.fresh = true;
@@ -207,6 +307,10 @@ ClientResult<VaultSync> sync_vault(Session& session, const VaultState& state, co
             return out;
         }
         const api::SecretVault& theirs = **remote;
+        if (std::ranges::contains(state.retired, theirs.vault_id)) {
+            out.status = VaultStatus::suspicious;
+            return out;
+        }
         if (!state.key || (state.base && state.base->vault_id != theirs.vault_id)) {
             out.status = VaultStatus::locked;
             return out;
@@ -223,7 +327,8 @@ ClientResult<VaultSync> sync_vault(Session& session, const VaultState& state, co
         }
         const auto records = open_vault(state.owner, theirs, *state.key);
         if (!records) {
-            out.status = VaultStatus::suspicious;
+            // Bez wspólnej wersji to zwykle nowa paczka założona na innym komputerze: potrzebny jej kod.
+            out.status = state.base ? VaultStatus::suspicious : VaultStatus::locked;
             return out;
         }
         VaultMerge merged = merge_vault(base ? &*base : nullptr, state.local, *records, choices);
@@ -267,6 +372,10 @@ ClientResult<VaultSync> join_vault(Session& session, VaultState state, std::stri
     }
     VaultSync out;
     if (!*remote) {
+        return out;
+    }
+    if (std::ranges::contains(state.retired, (*remote)->vault_id)) {
+        out.status = VaultStatus::suspicious;
         return out;
     }
     const auto key = unlock_vault(state.owner, **remote, code);
@@ -354,12 +463,19 @@ std::optional<bool> apply_vault(storage::SecretStore& keys, const VaultState& be
         }
     }
     if (result.key) {
-        VaultState next{before.owner, result.key, result.base, false, {}};
+        const VaultState next{before.owner, result.key, result.base, false, before.retired, {}};
         if (!save_vault(keys, next)) {
             return std::nullopt;
         }
-    } else if (result.status == VaultStatus::locked && before.key && !forget_vault(keys)) {
-        return std::nullopt;  // na serwerze jest inna paczka: stary klucz jej nie otworzy
+    } else if (result.status == VaultStatus::locked && before.key) {
+        // Na serwerze jest inna paczka: stary klucz jej nie otworzy.
+        VaultState old = before;
+        if (!old.fresh) {  // niewysłanej serwer nigdy nie miał
+            retire(old);
+        }
+        if (!save_retired(keys, old) || !forget_vault(keys)) {
+            return std::nullopt;
+        }
     }
     return changed;
 }
