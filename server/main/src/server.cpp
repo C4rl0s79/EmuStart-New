@@ -339,19 +339,20 @@ struct Server::Impl {
     std::unique_ptr<gog::GogIngest> gog_ingest;
     std::unique_ptr<net::PublicHttpsClient> gog_images;  // grafiki GOG (5b-6): tylko images.gog-statics.com
     std::unique_ptr<imgdec::ImageDecoder> imgdec;
-    std::unique_ptr<gog::GogLibrary> gog_library;       // gra GOG w bibliotece i opisy (5a-9)
-    std::unique_ptr<gog::GogVerify> gog_verify;         // weryfikacja magazynu GOG w tle (5b-4a)
-    emu::SystemsCatalog systems;                        // `data\systems.json` (6b-4)
-    emu::EmulatorCatalog emu_catalog;                   // `data\emulators.json`, `cores.json` (6b-8b)
-    std::unique_ptr<net::PublicHttpsClient> emu_http;   // wydawcy emulatorów (allowlista ADR 0004)
-    std::unique_ptr<net::PublicHttpsClient> igdb_http;  // IGDB, logowanie Twitcha i Wikidata (ADR 0020)
-    storage::SecretValue igdb_key;                      // klucz, z którym działa `igdb_query`
-    catalog::IgdbQuery igdb_query;                      // trzyma token między paczkami
-    std::filesystem::path emu_downloads;                // paczki wydań emulatorów (6b-8b)
-    std::unique_ptr<infra::SeriesArt> series_art;       // ilustracje serii (8-6); używa ich `dispatcher`
-    std::unique_ptr<infra::SaveStore> saves;            // zapisy gier (6c); używa ich `dispatcher`
-    std::filesystem::path clients_dir;                  // wydanie klienta dla klientów i strony (8-2)
-    std::filesystem::path releases_dir;                 // nowsza wersja serwera do zainstalowania (8-3)
+    std::unique_ptr<gog::GogLibrary> gog_library;         // gra GOG w bibliotece i opisy (5a-9)
+    std::unique_ptr<gog::GogVerify> gog_verify;           // weryfikacja magazynu GOG w tle (5b-4a)
+    emu::SystemsCatalog systems;                          // `data\systems.json` (6b-4)
+    emu::EmulatorCatalog emu_catalog;                     // `data\emulators.json`, `cores.json` (6b-8b)
+    std::unique_ptr<net::PublicHttpsClient> emu_http;     // wydawcy emulatorów (allowlista ADR 0004)
+    std::unique_ptr<net::PublicHttpsClient> igdb_http;    // IGDB, logowanie Twitcha i Wikidata (ADR 0020)
+    std::unique_ptr<net::PublicHttpsClient> igdb_images;  // pliki okładek, bez klucza (8-60)
+    storage::SecretValue igdb_key;                        // klucz, z którym działa `igdb_query`
+    catalog::IgdbQuery igdb_query;                        // trzyma token między paczkami
+    std::filesystem::path emu_downloads;                  // paczki wydań emulatorów (6b-8b)
+    std::unique_ptr<infra::SeriesArt> series_art;         // ilustracje serii (8-6); używa ich `dispatcher`
+    std::unique_ptr<infra::SaveStore> saves;              // zapisy gier (6c); używa ich `dispatcher`
+    std::filesystem::path clients_dir;                    // wydanie klienta dla klientów i strony (8-2)
+    std::filesystem::path releases_dir;                   // nowsza wersja serwera do zainstalowania (8-3)
     std::atomic<bool> updating{false};
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
@@ -740,7 +741,6 @@ struct Server::Impl {
         }
         emu_http = std::make_unique<net::PublicHttpsClient>(std::move(emu_opt));
         net::PublicHttpsOptions igdb_opt;
-        igdb_opt.allowed_hosts = {"id.twitch.tv", "api.igdb.com", std::string(catalog::kWikidataHost)};
         igdb_opt.timeout = std::chrono::seconds(20);
         igdb_opt.total_timeout = std::chrono::seconds(30);
         igdb_opt.max_response_bytes = std::size_t{16} << 20U;
@@ -748,6 +748,14 @@ struct Server::Impl {
         if (!opt.internet) {
             igdb_opt.resolve = [](const std::string&) { return std::vector<boost::asio::ip::address>{}; };
         }
+        igdb_opt.allowed_hosts = {std::string(catalog::kIgdbImageHost)};
+        // Do 40 plików w paczce, a zadania serwera idą po kolei.
+        net::PublicHttpsOptions image_opt = igdb_opt;
+        image_opt.timeout = std::chrono::seconds(5);
+        image_opt.total_timeout = std::chrono::seconds(10);
+        image_opt.max_response_bytes = std::size_t{4} << 20U;
+        igdb_images = std::make_unique<net::PublicHttpsClient>(std::move(image_opt));
+        igdb_opt.allowed_hosts = {"id.twitch.tv", "api.igdb.com", std::string(catalog::kWikidataHost)};
         igdb_http = std::make_unique<net::PublicHttpsClient>(std::move(igdb_opt));
         media.set_recogniser([this](bool start) {
             if (igdb_secret().empty()) {
@@ -926,6 +934,30 @@ struct Server::Impl {
                    : storage::SecretValue();
     }
 
+    emu::IgdbCovers igdb_covers() {
+        if (!imgdec) {
+            return {};
+        }
+        return {&media_store, [this](const std::string& url) -> imgdec::MediaResult<imgdec::ReencodedImage> {
+                    net::PublicRequest req;
+                    req.url = url;
+                    const auto res = stopping
+                                         ? net::NetResult<net::Response>(std::unexpected(net::NetError{}))
+                                         : igdb_images->send(req);
+                    const auto fail = [](imgdec::MediaErrc code) {
+                        return std::unexpected(imgdec::MediaError{code, "okładka z IGDB"});
+                    };
+                    if (!res || res->result_int() != 200) {
+                        const bool gone = res && (res->result_int() == 404 || res->result_int() == 410);
+                        return fail(gone ? imgdec::MediaErrc::invalid : imgdec::MediaErrc::io_error);
+                    }
+                    const std::string& body = res->body();
+                    const auto* data =
+                        reinterpret_cast<const std::uint8_t*>(body.data());  // NOLINT(*-reinterpret-cast)
+                    return imgdec->decode(std::span(data, body.size()), imgdec::DecodeRequest{930, {}});
+                }};
+    }
+
     // Klucz z sejfu; zmieniony w panelu działa od następnej paczki.
     app::JobStep igdb_job(app::JobContext& c) {
         const catalog::ArtSend send = [this](const net::PublicRequest& r) -> net::NetResult<net::Response> {
@@ -941,7 +973,7 @@ struct Server::Impl {
             igdb_query = catalog::igdb(key, send);
             igdb_key = std::move(key);
         }
-        app::JobStep step = emu::igdb_step(c, db, igdb_query, send, now());
+        app::JobStep step = emu::igdb_step(c, db, igdb_query, send, now(), igdb_covers());
         if (step.outcome == app::JobOutcome::fatal && igdb_secret().reveal() != igdb_key.reveal()) {
             return {app::JobOutcome::more};  // klucz zmieniony w trakcie paczki: jeszcze raz, z nowym
         }
@@ -1565,8 +1597,8 @@ void Server::stop() noexcept {
     if (impl_->job_thread.joinable()) {
         impl_->job_thread.request_stop();
         impl_->stopping = true;
-        for (const auto* http :
-             {&impl_->emu_http, &impl_->igdb_http, &impl_->gog_http, &impl_->gog_cdn, &impl_->gog_images}) {
+        for (const auto* http : {&impl_->emu_http, &impl_->igdb_http, &impl_->igdb_images, &impl_->gog_http,
+                                 &impl_->gog_cdn, &impl_->gog_images}) {
             if (*http) {
                 (*http)->cancel();
             }

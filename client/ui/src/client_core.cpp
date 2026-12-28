@@ -2728,6 +2728,16 @@ void ClientCore::publishGame(const QString& gameId, const app::GameView& v,
     } else if (v.details.description && v.details.description->source == api::DescriptionSource::igdb) {
         description += QStringLiteral("\n\nDane: IGDB.com");
     }
+    // Okładka ROM-u z serwera pochodzi z IGDB (8-60).
+    if (cover != covers.end() && v.details.id.starts_with("emu:")) {
+        auto s = db_->prepare(
+            "SELECT 1 FROM images WHERE game_id = ?1 AND kind = 'cover' AND lower(hex(sha256)) = ?2");
+        if (s && s->bind_text(1, v.details.id) && s->bind_text(2, cover->second) &&
+            s->step().value_or(false)) {
+            description += QStringLiteral("%1Okładka: IGDB.com")
+                               .arg(description.isEmpty() ? QString() : QStringLiteral("\n\n"));
+        }
+    }
     m.insert(QStringLiteral("description"), description);
     // Szczegóły pod okładką (5c-17): studio, wydawca, data wydania, gatunki z metadanych serwera; brak =
     // pominięte.

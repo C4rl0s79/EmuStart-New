@@ -7,6 +7,8 @@
 #include <boost/json.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <set>
 #include <utility>
@@ -26,6 +28,7 @@ struct Igdb {
     std::optional<catalog::ArtFail::Why> broken;
     bool wiki_down = false;
     std::function<void()> during;  // zdarzenie w trakcie zapytań
+    emu::IgdbCovers covers;
 
     Igdb() {
         REQUIRE(es::db::migrate(db, infra::server_migrations(), infra::kApplicationId).has_value());
@@ -81,7 +84,9 @@ struct Igdb {
                            : json::array{};
             }
             if (has("where slug = (")) {
-                return rows(R"([{"slug":"alfa","summary":"Opis <b>alfy</b>","storyline":"Fabula"}])");
+                return rows(R"([{"slug":"alfa","summary":"Opis <b>alfy</b>","storyline":"Fabula",
+                                 "cover":{"id":1,"image_id":"co1"}},
+                                {"slug":"beta","cover":{"id":2,"image_id":"../zly"}}])");
             }
             if (has("where id = (20")) {
                 return rows(
@@ -113,7 +118,7 @@ struct Igdb {
                 res.body() = R"({"results":{"bindings":[]}})";
                 return res;
             },
-            now);
+            now, covers);
     }
     std::string row(const std::string& target) {
         auto s = db.prepare("SELECT series || released FROM game_series WHERE user_id = 0 AND target = ?1");
@@ -238,4 +243,70 @@ TEST_CASE("8-59: opis z IGDB tylko dla gry bez opisu", "[fast][igdb]") {
     CHECK(f.step(1000 + (30 * kDay)).outcome == app::JobOutcome::more);
     CHECK(f.asked.contains("Znana"));
     CHECK_FALSE(f.asked.contains("Alfa Japan"));
+}
+
+TEST_CASE("8-60: okladka z IGDB tylko dla gry bez okladki", "[fast][igdb]") {
+    Igdb f;
+    const auto dir = std::filesystem::temp_directory_path() / "es-8-60";
+    std::filesystem::remove_all(dir);
+    infra::MediaStore store(dir, f.db);
+    std::vector<std::string> urls;
+    std::optional<es::imgdec::MediaErrc> fail = es::imgdec::MediaErrc::io_error;
+    f.covers = {&store, [&](const std::string& url) -> es::imgdec::MediaResult<es::imgdec::ReencodedImage> {
+                    urls.push_back(url);
+                    if (fail) {
+                        return std::unexpected(es::imgdec::MediaError{*fail, {}});
+                    }
+                    es::imgdec::ReencodedImage img;
+                    img.mime = "image/webp";
+                    img.w = img.h = 1;
+                    img.variants.push_back({api::MediaVariant::orig, {1, 2, 3}});
+                    return img;
+                }};
+    const auto linked = [&] {
+        return f.db.query_text("SELECT group_concat(game_id || kind || source || is_default) FROM game_media")
+            .value()
+            .value_or("");
+    };
+    // Znana seria i opis nie zwalniają z pytania o okładkę; wspólna grafika dostawcy zwalnia, iiDB nie.
+    f.client("emu:snes:000000000000000a", {"Seria klienta"});
+    f.run(
+        "INSERT INTO art_choice(user_id, target, kind, animated, provider, ref) VALUES"
+        "(0, 'emu:snes:000000000000000d', 'cover', 0, 'libretro', 'x'),"
+        "(0, 'emu:snes:000000000000000a', 'cover', 0, 'iidb', 'y')");
+
+    CHECK(f.step(1000).outcome == app::JobOutcome::more);
+    CHECK(urls ==
+          std::vector<std::string>{
+              "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co1.jpg"});  // zły numer pominięty
+    CHECK_FALSE(f.asked.contains("Znana"));
+    CHECK(linked().empty());
+
+    // Awaria serwera obrazów: po dobie, nie po 30 dniach.
+    fail.reset();
+    CHECK(f.step(2000).outcome == app::JobOutcome::done);
+    CHECK(f.step(1000 + kDay).outcome == app::JobOutcome::more);
+    CHECK(linked() == "1coverigdb1");
+    CHECK(f.row("emu:snes:000000000000000a") == R"(["Seria klienta"]5)");
+    urls.clear();
+    CHECK(f.step(2000 + kDay).outcome == app::JobOutcome::done);
+    CHECK(f.step(1000 + (40 * kDay)).outcome == app::JobOutcome::more);  // pozostałe bez okładki
+    CHECK(urls.empty());
+
+    // Zapis pliku się nie udaje: opis i seria zostają, okładka wraca po dobie.
+    std::filesystem::remove_all(dir);
+    {
+        std::ofstream(dir) << "to nie folder";
+    }
+    f.run("DELETE FROM game_media");
+    f.run("DELETE FROM media_variants");
+    f.run("DELETE FROM media");
+    f.run("DELETE FROM igdb_search");
+    f.run("DELETE FROM descriptions WHERE game_id = 1");
+    CHECK(f.step(1000).outcome == app::JobOutcome::more);
+    CHECK(linked().empty());
+    CHECK(f.db.query_text("SELECT retry_at FROM igdb_search WHERE game = 'emu:snes:000000000000000a'")
+              .value() == std::to_string(1000 + kDay));
+    CHECK(f.db.query_text("SELECT source FROM descriptions WHERE game_id = 1").value() == "igdb");
+    std::filesystem::remove_all(dir);
 }

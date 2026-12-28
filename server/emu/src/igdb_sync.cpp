@@ -7,6 +7,7 @@
 
 #include <boost/json.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -34,31 +35,41 @@ constexpr std::int64_t kSearchAgain = 30 * kDay;  // „brak serii” wygasa: se
 
 // Gry z listy biblioteki (bez wersji innych gier i dem WHDLoad, których tytuł bywa taki sam jak tytuł gry) i
 // gry ze Steama, o które pytali klienci. `bare` = gra biblioteki bez opisu z innego źródła (`NOT IN` jest tu
-// 6 razy szybsze niż `NOT EXISTS`). `due` = bez znanej serii albo bez opisu, nowa albo z minionym terminem.
-#define ES_IGDB_GAMES                                                                                     \
-    "WITH g AS (SELECT id, title, coalesce(system_id, '') AS system, source, (SELECT x.source || ':' || " \
-    "e.ext_id FROM game_ext_ids e WHERE e.game_id = x.id AND e.source = x.source) AS key, x.id NOT IN ("  \
-    "SELECT game_id FROM descriptions WHERE blocks_json <> '[]') AS bare FROM games x "                   \
-    "WHERE deleted = 0 AND main_id IS NULL AND coalesce(system_id, '') <> 'amigawhddemos' "               \
-    "UNION ALL SELECT 0, title, '', 'steam', game, 0 FROM igdb_titles), "                                 \
-    "q AS (SELECT g.*, s.retry_at, (s.game IS NULL OR coalesce(s.retry_at <= ?1, 0)) AND (bare OR NOT "   \
-    "EXISTS(SELECT 1 FROM game_series r WHERE r.target = g.key AND r.user_id = 0 AND (r.series <> '[]' "  \
-    "OR r.grps <> '[]'))) AS due FROM g LEFT JOIN igdb_search s ON s.game = g.key WHERE g.key IS NOT NULL) "
+// 6 razy szybsze niż `NOT EXISTS`). `plain` = bez okładki sklepu i wspólnej grafiki od dostawcy; iiDB się nie
+// liczy, bo bez klucza gracza jej nie widać. `due` = brakuje serii, opisu albo okładki, a gra jest nowa albo
+// minął jej termin. ?2 = serwer pobiera okładki.
+#define ES_IGDB_GAMES                                                                                        \
+    "WITH g AS (SELECT id, title, coalesce(system_id, '') AS system, source, (SELECT x.source || ':' || "    \
+    "e.ext_id FROM game_ext_ids e WHERE e.game_id = x.id AND e.source = x.source) AS key, x.id NOT IN ("     \
+    "SELECT game_id FROM descriptions WHERE blocks_json <> '[]') AS bare, ?2 AND x.source = 'emu' AND x.id " \
+    "NOT IN (SELECT "                                                                                        \
+    "game_id FROM game_media WHERE kind = 'cover' AND is_default = 1) AS plain FROM games x "                \
+    "WHERE deleted = 0 AND main_id IS NULL AND coalesce(system_id, '') <> 'amigawhddemos' "                  \
+    "UNION ALL SELECT 0, title, '', 'steam', game, 0, 0 FROM igdb_titles), "                                 \
+    "p AS (SELECT id, title, system, source, key, bare, plain AND key NOT IN (SELECT target FROM "           \
+    "art_choice WHERE user_id = 0 AND kind = 'cover' AND animated = 0 AND provider <> 'iidb') AS plain "     \
+    "FROM g WHERE key IS NOT NULL), "                                                                        \
+    "q AS (SELECT p.*, s.retry_at, (s.game IS NULL OR coalesce(s.retry_at <= ?1, 0)) AND (bare OR plain "    \
+    "OR NOT EXISTS(SELECT 1 FROM game_series r WHERE r.target = p.key AND r.user_id = 0 AND (r.series <> "   \
+    "'[]' "                                                                                                  \
+    "OR r.grps <> '[]'))) AS due FROM p LEFT JOIN igdb_search s ON s.game = p.key) "
 // NOLINTEND(cppcoreguidelines-macro-usage)
 
 struct Queue {
     std::vector<catalog::SeriesGame> games;
-    std::map<std::string, std::int64_t> bare;  // klucz → numer gry bez opisu
+    std::map<std::string, std::int64_t> bare;   // klucz → numer gry bez opisu
+    std::map<std::string, std::int64_t> plain;  // klucz → numer gry bez okładki
     std::int64_t due = 0;
     std::int64_t total = 0;
 };
 
-db::DbResult<Queue> next_games(db::Database& db, std::int64_t now_ms) {
+db::DbResult<Queue> next_games(db::Database& db, std::int64_t now_ms, bool covers) {
     Queue out;
     std::vector<std::int64_t> ids;
     auto count = db.prepare(ES_IGDB_GAMES "SELECT count(*), coalesce(sum(due), 0) FROM q");
     ES_TRY(count);
     ES_TRY(count->bind_int(1, now_ms));
+    ES_TRY(count->bind_int(2, covers ? 1 : 0));
     ES_TRY(count->step());
     out.total = count->column_int(0);
     out.due = count->column_int(1);
@@ -67,13 +78,14 @@ db::DbResult<Queue> next_games(db::Database& db, std::int64_t now_ms) {
     }
     // Najpierw nowe: na przemian Steam (gracz właśnie pyta) i biblioteka, z niej GOG; paczka, która się nie
     // udała, wraca na koniec.
-    auto s =
-        db.prepare(ES_IGDB_GAMES
-                   "SELECT id, key, title, system, bare FROM q WHERE due ORDER BY coalesce(retry_at, 0), "
-                   "row_number() OVER (PARTITION BY coalesce(retry_at, 0), source = 'steam' ORDER BY "
-                   "source = 'emu', id, key), source <> 'steam' LIMIT 40");
+    auto s = db.prepare(
+        ES_IGDB_GAMES
+        "SELECT id, key, title, system, bare, plain FROM q WHERE due ORDER BY coalesce(retry_at, 0), "
+        "row_number() OVER (PARTITION BY coalesce(retry_at, 0), source = 'steam' ORDER BY "
+        "source = 'emu', id, key), source <> 'steam' LIMIT 40");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, now_ms));
+    ES_TRY(s->bind_int(2, covers ? 1 : 0));
     for (;;) {
         auto row = s->step();
         ES_TRY(row);
@@ -84,6 +96,9 @@ db::DbResult<Queue> next_games(db::Database& db, std::int64_t now_ms) {
         out.games.push_back({s->column_text(1), s->column_text(2), s->column_text(3), {}});
         if (s->column_int(4) != 0) {
             out.bare.emplace(s->column_text(1), ids.back());
+        }
+        if (s->column_int(5) != 0) {
+            out.plain.emplace(s->column_text(1), ids.back());
         }
     }
     std::size_t titles = 0;
@@ -156,19 +171,65 @@ db::DbResult<catalog::SeriesParents> known_parents(db::Database& db) {
     }
 }
 
-using Texts = std::map<std::string, std::string>;  // `slug` → opis
+struct Found {
+    std::map<std::string, catalog::IgdbExtras> extras;                          // `slug` → opis i okładka
+    std::map<std::string, imgdec::MediaResult<imgdec::ReencodedImage>> covers;  // adres → plik
+};
 
-// Opis edycji, a gdy go nie ma, gry bazowej.
-const std::string* text_of(const catalog::SeriesInfo& g, const Texts& texts) {
-    auto it = texts.find(g.slug);
-    if (it == texts.end()) {
-        it = texts.find(g.base_slug);
+// Opis albo okładka edycji, a gdy ich nie ma, gry bazowej.
+std::string extra_of(const catalog::SeriesInfo& g, const Found& found,
+                     std::string catalog::IgdbExtras::* field) {
+    for (const std::string& slug : {g.slug, g.base_slug}) {
+        if (const auto it = found.extras.find(slug);
+            it != found.extras.end() && !(it->second.*field).empty()) {
+            return it->second.*field;
+        }
     }
-    return it == texts.end() ? nullptr : &it->second;
+    return {};
+}
+
+// Pliki okładek paczki, bez blokady bazy. Po trzech brakach odpowiedzi z rzędu reszta czeka: zadania idą po
+// kolei, a jeden zepsuty plik nie zatrzymuje pozostałych.
+void fetch_covers(const Queue& queue, const catalog::SeriesFound& series, const IgdbCovers& covers,
+                  Found& found) {
+    int failed = 0;
+    for (const catalog::SeriesInfo& g : series.games) {
+        const std::string url =
+            queue.plain.contains(g.id) ? extra_of(g, found, &catalog::IgdbExtras::cover) : std::string();
+        if (url.empty() || found.covers.contains(url)) {
+            continue;
+        }
+        const auto& file = found.covers.emplace(url, covers.fetch(url)).first->second;
+        const bool outage = !file && file.error().code != imgdec::MediaErrc::invalid;
+        failed = outage ? failed + 1 : 0;
+        if (failed == 3) {
+            return;
+        }
+    }
+}
+
+// Termin następnego pytania o okładkę gry: 0 = jest.
+imgdec::MediaResult<std::int64_t> save_cover(const catalog::SeriesInfo& g, std::int64_t game,
+                                             const Found& found, infra::MediaStore& store,
+                                             std::int64_t now_ms) {
+    const std::string url = extra_of(g, found, &catalog::IgdbExtras::cover);
+    if (url.empty()) {
+        return now_ms + kSearchAgain;
+    }
+    const auto file = found.covers.find(url);
+    if (file == found.covers.end() || !file->second) {
+        const bool broken =
+            file != found.covers.end() && file->second.error().code == imgdec::MediaErrc::invalid;
+        return now_ms + (broken ? kSearchAgain : kDay);
+    }
+    const auto media = store.add(*file->second);
+    ES_TRY(media);
+    ES_TRY(store.link(game, api::MediaKind::cover, *media, api::MediaSource::igdb, true));
+    return 0;
 }
 
 db::DbResult<void> save(db::Database& db, const Queue& queue, const catalog::SeriesFound& found,
-                        const Texts& texts, std::int64_t now_ms) {
+                        const Found& extras, const IgdbCovers& covers, std::int64_t now_ms) {
     api::GameSeriesReport report;
     for (const catalog::SeriesInfo& g : found.games) {
         // Komputer gracza mógł zapisać wynik w czasie zapytań: znana seria zostaje, a data nie znika.
@@ -191,28 +252,40 @@ db::DbResult<void> save(db::Database& db, const Queue& queue, const catalog::Ser
     if (auto r = infra::MediaStore(no_files, db).save_series(0, report, true); !r) {
         return std::unexpected(db::DbError{db::DbErrc::sql_error, 0, r.error().message});
     }
+    std::map<std::string, std::int64_t> cover_again;
+    for (const catalog::SeriesInfo& g : found.games) {
+        if (const auto game = queue.plain.find(g.id); game != queue.plain.end()) {
+            const auto again = save_cover(g, game->second, extras, *covers.store, now_ms);
+            // Pełny dysk nie zatrzymuje serii i opisów.
+            cover_again[g.id] = again.value_or(now_ms + kDay);
+        }
+    }
     auto tx = db.begin();
     ES_TRY(tx);
     for (const catalog::SeriesInfo& g : found.games) {
         bool none = g.series.empty() && g.groups.empty();
         if (const auto game = queue.bare.find(g.id); game != queue.bare.end()) {
-            const std::string* text = text_of(g, texts);
-            const auto blocks = text == nullptr ? std::vector<api::DescriptionBlock>{}
-                                                : domain::sanitize_description(domain::text_as_html(*text));
+            const std::string text = extra_of(g, extras, &catalog::IgdbExtras::text);
+            const auto blocks = text.empty() ? std::vector<api::DescriptionBlock>{}
+                                             : domain::sanitize_description(domain::text_as_html(text));
             if (blocks.empty()) {
                 none = true;  // opis może się w IGDB pojawić
             } else {
                 infra::DescriptionRow row;
                 row.source = api::DescriptionSource::igdb;
                 row.lang = "en";
-                row.text_raw = *text;
+                row.text_raw = text;
                 row.blocks_json = api::to_json(blocks);
                 row.fetched_at = now_ms;
                 row.checked_at = now_ms;
                 ES_TRY(infra::GameStore(db).save_description(game->second, row));
             }
         }
-        ES_TRY(remember(db, g.id, none ? now_ms + kSearchAgain : 0));
+        std::int64_t again = none ? now_ms + kSearchAgain : 0;
+        if (const auto cover = cover_again.find(g.id); cover != cover_again.end() && cover->second != 0) {
+            again = again == 0 ? cover->second : std::min(again, cover->second);
+        }
+        ES_TRY(remember(db, g.id, again));
     }
     return tx->commit();
 }
@@ -220,19 +293,19 @@ db::DbResult<void> save(db::Database& db, const Queue& queue, const catalog::Ser
 }  // namespace
 
 app::JobStep igdb_step(app::JobContext& c, db::Database& db, const catalog::IgdbQuery& query,
-                       const catalog::ArtSend& send, std::int64_t now_ms) {
+                       const catalog::ArtSend& send, std::int64_t now_ms, const IgdbCovers& covers) {
     if (!query) {
         return {};
     }
     const auto db_retry = [] { return app::JobStep{app::JobOutcome::retry, "dane z IGDB: baza"}; };
-    const auto queue = next_games(db, now_ms);
+    const auto queue = next_games(db, now_ms, covers.store != nullptr && covers.fetch);
     if (!queue || !c.set_progress(queue->total - queue->due, queue->total)) {
         return db_retry();
     }
     if (queue->games.empty()) {
         return {};
     }
-    Texts texts;
+    Found extras;
     const auto found = app::DbLock::unlocked([&]() -> catalog::SeriesResult {
         auto series = catalog::recognise_series(query, send, queue->games);
         if (!series || series->partial) {
@@ -240,16 +313,17 @@ app::JobStep igdb_step(app::JobContext& c, db::Database& db, const catalog::Igdb
         }
         std::vector<std::string> slugs;
         for (const catalog::SeriesInfo& g : series->games) {
-            if (queue->bare.contains(g.id)) {
+            if (queue->bare.contains(g.id) || queue->plain.contains(g.id)) {
                 slugs.push_back(g.slug);
                 slugs.push_back(g.base_slug);
             }
         }
-        auto answer = catalog::igdb_texts(query, slugs);
+        auto answer = catalog::igdb_extras(query, slugs);
         if (!answer) {
             return std::unexpected(answer.error());
         }
-        texts = std::move(*answer);
+        extras.extras = std::move(*answer);
+        fetch_covers(*queue, *series, covers, extras);
         return series;
     });
     if (!found) {
@@ -272,7 +346,7 @@ app::JobStep igdb_step(app::JobContext& c, db::Database& db, const catalog::Igdb
                 return db_retry();
             }
         }
-    } else if (!save(db, *queue, *found, texts, now_ms)) {
+    } else if (!save(db, *queue, *found, extras, covers, now_ms)) {
         return db_retry();
     }
     // Termin o chwilę później: inne czekające zadania wchodzą między paczki.

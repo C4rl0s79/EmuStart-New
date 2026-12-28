@@ -153,3 +153,4 @@ Zmienia zasadę „klucze API są tylko u klienta” dla jednego dostawcy, decyz
 - Do IGDB idą tytuły i numery sklepów, do Wikidaty identyfikatory gier z IGDB. Nigdy ścieżki ani nazwy kont.
 - Gry ze Steama (8-58): serwer nie zna biblioteki Steam gracza, więc klient podaje numery i tytuły zainstalowanych gier. Serwer pamięta je bez nazwy konta, a wynik oddaje tylko w odpowiedzi na pytanie o te gry.
 - Opisy (8-59): gra bez opisu z innego źródła dostaje angielski opis z IGDB, z podpisem „Dane: IGDB.com”. Opis GOG, Steam i LaunchBox ma pierwszeństwo, także gdy pojawi się później.
+- Okładki (8-60): ROM bez okładki na serwerze i bez wspólnej grafiki od dostawcy (poza iiDB) dostaje okładkę z IGDB, z podpisem „Okładka: IGDB.com”. Serwer pobiera plik bez klucza z `images.igdb.com` i dekoduje go w `es-imgdec`. Okładka ustępuje wyborowi gracza i grafice znalezionej jego kluczem.
