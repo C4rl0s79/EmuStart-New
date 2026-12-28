@@ -56,7 +56,8 @@ void read_through(const std::filesystem::path& file, std::atomic<std::uint64_t>&
     const std::filesystem::path& local_dir, const std::optional<std::filesystem::path>& folder,
     const std::stop_token& stop = {});
 
-// Pliki zapisów graczy znane bazie → `to`: dochodzą nowe, znikają te, których baza już nie zna.
+// Pliki zapisów graczy znane bazie → `to`: dochodzą nowe, a te, których baza nie zna,
+// znikają po 30 dniach.
 [[nodiscard]] std::expected<void, std::string> mirror_saves(const BackupSource& source,
                                                             const std::filesystem::path& to,
                                                             const std::stop_token& stop = {});

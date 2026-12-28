@@ -118,7 +118,8 @@ TEST_CASE("Kopia: folder niedostepny - czeka lokalnie, potem dostarczona; zostaj
     CHECK(list_backups(e.source.local_dir).size() == kBackupsKept);
 }
 
-TEST_CASE("Kopia: zapisy graczy ida do folderu uzytkownika, zbedne znikaja", "[fast][infra][backup]") {
+TEST_CASE("Kopia: zapisy graczy ida do folderu uzytkownika, zbedne po 30 dniach znikaja",
+          "[fast][infra][backup]") {
     Env e;
     e.source.saves_dir = e.dir.path() / "saves";
     e.source.saves_name = "zapisy-0011";
@@ -139,8 +140,7 @@ TEST_CASE("Kopia: zapisy graczy ida do folderu uzytkownika, zbedne znikaja", "[f
     CHECK(read(to / rel('a')) == "zapis a");
     CHECK(read(to / rel('b')) == "zapis b");
 
-    // Plik obcięty albo zgubiony na serwerze zostaje w kopii; ten, którego baza nie zna, znika. Cudze pliki
-    // zostają.
+    // Plik obcięty albo zgubiony na serwerze zostaje w kopii. Cudze pliki zostają.
     write(e.source.saves_dir / rel('a'), "");
     REQUIRE(mirror_saves(e.source, to).has_value());
     CHECK(read(to / rel('a')) == "zapis a");
@@ -149,8 +149,31 @@ TEST_CASE("Kopia: zapisy graczy ida do folderu uzytkownika, zbedne znikaja", "[f
     REQUIRE(e.db.execute("DELETE FROM save_chunks WHERE sha256 LIKE 'b%'").has_value());
     REQUIRE(mirror_saves(e.source, to).has_value());
     CHECK(read(to / rel('a')) == "zapis a");
-    CHECK_FALSE(fs::exists(to / rel('b')));
     CHECK(read(to / "notatka.txt") == "moje");
+
+    // Nieznany bazie czeka 30 dni od oznaczenia; baza, która znów go zna, zdejmuje znak.
+    const fs::path mark((to / rel('b')).native() + L".zbedny");
+    const auto old = fs::file_time_type::clock::now() - std::chrono::days(31);
+    CHECK(read(to / rel('b')) == "zapis b");
+    REQUIRE(fs::exists(mark));
+    fs::last_write_time(mark, old);
+    add('b');
+    REQUIRE(mirror_saves(e.source, to).has_value());
+    CHECK_FALSE(fs::exists(mark));
+    REQUIRE(e.db.execute("DELETE FROM save_chunks WHERE sha256 LIKE 'b%'").has_value());
+    REQUIRE(mirror_saves(e.source, to).has_value());
+    fs::last_write_time(mark, old);
+    REQUIRE(mirror_saves(e.source, to).has_value());
+    CHECK_FALSE(fs::exists(to / rel('b')));
+    CHECK_FALSE(fs::exists(mark));
+
+    // Plik, którego nie da się skopiować, nie zatrzymuje pozostałych.
+    add('c');
+    add('d');
+    fs::create_directories(to / rel('c') / "zajete");
+    CHECK_FALSE(mirror_saves(e.source, to).has_value());
+    CHECK(read(to / rel('d')) == "zapis d");
+    fs::remove_all(to / rel('c'));
 
     // Wątek dostarcza zapisy razem z kopią bazy.
     fs::remove_all(to);

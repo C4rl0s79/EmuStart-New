@@ -65,7 +65,7 @@ przyciskiem. Serwer stawiasz u siebie; nie ma żadnego wspólnego konta ani chmu
 
 **Serwer**
 
-- **Kopie zapasowe** bazy, sprawdzanie jej po zaniku prądu i przywracanie ostatniej sprawnej kopii.
+- **Kopie zapasowe** bazy i zapisów gier, sprawdzanie jej po zaniku prądu i przywracanie ostatniej sprawnej kopii.
 - **Aktualizacje klienta** z Twojego serwera. Klient sprawdza podpis, a nieudaną aktualizację sam cofa.
 
 **Później:** motywy, potem inne systemy niż Windows.

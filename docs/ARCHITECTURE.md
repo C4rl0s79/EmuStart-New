@@ -317,7 +317,7 @@ store/indexes/<aa>/<sha256>.json       kanoniczne EsIndex
 store/chunksets/<version_id>.bin       posortowane 32-bajtowe sha256 chunków wersji
 store/gog/                             magazyn GOG (opis niżej)
 media/  quarantine/  tmp/  logs/
-backup/                                kopie zapasowe bazy czekające na folder z panelu (6b-17)
+backup/                                kopie zapasowe bazy czekające na folder z panelu (6b-17); zapisy gier idą tam wprost z `saves/` (8-82)
 ```
 Odtworzenie bazy z kopii (ręcznie): zatrzymać serwer; zmienić nazwy `server.sqlite`, `server.sqlite-wal` i `server.sqlite-shm`
 w katalogu bazy; wypakować tam `server.sqlite` z `emustart-<data>Z.zip`; uruchomić serwer. Kopia nie zawiera `secrets.bin` ani `tls/`:

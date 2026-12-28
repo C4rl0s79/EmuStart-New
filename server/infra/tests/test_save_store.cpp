@@ -175,6 +175,12 @@ TEST_CASE("SaveStore 6c-1: pelne konto oddaje najstarsza historie, nigdy biezace
     base = f.store.commit(1, 5, "g", Saves::pack(base, {{"s", "stan 3"}}), 4).value().version;
     CHECK(f.store.needs_chunk(2, sha_of("abc"), 3, 4).value());  // limit jest na konto
 
+    // 8-82: zgubiony plik jest już policzony, więc jego powrót na pełne konto nie kasuje historii.
+    const auto lost = f.store.chunk(1, sha_of("stan 3")).value();
+    REQUIRE((lost && std::filesystem::remove(lost->path)));
+    f.upload(1, "stan 3", 5);
+    CHECK(f.store.chunk(1, sha_of("stan 3")).value().has_value());
+    CHECK(f.store.list(1, "g").value().bundles[0].versions.size() == 3);
     // Kawałek większy niż całe wolne miejsce: odmowa i nic nie ginie.
     CHECK(f.store.needs_chunk(1, sha_of("duzy"), std::int64_t{3} * 4096, 5).error() == SaveErrc::limit);
     CHECK(f.store.list(1, "g").value().bundles[0].versions.size() == 3);
