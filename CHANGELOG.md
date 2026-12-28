@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-79 — Dłuższy limit czasu testów w sprawdzaniu pamięci
+
+Testy uruchamiające cały serwer zajmują w sprawdzaniu pamięci (ASan) 44–54 s przy limicie 60 s. Na wolniejszej maszynie CI trzy z nich przekroczyły limit, choć w programie nie było błędu.
+
+- W budowaniu z ASan limit jednego testu wynosi 180 s. W pozostałych budowaniach zostaje 60 s.
+
+Zakres systemowy: jedno miejsce ustala limit dla wszystkich testów, więc zmiana obejmuje każdy z nich.
+
+Poprzednie wersje: przeczytane `lumen.yml`, `vitest.config.mts` i `conftest.py` z `EmustartNXT`.
+
+- Dłuższy limit jednego testu w CI niż na komputerze (30 s w `lumen.yml`): przeniesione jako osobny limit dla ASan.
+- Sprawdzanie pamięci (ASan): nie było.
+
+U innych użytkowników: bez zmian, program się nie zmienia.
+
 ### Plan: 8-78 — Skróty pada w pozostałych emulatorach
 
 Select z drugim przyciskiem działał tylko w RetroArchu, DuckStation, PCSX2, Dolphinie, PPSSPP i częściowo w Xenii. W pozostałych emulatorach działało samo wyjście z gry przez Home.

@@ -39,11 +39,16 @@ function(es_add_library name)
     es_apply_warnings(${name}_tests)
     es_apply_hardening(${name}_tests)
     es_apply_sanitizers(${name}_tests)
+    # Z ASan start całego serwera trwa wielokrotnie dłużej, a maszyny CI różnią się szybkością o połowę.
+    set(test_timeout 60)
+    if(ES_SANITIZE)
+      set(test_timeout 180)
+    endif()
     catch_discover_tests(${name}_tests
       TEST_PREFIX "${name}."
       TEST_SPEC "~[budget]"
       DISCOVERY_MODE PRE_TEST
-      PROPERTIES LABELS fast TIMEOUT 60)
+      PROPERTIES LABELS fast TIMEOUT ${test_timeout})
     # Budżety wydajności (tag Catch2 [budget], ARCHITECTURE §10): etykieta perf, w CI tylko Release (preset *-perf).
     catch_discover_tests(${name}_tests
       TEST_PREFIX "${name}.perf."
