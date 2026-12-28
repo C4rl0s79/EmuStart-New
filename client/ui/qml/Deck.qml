@@ -205,8 +205,8 @@ Item {
     }
     function play(game, tile) {
         if (starting) return
-        if (AppState.jobActive && !AppState.jobBackground) {
-            tell("Trwa: " + AppState.jobTitle + ". Grę uruchomisz, gdy się skończy.")
+        if (AppState.jobActive && !AppState.jobBackground && AppState.jobTitle === "Gra uruchomiona") {  // pobieranie ustępuje (8-68)
+            tell("Inna gra jest już uruchomiona.")
             return
         }
         starting = game

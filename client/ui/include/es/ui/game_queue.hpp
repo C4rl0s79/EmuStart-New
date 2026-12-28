@@ -38,11 +38,14 @@ public:
         std::erase_if(jobs_, [&](const GameJob& j) { return j.game == game; });
     }
 
-    // Co ma teraz pracować; `nullptr` = nic.
+    [[nodiscard]] bool playing() const { return std::ranges::contains(jobs_, true, &GameJob::playing); }
+
+    // Co ma teraz pracować; `nullptr` = nic. Uruchamiana gra wyprzedza pobieranie, które po niej wraca
+    // (8-68).
     [[nodiscard]] GameJob* next() {
-        for (GameJob& j : jobs_) {
-            if (j.cancelled) {
-                return &j;
+        for (const auto flag : {&GameJob::cancelled, &GameJob::playing}) {
+            if (const auto it = std::ranges::find(jobs_, true, flag); it != jobs_.end()) {
+                return &*it;
             }
         }
         const auto it = std::ranges::find(jobs_, false, &GameJob::paused);
