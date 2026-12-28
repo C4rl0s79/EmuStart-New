@@ -114,28 +114,6 @@ DbResult<std::optional<std::pair<domain::User, std::string>>> AccountStore::find
     return std::optional<std::pair<domain::User, std::string>>(std::pair(read_user(*s), s->column_text(5)));
 }
 
-DbResult<std::vector<domain::User>> AccountStore::list_users() {
-    auto s = db_->prepare("SELECT id, login, role, created_at, disabled_at FROM users ORDER BY login");
-    ES_TRY(s);
-    std::vector<domain::User> out;
-    for (;;) {
-        auto row = s->step();
-        ES_TRY(row);
-        if (!*row) {
-            return out;
-        }
-        out.push_back(read_user(*s));
-    }
-}
-
-DbResult<std::int64_t> AccountStore::count_users() {
-    auto s = db_->prepare("SELECT COUNT(*) FROM users");
-    ES_TRY(s);
-    auto row = first_row(s);
-    ES_TRY(row);
-    return s->column_int(0);
-}
-
 DbResult<void> AccountStore::set_password(Id user_id, std::string_view pw_hash) {
     auto s = db_->prepare("UPDATE users SET pw_hash = ?2 WHERE id = ?1");
     ES_TRY(s);

@@ -203,30 +203,4 @@ DbResult<std::vector<std::string>> GameStore::account_languages() {
     }
 }
 
-DbResult<void> GameStore::set_description_choice(Id game_id, std::optional<api::DescriptionSource> source) {
-    auto s = db_->prepare(
-        "INSERT INTO description_choice(game_id, source) VALUES(?1, ?2) "
-        "ON CONFLICT(game_id) DO UPDATE SET source = excluded.source");
-    if (s) {
-        ES_TRY(s->bind_int(1, game_id));
-        ES_TRY(source ? s->bind_text(2, api::to_string(*source)) : s->bind_null(2));
-    }
-    return run(s);
-}
-
-DbResult<std::optional<api::DescriptionSource>> GameStore::description_choice(Id game_id) {
-    auto s = db_->prepare("SELECT source FROM description_choice WHERE game_id = ?1");
-    if (s) {
-        ES_TRY(s->bind_int(1, game_id));
-    }
-    auto row = first_row(s);
-    if (!row) {
-        return std::unexpected(row.error());
-    }
-    if (!*row || s->column_is_null(0)) {
-        return std::nullopt;
-    }
-    return api::parse<api::DescriptionSource>(s->column_text(0));
-}
-
 }  // namespace es::srv::infra

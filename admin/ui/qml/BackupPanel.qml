@@ -52,7 +52,11 @@ Column {
         textFormat: Text.PlainText
         color: Theme.textMuted
         font.family: Theme.bodyFont; font.pixelSize: 15
-        text: "W kopii są konta i biblioteka, bez gier i bez haseł do GOG i Google. Nie udostępniaj tego folderu innym."
+        objectName: "backupContent"
+        text: (panel.hasFolder
+               ? "W kopii są konta, biblioteka i zapisy gier. Zapisy leżą w podfolderze „zapisy-…”: po awarii skopiuj jego zawartość do folderu „saves” w danych serwera."
+               : "W kopii są konta i biblioteka. Zapisy gier trafią do kopii dopiero po wybraniu folderu.")
+              + " Nie ma w niej gier ani haseł do GOG i Google. Nie udostępniaj jej innym."
     }
     ButtonRow {
         width: parent.width

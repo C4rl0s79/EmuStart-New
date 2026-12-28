@@ -455,6 +455,7 @@ private:
     bool series_due_ = false;
     std::chrono::steady_clock::time_point art_resume_;  // przerwa po limicie dostawcy
     cli::app::ArtSync::Pauses art_pauses_;              // dla następnej rundy
+    unsigned art_keys_ = 0;                             // rośnie z nowym kluczem
     bool art_over_ = false;                             // grafiki skończone, trwają jeszcze serie
     bool art_chosen_ = false;  // gracz czeka na swoją grafikę: pokazać ją zaraz po pobraniu
     // Logo platform z biblioteki, po jednym na przebieg pętli zdarzeń; błąd kończy do następnej biblioteki.

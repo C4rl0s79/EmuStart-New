@@ -90,10 +90,6 @@ TEST_CASE("Opisy: kolejnosc zrodel, jezyk z listy serwera, wybor administratora"
     CHECK(g.service.details(game.id, {"cs"}).value()->description->lang == "en");  // nieznany: angielski
     REQUIRE(g.service.save_description(game.id, api::DescriptionSource::manual, "de", "manual").has_value());
     CHECK(g.text_of(game.id) == "manual");
-    REQUIRE(g.store.set_description_choice(game.id, api::DescriptionSource::igdb).has_value());
-    CHECK(g.text_of(game.id) == "igdb");
-    REQUIRE(g.store.set_description_choice(game.id, std::nullopt).has_value());
-    CHECK(g.text_of(game.id) == "manual");
 }
 
 TEST_CASE("Opisy: nierozwiazane odwolanie GOG nie jest pokazywane, wybor przechodzi dalej", "[fast][games]") {

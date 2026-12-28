@@ -700,9 +700,6 @@ ClientResult<Launcher::EmulatorProgram> Launcher::emulator_program(const std::st
 }
 
 fs::path Launcher::extractor() const {
-    if (!extractor_.empty()) {
-        return extractor_;
-    }
     std::wstring self(32768, L'\0');
     self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
     return fs::path(self).parent_path() / "es-extract.exe";

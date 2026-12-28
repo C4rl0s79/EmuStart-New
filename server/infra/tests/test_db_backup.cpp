@@ -118,6 +118,51 @@ TEST_CASE("Kopia: folder niedostepny - czeka lokalnie, potem dostarczona; zostaj
     CHECK(list_backups(e.source.local_dir).size() == kBackupsKept);
 }
 
+TEST_CASE("Kopia: zapisy graczy ida do folderu uzytkownika, zbedne znikaja", "[fast][infra][backup]") {
+    Env e;
+    e.source.saves_dir = e.dir.path() / "saves";
+    e.source.saves_name = "zapisy-0011";
+    const auto rel = [](char c) { return fs::path("1") / std::string(2, c) / std::string(64, c); };
+    const auto add = [&](char c) {
+        fs::create_directories((e.source.saves_dir / rel(c)).parent_path());
+        write(e.source.saves_dir / rel(c), std::string("zapis ") + c);
+        auto s = e.db.prepare("INSERT INTO save_chunks(user_id, sha256, size, used_at) VALUES(1, ?1, 7, 1)");
+        REQUIRE((s && s->bind_text(1, std::string(64, c)) && s->step()));
+    };
+    REQUIRE(e.db.execute("INSERT INTO users(id, login, pw_hash, role, created_at) "
+                         "VALUES(1, 'ala', 'x', 'user', 1)")
+                .has_value());
+    add('a');
+    add('b');
+    const fs::path to = e.folder / e.source.saves_name;
+    REQUIRE(mirror_saves(e.source, to).has_value());
+    CHECK(read(to / rel('a')) == "zapis a");
+    CHECK(read(to / rel('b')) == "zapis b");
+
+    // Plik obcięty albo zgubiony na serwerze zostaje w kopii; ten, którego baza nie zna, znika. Cudze pliki
+    // zostają.
+    write(e.source.saves_dir / rel('a'), "");
+    REQUIRE(mirror_saves(e.source, to).has_value());
+    CHECK(read(to / rel('a')) == "zapis a");
+    fs::remove(e.source.saves_dir / rel('a'));
+    write(to / "notatka.txt", "moje");
+    REQUIRE(e.db.execute("DELETE FROM save_chunks WHERE sha256 LIKE 'b%'").has_value());
+    REQUIRE(mirror_saves(e.source, to).has_value());
+    CHECK(read(to / rel('a')) == "zapis a");
+    CHECK_FALSE(fs::exists(to / rel('b')));
+    CHECK(read(to / "notatka.txt") == "moje");
+
+    // Wątek dostarcza zapisy razem z kopią bazy.
+    fs::remove_all(to);
+    write(e.source.saves_dir / rel('a'), "zapis a");
+    DbBackup backup(e.source, e.folder, [] { return kNoon; },
+                    {.first = std::chrono::milliseconds(1),
+                     .every = std::chrono::milliseconds(20),
+                     .retry = std::chrono::milliseconds(20)});
+    CHECK(eventually([&] { return fs::exists(to / rel('a')) && !backup.status().running; }));
+    CHECK_FALSE(backup.status().error.has_value());
+}
+
 TEST_CASE("Kopia: watek robi kopie raz na dobe, na zadanie i dostarcza po zmianie folderu",
           "[fast][infra][backup]") {
     Env e;

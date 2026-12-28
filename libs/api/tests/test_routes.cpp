@@ -61,6 +61,19 @@ TEST_CASE("Tabela tras: trasy niezalogowane to tylko rejestracja, token i info",
     CHECK(open == std::set<std::string>{"getInfo", "enrollDevice", "pollEnrollment", "issueAccessToken"});
 }
 
+TEST_CASE("Tabela tras: pelna lista tras administratora, tylko w sieci prywatnej", "[fast][routes]") {
+    std::set<std::string> admin;
+    for (const RouteSpec& spec : kRoutes) {
+        const bool closed = spec.role == RoleRequirement::admin;
+        CHECK(closed == (spec.network == NetworkRequirement::private_));
+        if (closed) {
+            admin.insert(std::string(spec.operation_id));
+        }
+    }
+    CHECK(admin == std::set<std::string>{"listPendingDevices", "decidePendingDevice", "findDescription",
+                                         "setDescriptionMatch", "setReleaseFix"});
+}
+
 TEST_CASE("find_route: nieznany operationId daje nullopt", "[fast][routes]") {
     CHECK_FALSE(find_route("").has_value());
     CHECK_FALSE(find_route("getinfo").has_value());

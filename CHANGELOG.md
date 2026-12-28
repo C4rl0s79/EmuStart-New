@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-82 — Zapisy gier w kopii zapasowej i poprawki po audycie
+
+Audyt całego repozytorium znalazł brak zapisów gier w kopii zapasowej serwera i kilka mniejszych rzeczy.
+
+- Kopia zapasowa: do folderu wybranego w panelu trafiają też pliki zapisów gier, w podfolderze `zapisy-<numer serwera>`. Kopiowane są tylko nowe pliki. Znikają te, których baza serwera już nie zna. Panel mówi, co jest w kopii i jak ją przywrócić.
+- Zgubione zapisy: klient raz po uruchomieniu pyta serwer o wszystkie swoje zapisy i dosyła pliki, których serwer nie ma. Dotąd wysyłał je dopiero po zmianie zapisu.
+- Wybór grafiki: szukanie najbliższego tytułu nie pyta serwisu, który właśnie odmówił.
+- Pobieranie grafik: przerwa zgłoszona w kroku porzuconej rundy jest pamiętana.
+- Test pilnuje pełnej listy funkcji serwera dostępnych tylko dla administratora.
+- Obie paczki mają plik `LICENCJE.txt` z licencjami użytych bibliotek i nie mają wtyczek Qt dla programistów.
+- Usunięte nieużywane funkcje oraz odczyt wyboru źródła opisu, którego nic nie zapisywało. Kolejność źródeł opisu bez zmian.
+
+Zmiana nie dotyczy kolejności serwisów z grafikami ani samej kopii bazy. Tabela `description_choice` zostaje pusta w bazie.
+
+Zakres systemowy: sprawdzone wszystkie foldery danych serwera. Poza kopią zostają gry, emulatory i grafiki, bo serwer pobiera je ponownie, oraz sekrety. Sprawdzone oba miejsca wysyłające zapisy, wszystkie szukania w oknie grafik i obie paczki.
+
+Poprzednie wersje: przeczytany w całości `emustart/emustart/acctbackup.py` z `EmustartNXT`.
+
+- Zapisy w kopii robionej samoczynnie raz dziennie: przeniesione, jako wspólny folder plików zamiast ZIP-a na konto, bo zapisy są już podzielone na niepowtarzające się części.
+- Kopia tylko przy zmianie: przeniesione, kopiowane są same nowe pliki.
+- Przywracanie konta z panelu i przeglądanie plików konta: pominięte, przywraca się całą bazę i folder zapisów.
+- Dosyłanie zgubionych zapisów, plik licencji: nie było.
+
+U innych użytkowników: działa bez ustawień. Bez wybranego folderu zapisy nie są kopiowane, a panel to mówi.
+
 ### Plan: 8-81 — Przerwa jednego serwisu z grafikami nie zatrzymuje pozostałych
 
 Zgłoszenie użytkownika: prośba iiDB o przerwę nie może wstrzymywać szukania grafik w innych serwisach. Samo szukanie ma osobną przerwę dla każdego serwisu od 7-36, ale inne części programu nadal czekały.

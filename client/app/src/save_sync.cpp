@@ -559,22 +559,29 @@ void SaveSync::mark_emptied(const fs::path& states) {
     fs::create_directories(emptied_mark(states), ec);
 }
 
+ClientResult<api::SaveVersion> SaveSync::current_of(const Bundle& b) {
+    const auto body = get("/api/v1/me/saves/" + b.game.key);
+    if (!body) {
+        return std::unexpected(body.error());
+    }
+    const auto list = api::parse_save_list(*body);
+    if (!list) {
+        return fail(ClientErrc::protocol, "zapisy gry: odpowiedź spoza kontraktu");
+    }
+    const auto found = std::ranges::find(list->bundles, b.key, &api::SaveBundle::key);
+    return found != list->bundles.end() && !found->versions.empty() ? found->versions.front()
+                                                                    : api::SaveVersion{};
+}
+
 ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b, SaveChoice choice,
                                                                 const Stage& stage) {
     // Powtórka, gdy inne urządzenie zapisało coś między odczytem a wysłaniem.
     for (int round = 0; round < 3; ++round) {
-        auto list_body = get("/api/v1/me/saves/" + b.game.key);
-        if (!list_body) {
-            return std::unexpected(std::move(list_body.error()));
+        const auto known_there = current_of(b);
+        if (!known_there) {
+            return std::unexpected(known_there.error());
         }
-        const auto list = api::parse_save_list(*list_body);
-        if (!list) {
-            return fail(ClientErrc::protocol, "zapisy gry: odpowiedź spoza kontraktu");
-        }
-        const auto found = std::ranges::find(list->bundles, b.key, &api::SaveBundle::key);
-        const api::SaveVersion current = found != list->bundles.end() && !found->versions.empty()
-                                             ? found->versions.front()
-                                             : api::SaveVersion{};
+        const api::SaveVersion& current = *known_there;
         auto base = base_of(b);
         if (!base) {
             return std::unexpected(std::move(base.error()));
@@ -740,6 +747,10 @@ ClientResult<SaveCatchUp> SaveSync::catch_up(const fs::path& root, const std::st
     if (auto sent = send_slots(account); !sent) {
         return std::unexpected(std::move(sent.error()));
     }
+    // Raz na uruchomienie także zapisy bez zmian: serwer po awarii dysku mógł je zgubić, a na ponowione
+    // zgłoszenie znanej wersji odpowiada listą brakujących plików.
+    const bool verify = !verified_.contains(account);
+    const Stage told = stage ? stage : [](const std::string&) {};
     SaveCatchUp out;
     for (const SaveGame& game : games) {
         bool changed = false;
@@ -756,6 +767,17 @@ ClientResult<SaveCatchUp> SaveSync::catch_up(const fs::path& root, const std::st
             const auto local = scan(b, *base ? (*base)->files : Files{});
             const bool there = local && (!local->empty() || fs::exists(emptied_mark(b.dir), ec));
             changed = changed || !local || (there && (!*base || !same_set(*local, (*base)->files)));
+            if (!verify || changed || !*base || local->empty()) {
+                continue;
+            }
+            const auto sent = push(b, (*base)->version, *local, told);
+            if (!sent && sent.error().code == ClientErrc::network) {
+                return std::unexpected(sent.error());
+            }
+            if (sent && !*sent) {  // inna wersja na serwerze: starsza = baza z kopii, tej jeszcze nie zna
+                const auto current = current_of(b);
+                changed = current && current->id < (*base)->version;
+            }
         }
         if (!changed) {
             continue;
@@ -766,6 +788,7 @@ ClientResult<SaveCatchUp> SaveSync::catch_up(const fs::path& root, const std::st
         }
         ++(r && !*r ? out.done : out.left);  // błąd jednej gry nie zatrzymuje reszty
     }
+    verified_.insert(account);
     return out;
 }
 

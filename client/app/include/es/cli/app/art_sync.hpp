@@ -78,6 +78,8 @@ public:
     // Wybrane pliki są na dysku albo ich serwisy nie odpowiadają: teraz nic więcej nie przybędzie.
     [[nodiscard]] bool files_settled() const noexcept { return files_done_; }
     [[nodiscard]] const Pauses& pauses() const noexcept { return options_.pauses; }
+    // Dla każdego serwisu zostaje dłuższa przerwa.
+    static void keep_later(Pauses& known, const Pauses& more);
 
     // Wybór gracza od razu na serwer i do bazy; bez dostawcy = wybór usunięty.
     [[nodiscard]] static ClientResult<void> choose(Session& session, db::Database& db,

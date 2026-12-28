@@ -162,7 +162,6 @@ public:
     // Po awarii w trakcie gry: przywraca ustawienia emulatora zmienione na jej czas.
     void recover();
     // Program rozpakowujący archiwa; domyślnie `es-extract.exe` obok klienta.
-    void set_extractor(std::filesystem::path exe) { extractor_ = std::move(exe); }
     // Menu EmuStart w grze, której emulator nie ma własnego (6b-21).
     void set_game_menu(GameMenu menu) { menu_ = std::move(menu); }
     // Program się zamyka: przygotowana gra już nie startuje.
@@ -207,7 +206,6 @@ private:
     infra::PlayLog log_;
     SaveSync saves_;
     std::optional<SaveGame> shown_;  // ostatnio pokazany ekran zapisów
-    std::filesystem::path extractor_;
     GameMenu menu_;
     std::function<bool()> stopping_;
     std::function<std::string()> gog_catalog_;

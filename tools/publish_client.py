@@ -88,6 +88,44 @@ def sign(key: Ed25519PrivateKey, out: Path, product: str, version: str, name: st
     (out / meta).write_text(json.dumps({"release": release, "signature": signature.hex()}), encoding="ascii")
 
 
+def licences(build: Path) -> str:
+    """Licencje bibliotek w paczce: Qt (LGPL i cudzy kod w nim), biblioteki z vcpkg, dane w repozytorium."""
+    cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
+    qt = Path(re.search(r"^Qt6_DIR:\w+=(.+)$", cache, re.M)[1]).parents[2]
+    boms = sorted((qt / "sbom").glob("qt*.spdx.json"))
+    if not boms:
+        sys.exit(f"brak opisu licencji Qt w {qt / 'sbom'}")
+    own = ROOT / "licencje"
+    out = ["EmuStart korzysta z poniższych bibliotek. Qt jest użyte na licencji LGPL 3.0, jako osobne pliki DLL,",
+           "które można podmienić. Źródła Qt: https://download.qt.io/archive/qt/", ""]
+    parts: dict[tuple[str, str], set[str]] = {}
+    texts: dict[str, str] = {}
+    for bom in boms:
+        doc = json.loads(bom.read_text(encoding="utf-8"))
+        texts |= {x["licenseId"]: x["extractedText"] for x in doc.get("hasExtractedLicensingInfos", [])
+                  if "Commercial" not in x["licenseId"]}
+        for p in doc["packages"]:
+            if "Attribution" in p["name"] or p["name"].startswith("Bundled"):
+                parts.setdefault((p.get("licenseConcluded", ""), p.get("copyrightText", "")), set()).add(p["name"])
+    out.append("==== Kod innych autorów w Qt ====")
+    out += [f"\n{', '.join(sorted(names))}\nLicencja: {lic}\n{who}" for (lic, who), names in sorted(parts.items())]
+    out += [f"\n---- {name} ----\n{text}" for name, text in sorted(texts.items())]
+    same: dict[str, list[str]] = {}
+    ports = sorted((build / "vcpkg_installed/x64-windows-static-md/share").glob("*/copyright"))
+    if not ports:
+        sys.exit("brak licencji bibliotek vcpkg")
+    for file in ports:
+        if not file.parent.name.startswith(("vcpkg-", "catch2", "pkgconf")):  # tylko do budowania i testów
+            same.setdefault(file.read_text(encoding="utf-8", errors="replace"), []).append(file.parent.name)
+    for text, names in same.items():
+        out.append(f"\n==== {', '.join(names)} ====\n{text}")
+    for file in (*sorted(own.glob("*.txt")), *sorted((ROOT / "assets/brand/fonts").glob("*-OFL.txt")),
+                 ROOT / "client/ui/data/gog_saves-LICENSE.txt",
+                 ROOT / "server/data/releases-LICENSE.txt"):
+        out.append(f"\n==== {file.stem} ====\n{file.read_text(encoding='utf-8')}")
+    return "\n".join(out)
+
+
 def pack(build: Path, key_file: Path, out: Path) -> None:
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
     version = re.search(r"^CMAKE_PROJECT_VERSION:STATIC=(\d+\.\d+\.\d+)$", cache, re.M)[1]
@@ -104,6 +142,7 @@ def pack(build: Path, key_file: Path, out: Path) -> None:
         subprocess.run(["cmake", "--install", str(build), "--prefix", tmp, "--component", "klient"], check=True,
                        stdout=subprocess.DEVNULL)
         client = Path(tmp) / "klient"
+        (client / "LICENCJE.txt").write_text(licences(build), encoding="utf-8")
         files = sorted(p for p in client.rglob("*") if p.is_file())
         names = {p.relative_to(client).as_posix() for p in files}
         for must in ("es-client.exe", "es-launcher.exe", "es-extract.exe", "Qt6Core.dll", "vcruntime140.dll"):
@@ -127,6 +166,7 @@ def pack_server(build: Path, version: str, key: Ed25519PrivateKey, out: Path) ->
         subprocess.run(["cmake", "--install", str(build), "--prefix", tmp, "--component", "serwer"], check=True,
                        stdout=subprocess.DEVNULL)
         server = Path(tmp) / "serwer"
+        (server / "LICENCJE.txt").write_text(licences(build), encoding="utf-8")
         files = sorted(p for p in server.rglob("*") if p.is_file())
         names = {p.relative_to(server).as_posix() for p in files}
         for must in ("es-server.exe", "es-launcher.exe", "es-extract.exe", "es-imgdec.exe", "data/systems.json"):

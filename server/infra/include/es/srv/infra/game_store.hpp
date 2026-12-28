@@ -1,7 +1,7 @@
 #pragma once
 
 // Szczegóły gry poza listą biblioteki: metadane (`game_meta`), identyfikatory zewnętrzne
-// (`game_ext_ids`) i opisy (`descriptions`, `description_choice`), docs/db/server-schema.md „Biblioteka”.
+// (`game_ext_ids`) i opisy (`descriptions`), docs/db/server-schema.md „Biblioteka”.
 // `text_raw` jest tylko do diagnostyki i nigdy nie trafia do API; do klienta idą wyłącznie zsanityzowane
 // bloki (`blocks_json`, T-63).
 
@@ -50,9 +50,6 @@ public:
     // Języki wszystkich kont (`user_prefs`), bez powtórzeń.
     [[nodiscard]] DbResult<std::vector<std::string>> account_languages();
     // `nullopt` = wybór automatyczny.
-    [[nodiscard]] DbResult<void> set_description_choice(domain::Id game_id,
-                                                        std::optional<api::DescriptionSource> source);
-    [[nodiscard]] DbResult<std::optional<api::DescriptionSource>> description_choice(domain::Id game_id);
 
 private:
     Database* db_;

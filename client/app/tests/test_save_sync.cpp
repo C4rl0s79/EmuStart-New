@@ -184,6 +184,34 @@ TEST_CASE("6c-2: zaleglosci w tle, tylko zmienione gry", "[fast][client]") {
     CHECK(b.files().at("gra.srm") == "bez polaczenia");
 }
 
+TEST_CASE("8-82: serwer, ktory zgubil pliki zapisow, dostaje je przy nastepnym uruchomieniu",
+          "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    a.put("gra.srm", "poziom 5");
+    CHECK_FALSE(a.run());
+    const auto stored = [&f] {
+        std::vector<fs::path> out;
+        for (const auto& e : fs::recursive_directory_iterator(f.dir.path / "server" / "saves")) {
+            if (e.is_regular_file()) {
+                out.push_back(e.path());
+            }
+        }
+        return out;
+    };
+    const auto before = stored();
+    REQUIRE(before.size() == 1);
+    REQUIRE(fs::remove(before.front()));
+
+    app::SaveSync next(session, a.db);  // klient uruchomiony ponownie, zapis bez zmian
+    CHECK(next.catch_up(a.root, kGame.account, {}).value().done == 0);
+    CHECK(stored() == before);
+    Computer b(f, session, "b");
+    CHECK_FALSE(b.run());
+    CHECK(b.files().at("gra.srm") == "poziom 5");
+}
+
 TEST_CASE("6c-2: nazwy, ktorych Windows nie zapisze, nie ruszaja folderu gry", "[fast][client]") {
     Fixture f;
     app::Session session{enrolled(f), quick()};

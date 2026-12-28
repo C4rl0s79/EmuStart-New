@@ -375,8 +375,10 @@ Item {
             AppState.art.useSource("all")
             tryCompare(AppState.art, "count", 1)
             compare(AppState.art.refAt(0), "t_1080p/7.jpg")
+            verify(AppState.art.message.indexOf("nie przyjmuje klucza") < 0)  // 8-82: nie pyta drugi raz
             AppState.art.useSource("steamgriddb")
-            tryVerify(function () { return AppState.art.message.indexOf("prosi o przerwę") > 0 })
+            // Wskazany przez gracza serwis jest pytany od nowa.
+            tryVerify(function () { return AppState.art.message.indexOf("nie przyjmuje klucza") > 0 })
             compare(AppState.art.count, 0)
         }
 

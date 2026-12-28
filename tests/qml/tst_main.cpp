@@ -80,8 +80,8 @@ es::ui::ArtBrowser::Backend fake_art(const std::filesystem::path& dir) {
         if (game.title == "awaria") {
             return std::unexpected(app::ArtFail{});
         }
-        if (game.title == "Przerwa") {
-            return std::unexpected(app::ArtFail{app::ArtFail::Why::limited, std::chrono::seconds(60)});
+        if (game.title == "Przerwa") {  // 8-82: inny powód niż w rozpoznaniu zdradza drugie pytanie
+            return std::unexpected(app::ArtFail{app::ArtFail::Why::rejected});
         }
         return std::vector<app::ArtCandidate>{{"1", "Gra A", 1990}, {"2", "Gra B", {}}};
     };

@@ -65,8 +65,7 @@ std::expected<SavedDescription, ErrorCode> GameService::save_description(domain:
 }
 
 std::optional<api::GameDescription> GameService::pick_description(
-    const std::vector<infra::DescriptionRow>& rows, std::optional<api::DescriptionSource> choice,
-    const std::vector<std::string>& languages) const {
+    const std::vector<infra::DescriptionRow>& rows, const std::vector<std::string>& languages) const {
     // Porównanie po języku bez odmiany: `pt-BR` gracza pasuje do opisu `pt`.
     const auto rank_in = [](const std::vector<std::string>& list, std::string_view lang) {
         const auto base = [](std::string_view s) { return s.substr(0, s.find('-')); };
@@ -84,13 +83,8 @@ std::optional<api::GameDescription> GameService::pick_description(
             candidates.push_back(&r);
         }
     }
-    // Wybór administratora na początku, potem kolejność automatyczna; w obrębie źródła język z listy serwera.
+    // Kolejność źródeł; w obrębie źródła język z listy serwera.
     std::ranges::stable_sort(candidates, [&](const infra::DescriptionRow* a, const infra::DescriptionRow* b) {
-        const bool ca = choice && a->source == *choice;
-        const bool cb = choice && b->source == *choice;
-        if (ca != cb) {
-            return ca;
-        }
         if (a->source != b->source) {
             return domain::source_rank(a->source) < domain::source_rank(b->source);
         }
@@ -152,8 +146,7 @@ std::expected<std::optional<api::GameDetails>, ErrorCode> GameService::details(
     const auto meta = games_->meta(game_id);
     const auto ext = games_->ext_ids(game_id);
     const auto rows = games_->descriptions(game_id);
-    const auto choice = games_->description_choice(game_id);
-    if (!meta || !ext || !rows || !choice) {
+    if (!meta || !ext || !rows) {
         return std::unexpected(ErrorCode::internal);
     }
     out.meta = *meta;
@@ -173,7 +166,7 @@ std::expected<std::optional<api::GameDetails>, ErrorCode> GameService::details(
         }
         out.ext = std::move(e);
     }
-    out.description = pick_description(*rows, *choice, languages);
+    out.description = pick_description(*rows, languages);
     auto media = media_->game_media(game_id);
     if (!media) {
         return std::unexpected(ErrorCode::internal);

@@ -625,6 +625,13 @@ ClientResult<void> ArtSync::mark_searched(const Job& job, std::int64_t again) {
                  });
 }
 
+void ArtSync::keep_later(Pauses& known, const Pauses& more) {
+    for (const auto& [provider, until] : more) {
+        auto& kept = known[provider];
+        kept = std::max(kept, until);
+    }
+}
+
 // Następne zapytanie o grę; to, o co niedawno pytano, i wyłączeni dostawcy są pomijani.
 bool ArtSync::busy(const Job& job) {
     return job.identified.valid() || job.page.valid();
