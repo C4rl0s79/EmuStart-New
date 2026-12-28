@@ -618,7 +618,11 @@ void AdminState::showSection(const QString& section) {
         emit lastActionChanged();
         return;
     }
-    refresh(section);
+    if (section == QStringLiteral("igdb")) {  // strona pokazuje stan klucza i zadania
+        refresh(QStringLiteral("secrets"));
+        shown_ = QStringLiteral("jobs");
+    }
+    refresh(shown_);
     shown_tick_.start();
 }
 
@@ -1030,7 +1034,8 @@ void decorateOneJob(QVariantMap& j, const QHash<QString, QString>& titles) {
         target = target.mid(7);  // skan jednej platformy
     } else if (target.startsWith(QStringLiteral("variant:"))) {
         target = QStringLiteral("jednej gry");
-    } else if (j.value(QStringLiteral("kind")).toString() == QStringLiteral("rom_index")) {
+    } else if (j.value(QStringLiteral("kind")).toString() == QStringLiteral("rom_index") ||
+               j.value(QStringLiteral("kind")).toString() == QStringLiteral("description_resolve")) {
         target.clear();  // numer folderu albo „checksums”: nazwa zadania i faza mówią wszystko
     }
     if (!target.isEmpty()) {
@@ -1696,6 +1701,47 @@ void AdminState::deleteSecret(const QString& name) {
     }
     post([c = core_, n = *parsed] { c->act(c->client_->delete_secret(n), {"secrets"}); },
          QStringLiteral("deleteSecret:") + name);
+}
+
+void AdminState::saveIgdbKey(const QString& id, const QString& secret) {
+    if (id.trimmed().isEmpty() || secret.trimmed().isEmpty()) {
+        setMessage(QStringLiteral("Wpisz obie części klucza IGDB: Client ID i Client Secret."));
+        return;
+    }
+    post(
+        [c = core_, i = utf8(id.trimmed()), s = utf8(secret.trimmed())] {
+            auto r = c->client_->set_secret(api::SecretName::igdb_client_id, i);
+            if (r) {
+                r = c->client_->set_secret(api::SecretName::igdb_client_secret, s);
+            }
+            c->act(r, {"secrets", "jobs"});
+        },
+        QStringLiteral("saveIgdbKey"));
+}
+
+void AdminState::deleteIgdbKey() {
+    using N = api::SecretName;
+    std::vector<N> set;
+    for (const N n : {N::igdb_client_id, N::igdb_client_secret}) {
+        if (secrets_.value(QString::fromStdString(std::string(api::to_string(n)))).toBool()) {
+            set.push_back(n);
+        }
+    }
+    post(
+        [c = core_, set] {
+            for (const N n : set) {
+                c->act(c->client_->delete_secret(n), {"secrets"});
+            }
+        },
+        QStringLiteral("deleteIgdbKey"));
+}
+
+void AdminState::checkIgdb() {
+    post(
+        [c = core_] {
+            c->act(c->client_->start_job(api::ServerJobKind::description_resolve, "igdb"), {"jobs"});
+        },
+        QStringLiteral("checkIgdb"));
 }
 
 void AdminState::importGoogleJson(const QUrl& file) {

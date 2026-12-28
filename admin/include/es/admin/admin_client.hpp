@@ -52,7 +52,8 @@ public:
     [[nodiscard]] AdminResult<void> revoke_device(std::int64_t device_id);
 
     [[nodiscard]] AdminResult<std::vector<api::Job>> jobs();
-    [[nodiscard]] AdminResult<api::Job> start_job(api::ServerJobKind kind);
+    [[nodiscard]] AdminResult<api::Job> start_job(api::ServerJobKind kind,
+                                                  std::optional<std::string> target = {});
     [[nodiscard]] AdminResult<api::Job> job_action(std::int64_t job_id, api::ServerJobAction action);
     [[nodiscard]] AdminResult<void> purge_jobs(bool cancel_queued = false,
                                                std::optional<api::ServerJobKind> kind = std::nullopt);

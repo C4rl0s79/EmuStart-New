@@ -185,6 +185,9 @@ public:
     // Sekrety serwera (DPAPI): zapis (wartość nie trafia do lastAction ani komunikatów) i usunięcie.
     Q_INVOKABLE void saveSecret(const QString& name, const QString& value);
     Q_INVOKABLE void deleteSecret(const QString& name);
+    Q_INVOKABLE void saveIgdbKey(const QString& id, const QString& secret);  // obie części naraz
+    Q_INVOKABLE void deleteIgdbKey();
+    Q_INVOKABLE void checkIgdb();                         // rozpoznawanie gier od razu
     Q_INVOKABLE void importGoogleJson(const QUrl& file);  // zapis danych OAuth i zniszczenie pliku
     Q_INVOKABLE void reloadServer();
     Q_INVOKABLE void saveListen(const QString& address, int port);

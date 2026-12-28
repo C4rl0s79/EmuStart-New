@@ -24,7 +24,7 @@ Window {
         {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"},
         {key: "gogextras", label: "Extras GOG"}, {key: "updates", label: "Aktualizacje"},
         {key: "platforms", label: "Platformy"},
-        {key: "emulators", label: "Emulatory"}, {key: "bios", label: "BIOS-y"},
+        {key: "emulators", label: "Emulatory"}, {key: "bios", label: "BIOS-y"}, {key: "igdb", label: "Serie z IGDB"},
         {key: "backup", label: "Kopie"}]
     property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
     property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
@@ -36,7 +36,7 @@ Window {
     property bool confirmUpdate: false
 
     function count(key) {
-        if (key === "gog") return 0
+        if (key === "gog" || key === "igdb") return 0
         if (key === "updates") return AdminState.goggames.length
         return rowsFor(key).length
     }
@@ -52,6 +52,7 @@ Window {
     readonly property real pendingBytes: pendingExtras.reduce(function (s, x) { return s + Number(x.bytes) }, 0)
     function rowsFor(key) {
         if (key === "gog" || key === "updates") return []
+        if (key === "igdb") return AdminState.jobs.filter(function (j) { return j.kind === "description_resolve" })
         if (key === "jobs") {
             if (showAllJobs) return AdminState.jobs
             return AdminState.jobs.filter(function (j) {
@@ -107,6 +108,7 @@ Window {
         ListView {
             id: nav
             objectName: "nav"
+            clip: true  // przewinięte pozycje nie wchodzą pod logo
             anchors.top: logo.bottom
             anchors.topMargin: 20
             anchors.bottom: updateNote.top
@@ -625,6 +627,19 @@ Window {
             }
         }
 
+        IgdbPanel {
+            id: igdbPanel
+            objectName: "igdbPanel"
+            visible: root.sections[root.section].key === "igdb"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: heading.bottom
+            anchors.topMargin: 16
+            height: visible ? implicitHeight : 0
+            onDown: pages.itemAt(root.section).forceActiveFocus()
+            Keys.onEscapePressed: nav.forceActiveFocus()
+        }
+
         GogPage {
             id: gogPage
             objectName: "gogPage"
@@ -665,6 +680,7 @@ Window {
                               : modelData.key === "platforms" ? platformsBar
                               : modelData.key === "emulators" ? emulatorsBar
                               : modelData.key === "bios" ? biosBar
+                              : modelData.key === "igdb" ? igdbPanel
                               : modelData.key === "backup" ? backupPanel
                               : modelData.key === "jobs" ? jobsBar
                               : modelData.key === "settings" ? googleSecrets : heading).bottom
@@ -685,6 +701,8 @@ Window {
                           {key: "stateText", label: "Stan", width: 320}],
                     devices: [{key: "login", label: "Konto", width: 150}, {key: "name", label: "Urządzenie", width: 200},
                               {key: "state", label: "Stan", width: 100}, {key: "lastSeen", label: "Ostatnio", width: 160}],
+                    igdb: [{key: "stateText", label: "Stan", width: 130},
+                           {key: "progressText", label: "Sprawdzone gry", width: 240, bar: "fraction"}, {key: "note", label: "Uwagi", width: 520}],
                     jobs: [{key: "what", label: "Zadanie", width: 380}, {key: "stateText", label: "Stan", width: 130},
                            {key: "progressText", label: "Postęp", width: 240, bar: "fraction"}, {key: "note", label: "Uwagi", width: 420}],
                     settings: [{key: "key", label: "Ustawienie", width: 260}, {key: "text", label: "Opis", width: 430},
@@ -750,6 +768,7 @@ Window {
                              run: function () { AdminState.removeWeb(row.id, row.invite) }}]
         case "devices": return row.state === "active"
                         ? [{label: "UNIEWAŻNIJ", primary: false, run: function () { AdminState.revokeDevice(row.id) }}] : []
+        case "igdb":
         case "jobs":
             var a = []
             if (row.state === "queued" || row.state === "running" || row.state === "retry_wait")

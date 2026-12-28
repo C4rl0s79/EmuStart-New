@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-57 — klucz IGDB i postęp rozpoznawania w panelu
+
+- Nowa strona panelu „Serie z IGDB”: pola Client ID i Client Secret, zapis obu naraz, usunięcie po potwierdzeniu. Panel pokazuje tylko, czy klucz jest, nigdy jego wartość.
+- „SPRAWDŹ TERAZ” uruchamia rozpoznawanie od razu. Błędny klucz widać w kolumnie „Uwagi”.
+- Tabela na tej stronie: stan zadania, sprawdzone gry z paskiem, uwagi, wstrzymanie, wznowienie i anulowanie.
+- Podpis „Dane: IGDB.com i Wikidata”.
+
+Zakres systemowy: strona korzysta z istniejących tras sekretów i zadań, serwer się nie zmienia. Zapis klucza Google zostaje w Ustawieniach.
+
+Poprzednie wersje: `web/server.html` i `web/server.js` z EmustartNXT.
+
+- Pola klucza IGDB czyszczone po zapisie: przeniesione.
+- Pasek „sprawdzam X z Y” i ostatni błąd: przeniesione do tabeli.
+- Liczba gier w seriach: pominięte, wymaga nowej trasy serwera.
+- Klucze SteamGridDB i TheGamesDB na serwerze: pominięte, należą do gracza.
+
+U innych użytkowników: jedna nowa pozycja w menu panelu; bez klucza nic się nie zmienia.
+
 ### Plan: 8-56 — serwer rozpoznaje serie i daty gier w IGDB
 
 Decyzja użytkownika: IGDB działa po stronie serwera i podaje dane graczom. Ten krok obejmuje serie i daty premier; opisy, okładki, gry ze Steama i ekran w panelu są w następnych.

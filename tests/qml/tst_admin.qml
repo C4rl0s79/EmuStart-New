@@ -602,6 +602,42 @@ TestCase {
         win.section = 0
     }
 
+    function test_igdb_section() {
+        AdminState.setSection("secrets", [{name: "igdb_client_id", set: false}, {name: "igdb_client_secret", set: false}])
+        AdminState.setSection("jobs", [
+            {id: 5, kind: "description_resolve", target: "igdb", state: "running", done: 40, total: 100, next: 0, phase: "", error: ""},
+            {id: 4, kind: "gc", target: "", state: "completed", done: 1, total: 1, next: 0, phase: "", error: ""}])
+        win.section = win.sections.findIndex(function (s) { return s.key === "igdb" })
+        var id = findChild(win.contentItem, "igdbId"), secret = findChild(win.contentItem, "igdbSecret")
+        var save = findChild(win.contentItem, "igdbSave"), check = findChild(win.contentItem, "igdbCheck")
+        verify(!check.visible)
+        id.text = "syntetyczny"
+        save.activated()  // połowa klucza: nic nie wysyła i nie czyści pola
+        verify(AdminState.lastAction !== "saveIgdbKey")
+        compare(id.text, "syntetyczny")
+        secret.text = "sekret-testowy"
+        save.activated()
+        compare(AdminState.lastAction, "saveIgdbKey")
+        compare(id.text + secret.text, "")
+        AdminState.setSection("secrets", [{name: "igdb_client_id", set: true}, {name: "igdb_client_secret", set: true}])
+        verify(check.visible)
+        check.activated()
+        compare(AdminState.lastAction, "checkIgdb")
+        var table = findChild(win.contentItem, "table_igdb")
+        compare(table.rows.length, 1)  // tylko to zadanie
+        compare(table.rows[0].what, "Dane gier z IGDB")
+        compare(table.rows[0].progressText, "40 z 100")
+        if (Samples.shotDir() !== "") grabImage(win.contentItem).save(Samples.shotDir() + "/panel_igdb.png")
+        var del = findChild(win.contentItem, "igdbDelete")
+        del.activated()
+        verify(AdminState.lastAction !== "deleteIgdbKey")  // najpierw potwierdzenie
+        del.activated()
+        compare(AdminState.lastAction, "deleteIgdbKey")
+        AdminState.setSection("secrets", [])
+        AdminState.setSection("jobs", [])
+        win.section = 0
+    }
+
     function test_listen_address() {
         for (var i = 0; i < win.sections.length; ++i) if (win.sections[i].key === "settings") win.section = i
         AdminState.setSection("listen", [{address: "127.0.0.1", port: 8443, localOnly: true, addresses: ["127.0.0.1", "192.168.1.10"]}])
