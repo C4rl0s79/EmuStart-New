@@ -65,6 +65,7 @@ qt_add_qml_module(es_ui
     qml/MenuList.qml
     qml/MenuRow.qml
     qml/LibraryFilter.qml
+    qml/QueueMenu.qml
     qml/MoreMenu.qml
     qml/MotionImage.qml
     qml/PinDialog.qml

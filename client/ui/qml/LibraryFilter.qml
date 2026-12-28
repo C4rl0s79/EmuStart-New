@@ -12,6 +12,7 @@ MoreMenu {
     readonly property bool narrowed: library.activeFilters > 0 || library.search !== "" || (AppState.settings.show || "all") !== "all"
     readonly property int hiddenPlaces: AppState.systems.filter(function (s) { return !s.shown }).length
     property bool typing: false  // klawiatura ekranowa nad listą (TV; na pulpicie jest pole szukania)
+    property bool queueing: false
     readonly property bool searchable: AppState.tv
     readonly property int shift: searchable ? 1 : 0  // wiersz „Szukaj” przed filtrami
 
@@ -49,10 +50,12 @@ MoreMenu {
                         .concat(facets.map(function (f) { return {key: f.key, label: f.label, value: valueOf(f), opens: true} }))
                         .concat(narrowed ? [{key: "clear", label: "Resetuj widok"}] : [])
                         .concat(hiddenPlaces > 0 ? [{key: "hidden", label: "Ukryte platformy", value: "" + hiddenPlaces, opens: true}] : [])
+                        .concat([{key: "queue", label: "Kolejka pobierania", value: AppState.queue.length > 0 ? "" + AppState.queue.length : "pusta", opens: true}])
     onChosen: (key) => {
         if (key === "clear") { AppState.resetView(); current = 0; return }
         if (key === "hidden") { settingsRequested(); return }
         if (key === "search") { typing = true; return }
+        if (key === "queue") { queueing = true; return }
         if (!open) { enter(key); return }
         var f = facet
         if (f === "sort" || f === "show") AppState.setSetting("library." + f, key)
@@ -71,6 +74,17 @@ MoreMenu {
         current = row + shift
     }
 
+    Loader {
+        anchors.fill: parent
+        active: filter.queueing
+        focus: active
+        sourceComponent: QueueMenu {
+            size: filter.size
+            onDismissed: filter.queueing = false
+        }
+        onLoaded: item.forceActiveFocus()
+        onActiveChanged: if (!active) filter.forceActiveFocus()
+    }
     Loader {
         anchors.fill: parent
         active: filter.typing

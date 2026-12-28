@@ -38,6 +38,7 @@ FocusScope {
     readonly property alias sidebar: sidebar
     readonly property alias searchField: search
     property bool filterOpen: false
+    property bool queueOpen: false
     property var place: null  // miejsce na liście sprzed przeładowania
 
     function show(row) {
@@ -139,6 +140,24 @@ FocusScope {
         }
 
         Text {
+            id: queueLink
+            objectName: "queueLink"
+            anchors.bottom: settingsLink.top
+            anchors.bottomMargin: 12
+            x: 24
+            text: "Kolejka pobierania" + (AppState.queue.length > 0 ? "  (" + AppState.queue.length + ")" : "")
+            color: AppState.queue.length > 0 ? Theme.text : Theme.textMuted
+            font.family: Theme.bodyFont
+            font.pixelSize: 16
+            textFormat: Text.PlainText
+            MouseArea {
+                anchors.fill: parent
+                enabled: !AppState.tv
+                onClicked: page.queueOpen = true
+            }
+        }
+
+        Text {
             id: offlineNote
             objectName: "offlineNote"
             anchors.bottom: connectNow.top
@@ -158,7 +177,7 @@ FocusScope {
         ActionButton {
             id: connectNow
             objectName: "connectNow"
-            anchors.bottom: settingsLink.top
+            anchors.bottom: queueLink.top
             anchors.bottomMargin: visible ? 16 : 0
             x: 24
             height: visible ? implicitHeight : 0
@@ -536,6 +555,19 @@ FocusScope {
             Component.onCompleted: if (page.filterFacet !== "") enter(page.filterFacet)
             onDismissed: page.filterOpen = false
             onSettingsRequested: { page.filterOpen = false; page.settingsRequested("library") }
+        }
+        onLoaded: item.forceActiveFocus()
+        onActiveChanged: if (!active) filterButton.forceActiveFocus()
+    }
+
+    Loader {
+        anchors.fill: parent
+        z: 5
+        active: page.queueOpen
+        focus: active
+        sourceComponent: QueueMenu {
+            size: 18
+            onDismissed: page.queueOpen = false
         }
         onLoaded: item.forceActiveFocus()
         onActiveChanged: if (!active) filterButton.forceActiveFocus()
