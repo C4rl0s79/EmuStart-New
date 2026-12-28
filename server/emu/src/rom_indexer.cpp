@@ -911,8 +911,10 @@ std::expected<ScanStats, std::string> scan_rom_root(
 
     // Gry i wersje. Klucz wersji: system + ścieżka w katalogu systemu (z folderem kolekcji tłumaczeń).
     auto variant_by_key = db.prepare("SELECT id, root_id FROM rom_variants WHERE scan_key = ?1");
+    // CROSS JOIN ustala kolejność: najpierw plik. Inaczej SQLite bez statystyk przegląda przy każdej grze
+    // całą platformę (8-50).
     auto other_root_object = db.prepare(
-        "SELECT 1 FROM rom_files f JOIN rom_variants v ON v.id = f.variant_id "
+        "SELECT 1 FROM rom_files f CROSS JOIN rom_variants v ON v.id = f.variant_id "
         "WHERE f.object_id = ?1 AND v.system_id = ?2 AND v.root_id <> ?3 AND v.root_id < ?3 LIMIT 1");
     auto game_by_title = db.prepare(
         "SELECT g.id FROM rom_variants v JOIN games g ON g.id = v.game_id "
@@ -1191,7 +1193,8 @@ std::expected<ScanStats, std::string> scan_rom_root(
             return dir.empty() || rel.starts_with(dir + "/");
         };
         auto st = db.prepare(
-            "SELECT p.rel_path, EXISTS (SELECT 1 FROM rom_files f JOIN rom_variants v ON v.id = f.variant_id "
+            "SELECT p.rel_path, EXISTS (SELECT 1 FROM rom_files f CROSS JOIN rom_variants v ON v.id = "
+            "f.variant_id "
             "WHERE f.object_id = p.object_id AND v.system_id = ?3) FROM root_file_paths p "
             "WHERE p.root_id = ?1 AND p.seen_at < ?2");
         if (!st || !st->bind_int(1, root_id) || !st->bind_int(2, now_ms) || !st->bind_text(3, only)) {
@@ -1295,6 +1298,19 @@ std::expected<ScanStats, std::string> scan_rom_root(
         return std::unexpected("skan ROM-ów: commit");
     }
     return stats;
+}
+
+std::int64_t known_files(db::Database& db, std::int64_t root_id, std::string_view system_id) {
+    auto st = system_id.empty()
+                  ? db.prepare("SELECT COUNT(*) FROM root_file_paths WHERE root_id = ?1")
+                  : db.prepare(
+                        "SELECT COUNT(*) FROM rom_variants v JOIN rom_files f ON f.variant_id = v.id "
+                        "WHERE v.root_id = ?1 AND v.system_id = ?2");
+    if (!st || !st->bind_int(1, root_id) || (!system_id.empty() && !st->bind_text(2, system_id))) {
+        return 0;
+    }
+    const auto row = st->step();
+    return row && *row ? st->column_int(0) : 0;
 }
 
 std::expected<std::vector<RootSystemCount>, std::string> root_systems(db::Database& db,

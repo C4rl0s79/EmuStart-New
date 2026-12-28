@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-50 — skan ROM-ów nie blokuje serwera i pokazuje postęp
+
+Zgłoszenie użytkownika: indeksowanie ROM-ów widać tylko w oknie konsoli serwera, w panelu nie ma postępu.
+
+- Przyczyna: zapis skanu trzymał bazę, z której panel czyta postęp, a serwer odpowiada klientom. Dwa zapytania przeglądały przy każdej grze wszystkie wersje jej platformy, więc czas rósł z kwadratem liczby plików. Pomiar w wersji Release na 20 tysiącach plików: ponowny skan z 18,5 s do 1,0 s, pierwszy z 10,5 s do 1,8 s.
+- Oba zapytania zaczynają teraz od pliku. Wynik skanu się nie zmienia. Pilnuje tego test budżetu czasu.
+- Pasek i czas do końca: sumą jest liczba plików z poprzedniego skanu. Przy pierwszym skanie i po jej przekroczeniu widać samą liczbę znalezionych plików.
+- W panelu nazwa zadania nie pokazuje wewnętrznych numerów wersji i folderów.
+
+Zakres systemowy: sprawdzone plany wszystkich zapytań skanu na kopii prawdziwej bazy; wadliwe były te dwa.
+
+Poprzednie wersje: `emustart/scanner.py` starego EmuStartu.
+
+- Postęp liczony platformami („Skanuję … 3 z 40”): pominięte, bo platformy różnią się wielkością tysiąckrotnie; pliki dają uczciwszy pasek.
+- Skan bez blokowania reszty programu: przeniesione, do ułamka dawnego czasu blokady.
+
+U innych użytkowników: zysk rośnie z wielkością kolekcji. Bez zmian w ustawieniach i bazie.
+
 ### Plan: 8-49 — aktualizacje GOG bez pobierania i skan folderu ROM-ów
 
 Zgłoszenia użytkownika: kilka gier GOG jest w całości na serwerze, ale stale widnieją na liście do aktualizacji i nie ma ich w kliencie; pomagała tylko aktualizacja z zakładki „Gry GOG”. Osobno: jak przeskanować bibliotekę po dodaniu folderu z nową platformą.

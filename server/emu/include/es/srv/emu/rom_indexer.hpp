@@ -40,6 +40,10 @@ struct RomFileHashes {
 // Jeden odczyt pliku: liczy CRC32, SHA-1, SHA-256 całości oraz SHA-256 chunków 1 MiB.
 [[nodiscard]] std::expected<RomFileHashes, std::string> hash_file_once(const std::filesystem::path& path);
 
+// Ile plików znał poprzedni skan folderu albo jednej jego platformy: miara postępu następnego (8-50).
+// 0 = jeszcze nieskanowany.
+[[nodiscard]] std::int64_t known_files(db::Database& db, std::int64_t root_id, std::string_view system_id);
+
 struct RootSystemCount {
     std::string system_id;
     std::uint64_t games = 0;

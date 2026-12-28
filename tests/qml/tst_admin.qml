@@ -713,6 +713,19 @@ TestCase {
         AdminState.setSection("jobs", [])
     }
 
+    // 8-50: skan ROM-ów bez wewnętrznych numerów w nazwie.
+    function test_rom_scan_names() {
+        var names = {"variant:77": "Indeksowanie ROM-ów jednej gry", "system:snes": "Indeksowanie ROM-ów snes",
+                     "5": "Indeksowanie ROM-ów", "checksums": "Indeksowanie ROM-ów", "": "Indeksowanie ROM-ów"}
+        for (var target in names) {
+            AdminState.setSection("jobs", [{id: 1, kind: "rom_index", state: "running", done: 5, total: 10,
+                                            phase: "scan", target: target, next: 0}])
+            compare(AdminState.jobs[0].what, names[target])
+            compare(AdminState.current.fraction, 0.5)
+        }
+        AdminState.setSection("jobs", [])
+    }
+
     function test_jobs_filter_purge_and_updates_tab() {
         AdminState.setSection("jobs", [
             {id: 10, kind: "gog_ingest", state: "queued", done: 0, total: 0, phase: ""},
