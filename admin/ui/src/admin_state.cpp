@@ -1028,6 +1028,10 @@ void decorateOneJob(QVariantMap& j, const QHash<QString, QString>& titles) {
     QString target = j.value(QStringLiteral("target")).toString();
     if (target.startsWith(QStringLiteral("system:"))) {
         target = target.mid(7);  // skan jednej platformy
+    } else if (target.startsWith(QStringLiteral("variant:"))) {
+        target = QStringLiteral("jednej gry");
+    } else if (j.value(QStringLiteral("kind")).toString() == QStringLiteral("rom_index")) {
+        target.clear();  // numer folderu albo „checksums”: nazwa zadania i faza mówią wszystko
     }
     if (!target.isEmpty()) {
         const QString title = titles.value(target);

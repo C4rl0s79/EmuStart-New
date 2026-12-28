@@ -981,12 +981,16 @@ struct Server::Impl {
             return {app::JobOutcome::done};
         }
         const auto [rid, rpath] = roots[idx];
-        std::ignore = c.set_progress(0, 0, "scan");
+        // Suma z poprzedniego skanu daje pasek i czas do końca; po jej przekroczeniu (nowe pliki) sama
+        // liczba.
+        const std::int64_t before = emu::known_files(db, rid, only);
+        std::ignore = c.set_progress(0, before, "scan");
         const auto res = emu::scan_rom_root(
             db, rid, common::path_of(rpath), systems, now(),
-            [&c](std::uint64_t seen) {
+            [&c, before](std::uint64_t seen) {
+                const auto n = static_cast<std::int64_t>(seen);
                 app::DbLock::relocked(
-                    [&] { std::ignore = c.set_progress(static_cast<std::int64_t>(seen), 0, "scan"); });
+                    [&] { std::ignore = c.set_progress(n, n < before ? before : 0, "scan"); });
             },
             [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); }, only);
         if (!res) {

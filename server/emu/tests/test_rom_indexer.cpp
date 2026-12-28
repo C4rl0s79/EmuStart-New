@@ -546,3 +546,21 @@ TEST_CASE("8-31: skan platformy po przeniesieniu folderu, wspolne pliki i nieczy
     REQUIRE(scan_rom_root(db, 1, t.dir, systems, 6000).has_value());
     CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id = 'mame'") == 1);
 }
+
+// 8-50: zapytanie w złej kolejności przeglądało przy każdej grze całą platformę (18 s, teraz ok. 1 s).
+TEST_CASE("Budzet: ponowny skan 20 tys. plikow jednej platformy", "[budget]") {
+    const Tree t("es-rom-scan-budget");
+    for (int i = 0; i < 20'000; ++i) {
+        t.file("snes/Gra numer " + std::to_string(i) + " (USA).sfc");
+    }
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'test')").has_value());
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 1000).has_value());
+    CHECK(known_files(db, 1, "") == 20'000);
+    CHECK(known_files(db, 1, "snes") == 20'000);
+    CHECK(known_files(db, 1, "nes") == 0);
+    const auto start = GetTickCount64();
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 2000).has_value());
+    CHECK(GetTickCount64() - start < 10'000);
+}
