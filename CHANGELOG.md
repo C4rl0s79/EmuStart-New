@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-51 — kafelki serii bez powtórzeń
+
+Zgłoszenie użytkownika: gry „Tales of” powinny stać razem. Decyzja: kafelek, który cały stoi już wewnątrz większego, nie pojawia się drugi raz na górze listy.
+
+- Kafelek z góry listy znika z niej tylko wtedy, gdy większy ma wszystkie jego gry i pokazuje kafelek o tej samej nazwie. W większym zostaje bez zmian.
+- Związek zapisany w źródle przy innej pisowni nazwy nie wkłada już dużej marki pod mniejszą od niej serię, a ujednolicenie pisowni nie zamyka pętli.
+- Seria z jedną grą idzie do swojej marki także wtedy, gdy inne wydania tej gry mają serię zgadniętą z tytułu. Bez tego gra nie byłaby na żadnej liście serii.
+
+Zakres systemowy: porównane całe drzewo serii przed i po na kopii prawdziwej biblioteki. Żadna gra nie znikła z serii, zmieniły się tylko kafelki powtórzone i zapętlone oraz te, do których doszły gry spoza list.
+
+Poprzednie wersje: `deck/series_order.py` i `deck/library.py` z PyLinksDeck.
+
+- Jedna seria na grę, najpierw franczyza: pominięte, bo tutaj serie mają poziomy i gra może być w kilku.
+- Kolejność według premiery oryginału: przeniesiona wcześniej, bez zmian.
+- Ręczne przesuwanie gier w serii: pominięte, poza zakresem tej poprawki.
+
+U innych użytkowników: reguły nie zawierają żadnych nazw. Bez zmian w ustawieniach i bazie.
+
 ### Plan: 8-50 — skan ROM-ów nie blokuje serwera i pokazuje postęp
 
 Zgłoszenie użytkownika: indeksowanie ROM-ów widać tylko w oknie konsoli serwera, w panelu nie ma postępu.

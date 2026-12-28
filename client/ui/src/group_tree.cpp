@@ -216,6 +216,22 @@ std::vector<api::GameSeries> one_spelling(std::vector<api::GameSeries> all) {
             used[key_of(name)].try_emplace(name);
         }
     }
+    // Gry z biblioteki przy każdej nazwie, bez względu na pisownię.
+    std::unordered_map<std::string, int> own;
+    for (const api::GameSeries& s : all) {
+        if (!s.target.starts_with(kSeries)) {
+            std::set<std::string> names;
+            for (const std::string& name : s.series.value_or(Names{})) {
+                names.insert(key_of(name));
+            }
+            for (const std::string& name : s.groups) {
+                names.insert(key_of(name));
+            }
+            for (const std::string& name : names) {
+                ++own[name];
+            }
+        }
+    }
     std::unordered_map<std::string, std::string> best;
     for (const auto& [key, names] : used) {
         // „X (Koei)” tylko wtedy, gdy nikt nie pisze samego „X”.
@@ -233,6 +249,16 @@ std::vector<api::GameSeries> one_spelling(std::vector<api::GameSeries> all) {
         names = std::move(out);
     };
     for (api::GameSeries& s : all) {
+        if (s.series && s.target.starts_with(kSeries)) {
+            // Związek zapisany przy innej pisowni dotyczy małej grupy o tej samej nazwie („marvel” z trzema
+            // grami): dużej marki nie wkłada pod mniejszą od niej serię.
+            const std::string child = s.target.substr(kSeries.size());
+            const std::string& key = key_of(child);
+            std::erase_if(*s.series, [&](const std::string& p) {
+                const std::string& parent = key_of(p);
+                return (best[key] != child || best[parent] != p) && own[parent] > 0 && own[parent] < own[key];
+            });
+        }
         if (s.series) {
             rename(*s.series);
         }
@@ -243,6 +269,22 @@ std::vector<api::GameSeries> one_spelling(std::vector<api::GameSeries> all) {
             if (s.series) {
                 std::erase(*s.series, name);
             }
+        }
+    }
+    // Jedna pisownia potrafi zamknąć pętlę („X” → „X RPG” → „X video games”): zostaje większa nad mniejszą.
+    Links up;
+    for (const api::GameSeries& s : all) {
+        if (s.series && s.target.starts_with(kSeries)) {
+            up[s.target.substr(kSeries.size())].append_range(*s.series);
+        }
+    }
+    Ancestors above(up);
+    for (api::GameSeries& s : all) {
+        if (s.series && s.target.starts_with(kSeries)) {
+            const std::string name = s.target.substr(kSeries.size());
+            std::erase_if(*s.series, [&](const std::string& p) {
+                return above.of(p).contains(name) && own[key_of(p)] < own[key_of(name)];
+            });
         }
     }
     return all;
@@ -560,6 +602,7 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
         Ancestors above(up);
         const Sizes sizes(games, above);
         std::map<std::string, std::pair<int, std::map<std::string, int>>> votes;
+        std::map<std::string, int> sure;  // głosy gier o serii od dostawcy
         for (const Placed& g : games) {
             std::set<std::string> tops;
             for (const std::string& name : g.series) {
@@ -576,6 +619,7 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
             for (const std::string& top : tops) {
                 auto& [all, by_world] = votes[top];
                 ++all;
+                sure[top] += g.guessed ? 0 : 1;
                 for (const std::string& w : worlds) {
                     if (w != top && !above.of(w).contains(top)) {
                         ++by_world[w];
@@ -584,8 +628,11 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
             }
         }
         for (const auto& [top, vote] : votes) {
+            // Seria jednej gry nie ma kafla: bez marki znikłaby z list, więc wydania o serii zgadniętej z
+            // tytułu nie są tu głosem przeciw.
+            const int all = sizes.of(top) == 1 ? sure[top] : vote.first;
             for (const auto& [world, n] : vote.second) {
-                if (n * 2 >= vote.first && !sizes.narrower(world, top)) {
+                if (n * 2 >= all && !sizes.narrower(world, top)) {
                     up[top].push_back(world);
                 }
             }
@@ -639,6 +686,61 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
     }
     for (const auto& [name, node] : nodes_.front().children) {
         drop_unproven(node, guessed);
+    }
+    drop_repeated();
+}
+
+// Kafel z samej góry, który ze wszystkimi swoimi grami stoi też wewnątrz innego, zostaje tylko tam (8-51).
+void GroupTree::drop_repeated() {
+    struct Top {
+        std::string name;
+        std::string shown;
+        std::vector<int> games;
+        std::set<std::string> inside;  // nazwy kafli widocznych na dalszych poziomach
+    };
+    const Rules all{
+        .shown = [](int) { return true; }, .found = {}, .named = [](const std::string&) { return false; }};
+    const auto games_of = [&](int node) {
+        std::vector<int> out;
+        collect(node, true, all, out);
+        unique(out);
+        return out;
+    };
+    // Kafel z jedyną podgrupą od razu ją otwiera i nosi jej nazwę.
+    const auto shown = [&](int node) {
+        while (at(node).games.empty() && at(node).children.size() == 1) {
+            node = at(node).children.begin()->second;
+        }
+        return at(node).name;
+    };
+    std::vector<Top> tops;
+    for (const auto& [name, node] : nodes_.front().children) {
+        Top top{name, shown(node), games_of(node), {}};
+        if (one_game(top.games)) {
+            continue;  // to nie kafel
+        }
+        std::vector<int> queue{node};
+        while (!queue.empty()) {
+            const int n = queue.back();
+            queue.pop_back();
+            for (const auto& [child, id] : at(n).children) {
+                if (!one_game(games_of(id))) {
+                    top.inside.insert(shown(id));
+                    queue.push_back(id);
+                }
+            }
+        }
+        tops.push_back(std::move(top));
+    }
+    // Od najmniejszego i tylko względem tych, które zostają: z dwóch powtórzeń zawsze zostaje jedno.
+    std::ranges::stable_sort(tops, {}, [](const Top& t) { return t.games.size(); });
+    for (std::size_t i = 0; i < tops.size(); ++i) {
+        const Top& t = tops[i];
+        if (std::any_of(tops.begin() + static_cast<std::ptrdiff_t>(i) + 1, tops.end(), [&](const Top& o) {
+                return o.inside.contains(t.shown) && std::ranges::includes(o.games, t.games);
+            })) {
+            nodes_.front().children.erase(t.name);
+        }
     }
 }
 
