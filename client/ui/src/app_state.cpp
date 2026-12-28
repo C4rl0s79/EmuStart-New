@@ -424,6 +424,7 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
     connect(core_, &ClientCore::saveConflict, this, &AppState::setSaveConflict);
     connect(core_, &ClientCore::savesLoaded, this, &AppState::setSaves);
     connect(core_, &ClientCore::emuSettingsLoaded, this, &AppState::setEmuSettings);
+    connect(core_, &ClientCore::exportChanged, this, &AppState::setBatocera);
     connect(core_, &ClientCore::systemEmulatorsLoaded, this, &AppState::setSystemEmulators);
     connect(core_, &ClientCore::playEnded, this, &AppState::playEnded);
     connect(core_, &ClientCore::jobProgress, this, &AppState::setJobProgress);
@@ -778,6 +779,26 @@ void AppState::chooseVersion(const QString& gameId, const QString& key) {
 
 void AppState::chooseEmulator(const QString& gameId, const QString& key) {
     post([c = core_, gameId, key] { c->chooseEmulator(gameId, key); });
+}
+
+void AppState::setBatocera(const QVariantMap& state) {
+    batocera_ = state;
+    emit batoceraChanged();
+}
+
+void AppState::planExport(const QString& favorites) {
+    if (!batocera_.contains(QStringLiteral("running"))) {
+        setBatocera({});
+    }
+    post([c = core_, games = library_.favoriteGames(favorites)] { c->planExport(games); });
+}
+
+void AppState::startExport() {
+    post([c = core_] { c->startExport(); });
+}
+
+void AppState::stopExport() {
+    core_->stopExport();
 }
 
 void AppState::openSystemEmulators() {

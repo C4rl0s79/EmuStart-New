@@ -891,6 +891,68 @@ ClientResult<void> PackageInstaller::install(const std::string& package_id, cons
     }
 }
 
+ClientResult<std::vector<mf::File>> PackageInstaller::rom_files(const std::string& package_id,
+                                                                const InstallOptions& options) {
+    auto r = resolve(*session_, root_, package_id, {}, options);
+    if (!r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    if (r->versions.empty()) {
+        return fail(ClientErrc::protocol, kBadListing);
+    }
+    return std::move(r->manifest.files);
+}
+
+ClientResult<fs::path> PackageInstaller::fetch_rom(const std::string& package_id, const fs::path& staging,
+                                                   const InstallOptions& options) {
+    auto r = resolve(*session_, root_, package_id, {}, options);
+    if (!r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    if (r->versions.empty()) {
+        return fail(ClientErrc::protocol, kBadListing);
+    }
+    // Inna wersja plików na serwerze = inny folder, więc wznowienie nigdy nie skleja dwóch wersji.
+    const fs::path dir = staging / crypto::to_hex(r->index_sha).substr(0, 32);
+    Progress progress{0, r->manifest.size};
+    if (auto space = check_space(dir, with_reserve(r->manifest.size)); !space) {
+        return std::unexpected(std::move(space.error()));
+    }
+    for (std::size_t i = 0; i < r->manifest.files.size(); ++i) {
+        mf::File& f = r->manifest.files[i];
+        const fs::path file = file_in(dir, f.path);
+        std::error_code ec;
+        if (fs::exists(file, ec)) {
+            progress.done += f.size;
+            continue;
+        }
+        fs::path tmp = file;
+        tmp += ".es-part";
+        fs::path mark = file;
+        mark += ".es-new";
+        ChunkResume resume;
+        if (std::ifstream in(mark, std::ios::binary); in) {
+            resume.bitmap.assign(std::istreambuf_iterator<char>(in), {});
+        }
+        resume.save = [&](const std::vector<std::uint8_t>& state) {
+            std::ofstream(mark, std::ios::binary | std::ios::trunc)
+                .write(reinterpret_cast<const char*>(state.data()),  // NOLINT: bajty
+                       static_cast<std::streamsize>(state.size()));
+        };
+        if (auto got =
+                download_rom(*session_, package_id, r->versions[i], f, tmp, dir, options, progress, resume);
+            !got) {
+            return std::unexpected(std::move(got.error()));
+        }
+        fs::rename(tmp, file, ec);
+        if (ec) {
+            return fail(ClientErrc::disk, common::error_text(ec));
+        }
+        fs::remove(mark, ec);
+    }
+    return dir;
+}
+
 ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
                                                   const std::string& requested_dir,
                                                   const mf::Selection& selection,

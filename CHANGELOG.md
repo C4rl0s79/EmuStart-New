@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-71 — Eksport ulubionych do Batocery
+
+Ulubione gry z ROM-ów trafiają do folderu `Export\Batocera` w układzie Batocery. Wystarczy skopiować go na jej udział.
+
+- Pozycja „Eksportuj do Batocery” jest w opcjach „Ulubionych”: prawy przycisk albo F2 na pulpicie, X w TV.
+- Najpierw widać liczbę gier, ile trzeba pobrać i ile jest miejsca. Eksport rusza dopiero po potwierdzeniu.
+- Gry zainstalowane nie zajmują miejsca drugi raz. Brakujące pobierają się prosto do eksportu, bez instalowania.
+- Eksportuje się tylko wydanie wybrane przez gracza albo domyślne.
+- Gra na kilku płytach dostaje listę `.m3u`, dzięki czemu Batocera pokazuje ją raz.
+- Archiwa, których Batocera nie czyta w danym systemie, są rozpakowywane.
+- Do folderu `bios` trafiają pliki systemowe eksportowanych konsol, pod nazwami, których szuka Batocera.
+- Eksport działa w tle, ustępuje grze i po przerwaniu dokańcza resztę.
+
+Zakres systemowy: wszystkie systemy EmuStartu z jednej tabeli folderów, formatów i plików systemowych. GOG i Steam są pomijane.
+
+Poprzednie wersje: `emustart/launcher.py` i `emustart/emulators.py` z EmustartNXT. Eksport do Batocery: brak odpowiednika, szukane w `EmustartNXT/emustart`, `EmustartNXT/lumen`, `PyLinksWeb` i `Emustart`.
+
+- Lista płyt `.m3u` z nazwą gry: przeniesiona, w eksporcie z nazwami względnymi zamiast pełnych ścieżek.
+- Rozpakowanie archiwum, gdy emulator go nie czyta: przeniesione, według formatów Batocery.
+- Kopiowanie gry do folderu tymczasowego: pominięte, eksport układa pliki od razu w miejscu docelowym.
+
+U innych użytkowników: nie wymaga Batocery w sieci ani żadnych ustawień. Pliki systemowe są tylko te, które ma serwer.
+
 ### Plan: 8-70 — Poprawianie opisu gry
 
 Administrator wskazuje na stronie gry właściwą grę w bazie opisów. Poprawka działa u wszystkich graczy.

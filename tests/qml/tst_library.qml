@@ -1288,6 +1288,27 @@ TestCase {
         verify(!page.grid.itemAtIndex(0).children[0].badge)
     }
 
+    // 8-71: ulubione mają w opcjach tylko eksport; start dopiero po pokazaniu rozmiaru.
+    Component { id: favoritesMenu; PlatformMenu { width: 1280; height: 720; platform: "fav:all"; label: "Ulubione" } }
+    function test_favorites_export_menu() {
+        var page = favoritesMenu.createObject(tc)
+        var menu = findChild(page, "platformMenu")
+        compare(menu.items.map(function (i) { return i.key }), ["batocera"])
+        menu.chosen("batocera")
+        tryVerify(function () { menu = findChild(page, "batoceraMenu"); return menu !== null })
+        AppState.batocera = {}
+        compare(menu.items.map(function (i) { return i.key }), ["close"])
+        AppState.batocera = {games: 3, missing: 2, bytes: 2.5e9, skipped: 1, drive: "D:", free: 9e9, fits: true, dir: "D:/x"}
+        compare(menu.items.map(function (i) { return i.key }), ["start", "close"])
+        verify(menu.note.indexOf("Do pobrania: 2 (2,5 GB)") >= 0, menu.note)
+        AppState.batocera = {games: 3, missing: 2, bytes: 2.5e9, skipped: 0, drive: "D:", free: 1e9, fits: false, dir: "D:/x"}
+        compare(menu.items.map(function (i) { return i.key }), ["close"])
+        AppState.batocera = {running: true}
+        compare(menu.items.map(function (i) { return i.key }), ["stop"])
+        AppState.batocera = {}
+        page.destroy()
+    }
+
     // 8-31: opcje platformy z listy platform (X) i prawym przyciskiem na pulpicie; emulator wybiera gracz.
     function test_platform_options() {
         AppState.systemEmulators = {items: [{id: "snes", label: "Super Nintendo", choice: "", options: [

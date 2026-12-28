@@ -586,6 +586,18 @@ QString LibraryModel::crumbs() const {
     return names.join(QStringLiteral(" › "));
 }
 
+QStringList LibraryModel::favoriteGames(const QString& key) const {
+    QStringList out;
+    const QString family = key.sliced(std::min(key.size(), kFavorites.size()));
+    for (const api::LibraryItem& g : items_) {
+        if ((family.isEmpty() || family == family_key(g)) &&
+            collections_by_game_.value(qs(g.id)).contains(kFavoriteName)) {
+            out.push_back(qs(g.id));
+        }
+    }
+    return out;
+}
+
 QVariantList LibraryModel::collectionChoices(const QString& gameId) const {
     const std::string id = gameId.toStdString();
     std::map<QString, std::pair<QString, bool>> found;
