@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-58 — serie i daty gier ze Steama z serwera
+
+Decyzja użytkownika: klient może podać serwerowi numer i tytuł gry ze Steama, a serwer odsyła serię i datę, jeśli ma je z IGDB.
+
+- Nowa trasa `POST /me/series/lookup`: do 100 gier w pytaniu, odpowiedź tylko o te gry. Inni gracze nie widzą cudzych gier ze Steama.
+- Nieznane tytuły trafiają na początek kolejki zadania „Dane gier z IGDB”. Dopóki serwer pracuje, klient pyta ponownie co minutę.
+- Bez klucza na serwerze tytuły czekają, a klient szuka tak jak dotąd.
+- Odpowiedź serwera nie kasuje znanej serii: sama data uzupełnia tylko datę, „brak serii” niczego nie zmienia.
+- Kolejka bierze na przemian gry ze Steama i z biblioteki, a po błędzie IGDB czeka na swój termin. Tytuł ma najwyżej 8 nazw rozdzielonych „ / ”.
+- Migracja 36: tabela `igdb_titles`, najwyżej 20 000 tytułów, najdawniej pytane ustępują.
+
+Zakres systemowy: wspólne reguły `libs/catalog`, to samo zadanie i ta sama kolejka co ROM-y i GOG. Uruchamianie i instalacja gier Steam bez zmian.
+
+Poprzednie wersje: `emustart/igdbseries.py` (`lookup`) i `emustart/remote.py` (`series_post`) z EmustartNXT.
+
+- Klient dosyła tytuły gier ze Steama, serwer oddaje znane, resztę kolejkuje na początku: przeniesione.
+- Klucz po numerze sklepu, tytuł zapasowo: przeniesione.
+- Wspólna lista wszystkich gier Steam dla każdego klienta: pominięte, odpowiedź dostaje tylko pytający.
+
+U innych użytkowników: działa po wpisaniu klucza IGDB na serwerze; bez niego nic się nie zmienia.
+
 ### Plan: 8-57 — klucz IGDB i postęp rozpoznawania w panelu
 
 - Nowa strona panelu „Serie z IGDB”: pola Client ID i Client Secret, zapis obu naraz, usunięcie po potwierdzeniu. Panel pokazuje tylko, czy klucz jest, nigdy jego wartość.

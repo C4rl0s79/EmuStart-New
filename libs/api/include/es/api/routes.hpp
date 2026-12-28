@@ -43,6 +43,7 @@
     R(putArtChoices, put, "/me/art-choices", bearer, any_role, any_network, 262144) \
     R(getSeries, get, "/me/series", bearer, any_role, any_network, 0) \
     R(putSeries, put, "/me/series", bearer, any_role, any_network, 262144) \
+    R(lookupSeries, post, "/me/series/lookup", bearer, any_role, any_network, 262144) \
     R(getCollections, get, "/me/collections", bearer, any_role, any_network, 0) \
     R(putCollections, put, "/me/collections", bearer, any_role, any_network, 262144) \
     R(getAccountSettings, get, "/me/settings", bearer, any_role, any_network, 0) \

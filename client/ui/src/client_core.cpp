@@ -499,6 +499,18 @@ void ClientCore::openAccount() {
     art_timer_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     art_timer_->setSingleShot(true);
     connect(art_timer_, &QTimer::timeout, this, &ClientCore::artSlice);
+    steam_timer_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
+    steam_timer_->setSingleShot(true);
+    connect(steam_timer_, &QTimer::timeout, this, [this] {
+        if (!link_ || !online_) {
+            return;
+        }
+        series_due_ = art_due_ = true;
+        if (!art_busy_ && !art_timer_->isActive()) {
+            art_over_ = !art_;  // same serie, bez nowej rundy grafik
+            art_timer_->start(0);
+        }
+    });
     pump_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pump_->setInterval(250);
     connect(pump_, &QTimer::timeout, this, &ClientCore::pumpEvents);
@@ -2096,6 +2108,9 @@ void ClientCore::seriesStep(const SeriesRun::Step& s) {
     series_step_ = s;
     if (s.over) {
         series_.reset();
+        if (s.waiting && !s.rejected && s.errors.empty()) {
+            steam_timer_->start(std::chrono::minutes(1));
+        }
         if (!art_ && !s.nothing) {
             emit jobFinished(true, {});
         }

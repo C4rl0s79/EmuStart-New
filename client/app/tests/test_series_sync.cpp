@@ -228,3 +228,71 @@ TEST_CASE("8-52: gra Steam szukana bez klucza IGDB jest pytana od razu, gdy kluc
     now += 31 * kDay;
     CHECK_FALSE(sync(a, true).begin().value());
 }
+
+TEST_CASE("8-58: serie gier Steam z serwera, tylko dla pytajacego", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    auto db = infra::open_client_db(f.dir.path / "a.sqlite").value();
+    std::vector<es::api::LibraryItem> games;
+    for (const char* id : {"steam:7", "steam:8", "steam:9"}) {
+        es::api::LibraryItem game;
+        game.id = id;
+        game.source = es::api::GameSource::steam;
+        game.title = game.sort_title = std::string("Gra ") + id;
+        games.push_back(game);
+    }
+    REQUIRE(infra::LibraryCache(db).set_steam(games).value());
+    const auto sync = [&](bool igdb) { return app::SeriesSync(session, db, igdb, [] { return kNow; }); };
+    auto first = sync(true);
+    CHECK(first.begin().value());
+    CHECK(first.batch().size() == 3);
+    CHECK_FALSE(first.waiting());  // serwer bez klucza IGDB
+
+    auto sdb = open_server_db(f);
+    CHECK(sdb.query_text("SELECT group_concat(title, ', ') FROM igdb_titles").value() ==
+          "Gra steam:7, Gra steam:8, Gra steam:9");
+    // Wynik zadania serwera: seria, sama data i „brak serii”.
+    REQUIRE(sdb.execute("INSERT INTO game_series(user_id, target, series, grps, released) VALUES"
+                        "(0, 'steam:7', '[\"Seria\"]', '[\"Marka\"]', 100), (0, 'steam:8', '[]', '[]', 200),"
+                        "(0, 'steam:9', '[]', '[]', 0)")
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO series(target, manual, series, grps, released) VALUES"
+                       "('steam:8', 0, '[\"Z Wikidaty\"]', '[]', 5), ('steam:9', 0, '[\"Znana\"]', '[]', 6)")
+                .has_value());
+    auto second = sync(true);
+    REQUIRE(second.begin().value());
+    CHECK(second.batch().size() == 2);  // rozpoznanej przez serwer klient już nie szuka
+    const auto row = [&](const char* game) {
+        auto s = db.prepare("SELECT series || grps || released FROM series WHERE target = ?1 AND manual = 0");
+        REQUIRE((s && s->bind_text(1, game) && s->step().value()));
+        return s->column_text(0);
+    };
+    CHECK(row("steam:7") == R"(["Seria"]["Marka"]100)");
+    CHECK(row("steam:8") == R"(["Z Wikidaty"][]200)");
+    CHECK(row("steam:9") == R"(["Znana"][]6)");
+
+    // Same grupy z serwera nie kasują serii, a sama data nie blokuje serii znalezionej bez klucza.
+    REQUIRE(sdb.execute("UPDATE game_series SET grps = '[\"Marka\"]' WHERE target = 'steam:9'").has_value());
+    REQUIRE(db.execute("DELETE FROM series WHERE target = 'steam:8'").has_value());
+    auto keyless = sync(false);
+    REQUIRE(keyless.begin().value());
+    CHECK(row("steam:9") == R"(["Znana"]["Marka"]6)");
+    CHECK(row("steam:8") == "[][]200");
+    app::SeriesFound found;
+    found.games.resize(1);
+    found.games[0] = {"steam:8", "", "", {"Z Wikidaty"}, {}, 0};
+    REQUIRE_OK(keyless.save(found));
+    CHECK(row("steam:8") == R"(["Z Wikidaty"][]200)");
+
+    // Wspólna lista zmian nie zdradza gier Steam innych graczy.
+    auto res =
+        session.send(net::Request{boost::beast::http::verb::get, "/api/v1/me/series", {}, std::nullopt});
+    REQUIRE(res);
+    CHECK(res->body().find("steam:") == std::string::npos);
+    // Zgłoszenie klienta nie zmienia wyniku serwera.
+    const es::api::GameSeriesReport fake{{{"steam:7", Names{"Obca"}, {}, 1, false}}};
+    REQUIRE(session.send(net::Request{boost::beast::http::verb::put, "/api/v1/me/series",
+                                      es::api::to_json(fake), std::nullopt}));
+    CHECK(sdb.query_text("SELECT series FROM game_series WHERE target = 'steam:7'").value() ==
+          R"(["Seria"])");
+}

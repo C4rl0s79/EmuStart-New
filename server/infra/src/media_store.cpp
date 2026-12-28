@@ -376,7 +376,8 @@ MediaResult<api::GameSeriesPage> MediaStore::series(Id user_id, std::int64_t sin
     const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
     auto s = db_->prepare(
         "SELECT rev, target, series, grps, released, user_id FROM game_series "
-        "WHERE rev > ?1 AND user_id IN (0, ?2) ORDER BY rev LIMIT ?3");
+        "WHERE rev > ?1 AND user_id IN (0, ?2) AND NOT (user_id = 0 AND target >= 'steam:' AND target < "
+        "'steam;') ORDER BY rev LIMIT ?3");
     if (s) {
         ES_TRY(s->bind_int(1, since).transform_error(as_media));
         ES_TRY(s->bind_int(2, user_id).transform_error(as_media));
@@ -404,7 +405,65 @@ MediaResult<api::GameSeriesPage> MediaStore::series(Id user_id, std::int64_t sin
     }
 }
 
-MediaResult<void> MediaStore::save_series(Id user_id, const api::GameSeriesReport& report) {
+MediaResult<MediaStore::SeriesAnswer> MediaStore::lookup_series(const api::SeriesLookup& ask,
+                                                                domain::UnixMs now_ms) {
+    const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
+    auto tx = db_->begin();
+    if (!tx) {
+        return db_fail(tx.error());
+    }
+    SeriesAnswer out;
+    for (const api::SeriesLookup::Game& g : ask.games) {
+        auto s = db_->prepare(
+            "SELECT r.series, r.grps, r.released, t.game IS NOT NULL, q.game IS NOT NULL AND (q.retry_at IS "
+            "NULL OR q.retry_at > ?2) FROM (SELECT ?1 AS game) a LEFT JOIN igdb_titles t ON t.game = a.game "
+            "LEFT JOIN igdb_search q ON q.game = a.game LEFT JOIN game_series r ON r.target = a.game AND "
+            "r.user_id = 0");
+        if (s) {
+            ES_TRY(s->bind_text(1, g.game).transform_error(as_media));
+            ES_TRY(s->bind_int(2, now_ms).transform_error(as_media));
+        }
+        auto row = first_row(s);
+        if (!row) {
+            return db_fail(row.error());
+        }
+        if (!s->column_is_null(0)) {
+            api::GameSeries e{g.game, detail::parse_genres(s->column_text(0)),
+                              detail::parse_genres(s->column_text(1)).value_or(std::vector<std::string>{}),
+                              s->column_int(2), false};
+            if (e.series && (!e.series->empty() || !e.groups.empty() || e.order != 0)) {
+                out.page.items.push_back(std::move(e));
+            }
+        }
+        out.added = out.added || s->column_int(3) == 0;
+        out.open = out.open || s->column_int(4) == 0;
+        auto put = db_->prepare(
+            "INSERT INTO igdb_titles(game, title, asked_at) VALUES(?1, ?2, ?3) ON CONFLICT(game) DO UPDATE "
+            "SET asked_at = excluded.asked_at WHERE asked_at < excluded.asked_at - 86400000");
+        if (put) {
+            ES_TRY(put->bind_text(1, g.game).transform_error(as_media));
+            ES_TRY(put->bind_text(2, g.title).transform_error(as_media));
+            ES_TRY(put->bind_int(3, now_ms).transform_error(as_media));
+        }
+        if (auto r = run(put); !r) {
+            return db_fail(r.error());
+        }
+    }
+    if (out.added) {
+        // Limit 20 000 tytułów: ustępują te, o które najdawniej pytano.
+        if (auto r = db_->execute("DELETE FROM igdb_titles WHERE game IN (SELECT game FROM igdb_titles ORDER "
+                                  "BY asked_at DESC, game LIMIT -1 OFFSET 20000)");
+            !r) {
+            return db_fail(r.error());
+        }
+    }
+    if (auto c = tx->commit(); !c) {
+        return db_fail(c.error());
+    }
+    return out;
+}
+
+MediaResult<void> MediaStore::save_series(Id user_id, const api::GameSeriesReport& report, bool server) {
     const auto as_media = [](DbError e) { return MediaError{MediaErrc::db_error, std::move(e.message)}; };
     auto tx = db_->begin();
     if (!tx) {
@@ -462,7 +521,7 @@ MediaResult<void> MediaStore::save_series(Id user_id, const api::GameSeriesRepor
             ES_TRY(s->bind_int(5, i.order).transform_error(as_media));
             ES_TRY(s->bind_text(6, key ? api::to_string(key->source) : "").transform_error(as_media));
             ES_TRY(s->bind_text(7, key ? std::string_view(key->ext_id) : "").transform_error(as_media));
-            ES_TRY(s->bind_int(8, is_series && room[owner] ? 1 : 0).transform_error(as_media));
+            ES_TRY(s->bind_int(8, (is_series ? room[owner] : server) ? 1 : 0).transform_error(as_media));
         }
         if (auto r = run(s); !r) {
             return db_fail(r.error());

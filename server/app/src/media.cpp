@@ -84,6 +84,17 @@ std::expected<api::GameSeriesPage, api::ErrorCode> MediaService::series(std::int
     return std::move(*page);
 }
 
+std::expected<api::GameSeriesPage, api::ErrorCode> MediaService::lookup_series(const api::SeriesLookup& ask,
+                                                                               std::int64_t now_ms) {
+    auto answer = store_->lookup_series(ask, now_ms);
+    if (!answer) {
+        return std::unexpected(api::ErrorCode::internal);
+    }
+    const bool working = recogniser_ && recogniser_(answer->added);
+    answer->page.more = working && answer->open;
+    return std::move(answer->page);
+}
+
 std::expected<void, api::ErrorCode> MediaService::save_series(std::int64_t user_id,
                                                               const api::GameSeriesReport& report) {
     if (!store_->save_series(user_id, report)) {

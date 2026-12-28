@@ -135,6 +135,7 @@ TEST_CASE("7-7: okno grafik bierze najblizszy tytul, a zapytanie sie skraca", "[
     // 7-25: dwie nazwy w tytule, początek tytułu bez numeru i podtytułu
     CHECK(app::title_names("A / B II / C") == V{"A / B II / C", "A", "B II", "C"});
     CHECK(app::title_names("AC/DC") == V{"AC/DC"});
+    CHECK(app::title_names("a / b / c / d / e / f / g / h / i / j / k").size() == 9);
     CHECK(app::without_edition("A: The Definitive Edition") == "A");
     CHECK(app::without_edition("A B - Director's Cut") == "A B");
     CHECK(app::without_edition("A: B: 30th Anniversary Edition") == "A: B");

@@ -294,6 +294,18 @@ TEST_CASE("DTO 7-7c: serie gier i serie nadrzedne - round-trip i odrzucenia", "[
     CHECK_FALSE(parse_game_series_report(to_json(report)).has_value());
 }
 
+TEST_CASE("DTO 8-58: pytanie o gry Steam", "[fast][dto]") {
+    const SeriesLookup ask{{{"steam:7", "Zażółć"}}};
+    CHECK(parse_series_lookup(to_json(ask)).value() == ask);
+    CHECK_FALSE(parse_series_lookup(R"({"games":[]})").has_value());
+    CHECK_FALSE(parse_series_lookup(to_json(SeriesLookup{{{"gog:7", "Gra"}}})).has_value());
+    CHECK_FALSE(parse_series_lookup(to_json(SeriesLookup{{{"steam:7", ""}}})).has_value());
+    CHECK_FALSE(parse_series_lookup(to_json(SeriesLookup{{{"steam:7\"", "Gra"}}})).has_value());
+    CHECK_FALSE(
+        parse_series_lookup(to_json(SeriesLookup{std::vector<SeriesLookup::Game>(101, {"steam:7", "Gra"})}))
+            .has_value());
+}
+
 TEST_CASE("DTO 6c-1: zapisy gier - round-trip i odrzucenia", "[fast][dto][saves]") {
     const std::string sha(64, 'a');
     const SaveBundleKey key{"pcsx2", "_", 2, SaveKind::states};

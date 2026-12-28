@@ -132,7 +132,7 @@ std::vector<std::string> title_names(const std::string& title) {
     constexpr std::string_view kSep = " / ";
     if (title.find(kSep) != std::string::npos) {
         for (const auto part : std::views::split(std::string_view(title), kSep)) {
-            if (!part.empty()) {
+            if (!part.empty() && out.size() <= 8) {
                 out.emplace_back(part.begin(), part.end());
             }
         }

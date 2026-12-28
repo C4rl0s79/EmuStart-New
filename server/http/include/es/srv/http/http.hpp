@@ -137,6 +137,7 @@ private:
     int media_per_minute_ = 600;
     std::map<app::Id, std::pair<std::int64_t, int>> media_rate_;
     std::map<app::Id, std::pair<std::int64_t, int>> updates_rate_;
+    std::map<app::Id, std::pair<std::int64_t, int>> lookup_rate_;
     std::map<app::Id, std::pair<std::int64_t, int>> saves_rate_;
     ServerIdentity identity_;
     std::function<app::UnixMs()> now_;

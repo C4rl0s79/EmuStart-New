@@ -70,6 +70,7 @@ public:
         std::vector<std::string> errors;
         bool groups = false;    // zmienił się zapis serii
         bool rejected = false;  // IGDB odrzuciło klucz
+        bool waiting = false;   // serwer jeszcze rozpoznaje gry ze Steama
         bool nothing = false;
         bool over = false;
         std::size_t position = 0;

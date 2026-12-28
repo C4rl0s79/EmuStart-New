@@ -972,6 +972,22 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             return Response{bhttp::status::no_content, 11};
         }
+        case api::RouteId::lookupSeries: {
+            if (over_limit(lookup_rate_[principal->device.id], now_(), 60)) {
+                return problem(ErrorCode::rate_limited);
+            }
+            const auto ask = api::parse_series_lookup(req.body());
+            if (!ask) {
+                return from_parse(ask);
+            }
+            const auto page = media_->lookup_series(*ask, now_());
+            if (!page) {
+                return problem(page.error());
+            }
+            Response res = json_response(bhttp::status::ok, api::to_json(*page));
+            res.set(bhttp::field::cache_control, "no-store");
+            return res;
+        }
         case api::RouteId::getCollections: {
             const auto since = api::parse_since_query(query);
             if (!since) {

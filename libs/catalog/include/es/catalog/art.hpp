@@ -22,7 +22,8 @@ using ArtSend = std::function<net::NetResult<net::Response>(const net::PublicReq
 // Tytuł do porównań: bez tagów w nawiasach, znaków i akcentów, przedimek z końca na początek, liczby rzymskie
 // jako arabskie („Legend of Zelda, The - Part III (USA)” → „thelegendofzeldapart3”).
 [[nodiscard]] std::string title_key(std::string_view title);
-// „Nazwa / Druga nazwa” (tak zapisuje automaty FBNeo) → cały tytuł i każda nazwa; inaczej sam tytuł.
+// „Nazwa / Druga nazwa” (tak zapisuje automaty FBNeo) → cały tytuł i każda nazwa; inaczej sam tytuł. Najwyżej
+// 8 nazw.
 [[nodiscard]] std::vector<std::string> title_names(const std::string& title);
 // Klucz początku tytułu, bez podtytułu i numeru: „Mega Man X 2 - Coś (USA)” → „megamanx”.
 [[nodiscard]] std::string title_start(std::string_view title);

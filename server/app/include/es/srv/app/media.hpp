@@ -7,9 +7,11 @@
 #include "es/srv/infra/media_store.hpp"
 
 #include <expected>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace es::srv::app {
 
@@ -42,6 +44,11 @@ public:
                                                                             std::int64_t since);
     [[nodiscard]] std::expected<void, api::ErrorCode> save_series(std::int64_t user_id,
                                                                   const api::GameSeriesReport& report);
+    // Gry ze Steama (8-58). `more` = serwer jeszcze rozpoznaje część z nich.
+    [[nodiscard]] std::expected<api::GameSeriesPage, api::ErrorCode> lookup_series(
+        const api::SeriesLookup& ask, std::int64_t now_ms);
+    // Rozpoznawanie w IGDB; `start` = są nowe tytuły. Zwraca, czy zadanie pracuje albo zaraz ruszy.
+    void set_recogniser(std::function<bool(bool start)> f) { recogniser_ = std::move(f); }
     // Kolekcje gracza (7-7b).
     [[nodiscard]] std::expected<api::CollectionPage, api::ErrorCode> collections(std::int64_t user_id,
                                                                                  std::int64_t since);
@@ -55,6 +62,7 @@ public:
 
 private:
     infra::MediaStore* store_;
+    std::function<bool(bool)> recogniser_;
 };
 
 }  // namespace es::srv::app
