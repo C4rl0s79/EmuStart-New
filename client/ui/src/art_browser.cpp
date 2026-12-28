@@ -198,13 +198,15 @@ ArtBrowser::Backend ArtBrowser::program(const fs::path& root, const fs::path& ac
             << QDateTime::currentDateTime().toString(Qt::ISODate).toStdString() << ' ' << line << '\n';
     };
     const auto keys = storage::SecretStore::open(account / "keys.bin");
-    b.providers = app::art_providers(
-        keys ? &*keys : nullptr,
-        [http = client(app::art_key_hosts(), std::chrono::seconds(30), std::size_t{16} << 20U)](
-            const net::PublicRequest& q) { return http->send(q); },
-        root / "data" / "libretro");
-    b.download = [http = client(app::art_file_hosts(), std::chrono::seconds(180), std::size_t{96} << 20U)](
-                     const net::PublicRequest& q) { return http->send(q); };
+    const app::ArtSend api = [http = client(app::art_key_hosts(), std::chrono::seconds(30),
+                                            std::size_t{16} << 20U)](const net::PublicRequest& q) {
+        return http->send(q);
+    };
+    b.providers = app::art_providers(keys ? &*keys : nullptr, api, root / "data" / "libretro");
+    b.download = app::art_files(
+        keys ? &*keys : nullptr, api,
+        [http = client(app::art_file_hosts(), std::chrono::seconds(180), std::size_t{96} << 20U)](
+            const net::PublicRequest& q) { return http->send(q); });
     const fs::path exe = fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe";
     b.decode = [exe](std::span<const std::uint8_t> bytes, const imgdec::DecodeRequest& request) {
         return imgdec::ImageDecoder(exe).decode(bytes, request);

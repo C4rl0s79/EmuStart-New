@@ -45,8 +45,9 @@ constexpr db::Sql kClear[] = {ES_ACCOUNT_TABLES(ES_CLEAR)
 constexpr db::Sql kLoad[] = {ES_ACCOUNT_TABLES(ES_LOAD) db::Sql(
     "INSERT INTO main.settings SELECT * FROM konto.settings WHERE " ES_ACCOUNT_KEYS)};
 constexpr db::Sql kSeed[] = {
-    db::Sql("INSERT INTO main.art_choice(target, kind, animated, manual, provider, ref, pending) "
-            "SELECT target, kind, animated, manual, provider, ref, 2 FROM konto.art_choice"),
+    db::Sql(
+        "INSERT INTO main.art_choice(target, kind, animated, manual, provider, ref, pending) "
+        "SELECT target, kind, animated, manual, provider, ref, 2 FROM konto.art_choice WHERE manual >= 0"),
     db::Sql("INSERT INTO main.art_search SELECT * FROM konto.art_search"),
     db::Sql("INSERT INTO main.art_match SELECT * FROM konto.art_match"),
     db::Sql("INSERT INTO main.settings SELECT * FROM konto.settings WHERE key LIKE 'look.%' OR key IN "

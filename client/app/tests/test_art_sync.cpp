@@ -35,6 +35,7 @@ struct Rig {
     bool with_logo = false;
     bool foreign_logo = false;  // pierwsze logo innym alfabetem
     unsigned file_status = 200;
+    std::string no_key;  // pliki spod tego adresu wymagają klucza
     std::optional<app::ArtFail> fail;
     bool second_provider = false;  // zna obie gry, nie zna limitów
     bool second_slow = false;      // ma te same grafiki co pierwszy, ale z odstępem
@@ -108,7 +109,7 @@ struct Rig {
             ++files;
             with_headers += q.headers.empty() ? 0 : 1;
             net::Response res;
-            res.result(file_status);
+            res.result(!no_key.empty() && q.url.starts_with(no_key) ? 401U : file_status);
             res.body() = q.url;
             return res;
         };
@@ -534,4 +535,74 @@ TEST_CASE("6d-1: skopiowane grafiki trafiaja na puste konto, a ustepuja wlasnym"
     auto again = r.sync(second, false);
     REQUIRE(again.begin().has_value());
     CHECK(count(second, "SELECT ref FROM art_choice WHERE target = 'gog:2'") == "grid/kopia.png");
+}
+
+TEST_CASE("8-53: wybor z serwisu bez klucza zostaje, a pokazuje sie automatyczny", "[fast][client][media]") {
+    Rig r;
+    r.parallel = 3;
+    r.no_key = "https://assets.iisu.network/";
+    auto db = r.client("a.sqlite");
+    const es::api::ArtChoice own{"gog:1", api::MediaKind::cover, false, api::ArtProvider::iidb, "moja.png",
+                                 true};
+    REQUIRE_OK(app::ArtSync::choose(r.session, db, own));
+    REQUIRE(db.execute("INSERT INTO art_choice(target, kind, animated, manual, provider, ref, pending) VALUES"
+                       "('gog:1','cover',0,0,'steamgriddb','auto.png',0),"
+                       "('gog:2','cover',0,0,'steamgriddb','druga.png',0)")
+                .has_value());
+    auto sync = r.sync(db, false);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).done);
+    CHECK(sync.files_settled());
+    auto shown = app::ArtSync::pictures(db, api::MediaKind::cover).value();
+    CHECK(shown.size() == 2);
+    CHECK_FALSE(shown.at("gog:1").manual);
+
+    r.no_key.clear();  // gracz podał klucz: bez czekania na ponowienie
+    auto next = r.sync(db, false);
+    REQUIRE(next.begin().value());
+    CHECK(drain(next).done);
+    CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().at("gog:1").manual);
+}
+
+TEST_CASE("8-53: gra z sama grafika iiDB dostaje bez klucza zastepcza, a wybor na serwerze zostaje",
+          "[fast][client][media]") {
+    Rig r;
+    r.no_key = "https://assets.iisu.network/";
+    auto first = r.client("a.sqlite");
+    REQUIRE(
+        first
+            .execute("INSERT INTO art_choice(target, kind, animated, manual, provider, ref, pending) VALUES"
+                     "('gog:1','cover',0,0,'iidb','z-iidb.png',1)")
+            .has_value());
+    auto send = r.sync(first, false);
+    REQUIRE(send.begin().has_value());
+    CHECK(drain(send).done);
+
+    auto other = r.client("b.sqlite");
+    auto sync = r.sync(other);
+    REQUIRE(sync.begin().value());
+    CHECK(drain(sync).done);
+    const auto shown = app::ArtSync::pictures(other, api::MediaKind::cover).value();
+    REQUIRE(shown.contains("gog:1"));
+    CHECK_FALSE(shown.at("gog:1").manual);
+    const int asked = r.identified;
+    auto again = r.sync(other);
+    REQUIRE(again.begin().has_value());
+    CHECK(drain(again).done);
+    CHECK(r.identified == asked);  // zastępcza wystarcza
+
+    // Trzeci komputer nadal dostaje z serwera wybór pierwszego.
+    auto third = r.client("c.sqlite");
+    auto pull = r.sync(third, false);
+    REQUIRE(pull.begin().has_value());
+    CHECK(third.query_text("SELECT provider FROM art_choice WHERE target = 'gog:1' AND kind = 'cover'")
+              .value()
+              .value_or("") == "iidb");
+
+    r.no_key.clear();  // klucz podany: wybór z iiDB wygrywa z zastępczą
+    auto keyed = r.sync(other);
+    REQUIRE(keyed.begin().value());
+    CHECK(drain(keyed).done);
+    CHECK(app::ArtSync::pictures(other, api::MediaKind::cover).value().at("gog:1").sha256 !=
+          shown.at("gog:1").sha256);
 }

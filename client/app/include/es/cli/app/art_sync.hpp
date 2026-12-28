@@ -18,6 +18,7 @@
 #include <list>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -127,6 +128,7 @@ private:
     void count();
     struct File {
         bool unavailable = false;  // awaria serwisu, nie pliku
+        bool refused = false;      // serwis wymaga klucza, którego gracz nie ma
         std::vector<std::uint8_t> bytes;
     };
     struct Download {
@@ -166,7 +168,8 @@ private:
     std::size_t extra_ = 0;  // gry, które doszły do serwisu dodatkowego
     std::size_t extra_done_ = 0;
     Matches matches_;
-    std::vector<bool> off_;                                       // dostawcy wyłączeni do końca rundy
+    std::set<std::string> closed_;  // serwisy, które w tej rundzie nie dają plików
+    std::vector<bool> off_;         // dostawcy wyłączeni do końca rundy
     std::vector<std::chrono::steady_clock::time_point> free_at_;  // dostawca przyjmie następne zapytanie
     // Na końcu: niszczone pierwsze, a zapytania w toku korzystają z `options_`.
     std::list<Job> asking_;

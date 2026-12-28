@@ -9,6 +9,10 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <utility>
 
 namespace es::cli::app {
 
@@ -117,6 +121,38 @@ KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provide
                    keys.set(art_key_name(provider), storage::SecretValue(std::string(key)))
                ? found
                : KeyCheck::not_saved;
+}
+
+ArtSend art_files(const storage::SecretStore* keys, ArtSend api, ArtSend files,
+                  std::function<std::chrono::steady_clock::time_point()> now) {
+    struct Access {
+        std::mutex mutex;
+        std::optional<std::chrono::steady_clock::time_point> until;
+        bool ok = false;
+    };
+    return [key = keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::iidb)),
+            api = std::move(api), files = std::move(files), now = std::move(now),
+            access = std::make_shared<Access>()](
+               const net::PublicRequest& request) -> net::NetResult<net::Response> {
+        if (!request.url.starts_with(kIidbFiles)) {
+            return files(request);
+        }
+        bool ok = false;
+        if (key) {
+            const std::scoped_lock lock(access->mutex);  // pliki idą naraz, pytanie o klucz jedno
+            if (!access->until || now() >= *access->until) {
+                access->ok = check_key(api::ArtProvider::iidb, key->reveal(), api) == KeyCheck::saved;
+                access->until = now() + (access->ok ? std::chrono::minutes(10) : std::chrono::minutes(1));
+            }
+            ok = access->ok;
+        }
+        if (!ok) {
+            net::Response refused;
+            refused.result(401);
+            return refused;
+        }
+        return files(request);
+    };
 }
 
 }  // namespace es::cli::app

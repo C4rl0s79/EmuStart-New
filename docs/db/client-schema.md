@@ -38,7 +38,7 @@ library(game_id TEXT PK, source TEXT, system_id TEXT NULL, title, sort_title, ye
 releases(game_id TEXT PK, main_id TEXT, title TEXT) WITHOUT ROWID   IDX(main_id)
                                                        -- wydanie dołączone do gry main_id (8-11), kopia /library/releases
 art_choice(target TEXT, kind TEXT, animated, manual, provider TEXT, ref TEXT, pending, displayed_sha256 TEXT NULL,
-           PK(target, kind, animated, manual)) WITHOUT ROWID          -- kopia /me/art-choices; pending: 1 = niewysłane, 2 = skopiowane od pierwszego gracza (6d-1)
+           PK(target, kind, animated, manual)) WITHOUT ROWID          -- kopia /me/art-choices; manual -1 = zastępcza bez klucza iiDB, tylko na tym komputerze (8-53); pending: 1 = niewysłane, 2 = skopiowane od pierwszego gracza (6d-1)
 art_image(provider TEXT, ref TEXT, sha256 TEXT NULL, retry_at, PK(provider, ref)) WITHOUT ROWID
                                                        -- plik `data/images/<sha256>`; NULL = nieudane, ponów po retry_at (ms)
 art_search(target TEXT, provider TEXT, provider_game TEXT NULL, title TEXT, retry_at, PK(target, provider)) WITHOUT ROWID
