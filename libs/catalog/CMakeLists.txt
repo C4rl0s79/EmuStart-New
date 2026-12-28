@@ -6,6 +6,7 @@ es_add_library(es_catalog
     src/igdb.cpp
     src/title.cpp
     src/wikidata.cpp
+    src/xbox_disc.cpp
   PUBLIC_LINK
     es::api
     es::net

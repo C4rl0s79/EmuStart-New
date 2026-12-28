@@ -353,7 +353,7 @@ std::optional<std::pair<std::uint64_t, std::uint64_t>> byte_range(std::string_vi
 
 // Cały plik albo jeden zakres `Range`; `res` ma już nagłówki treści.
 Response send_file(const Request& req, Response res, infra::ChunkFile file, std::uint64_t size,
-                   std::optional<FileSlice>* stream) {
+                   std::optional<FileSlice>* stream, std::uint64_t skip = 0) {
     std::uint64_t first = 0;
     std::uint64_t length = size;
     if (const auto range = req.find(bhttp::field::range); range != req.end()) {
@@ -371,7 +371,7 @@ Response send_file(const Request& req, Response res, infra::ChunkFile file, std:
         first = r->first;
         length = r->second - r->first + 1;
     }
-    FileSlice slice{std::move(file), first, length};
+    FileSlice slice{std::move(file), skip + first, length};
     if (stream != nullptr) {
         res.content_length(length);
         *stream = std::move(slice);
@@ -1141,6 +1141,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
                 if (wanted == "files") {
                     emu::refresh_rom_files(*emu_db_, *files, now_());
                 }
+                app::DbLock::unlocked([&] { emu::skip_video(*files); });
                 boost::json::array listing;
                 for (const auto& f : *files) {
                     if (f.path.empty()) {
@@ -1148,11 +1149,11 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
                     }
                     const auto version = f.version();
                     if (wanted == "files") {
-                        listing.emplace_back(
-                            boost::json::object{{"path", f.pkg_path},
-                                                {"size", f.size},
-                                                {"version", version},
-                                                {"sha256", f.sha256 ? crypto::to_hex(*f.sha256) : ""}});
+                        listing.emplace_back(boost::json::object{
+                            {"path", f.pkg_path},
+                            {"size", f.size - f.skip},
+                            {"version", version},
+                            {"sha256", f.sha256 && f.skip == 0 ? crypto::to_hex(*f.sha256) : std::string()}});
                     } else if (wanted == version) {
                         infra::ChunkFile file;
                         const bool current = app::DbLock::unlocked([&] {
@@ -1167,7 +1168,8 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
                         res.set(bhttp::field::accept_ranges, "bytes");
                         res.set(bhttp::field::content_type, "application/octet-stream");
                         res.set(bhttp::field::cache_control, "private, no-store");
-                        return send_file(req, std::move(res), std::move(file), f.size, stream);
+                        return send_file(req, std::move(res), std::move(file), f.size - f.skip, stream,
+                                         f.skip);
                     }
                 }
                 if (wanted != "files") {

@@ -1,6 +1,7 @@
 #include "es/cli/app/console_files.hpp"
 
 #include "es/archive/archive_extractor.hpp"
+#include "es/catalog/xbox_disc.hpp"
 #include "es/cli/app/emu_config.hpp"
 #include "es/common/path.hpp"
 
@@ -73,22 +74,14 @@ ClientResult<void> make_disk(const ConsoleSetup& s) {
 }  // namespace
 
 std::string xemu_disc(const fs::path& image) {
-    constexpr std::string_view kMark = "MICROSOFT*XBOX*MEDIA";
-    constexpr std::streamoff kMarkAt = 0x10000;     // w obrazie samej gry
-    constexpr std::streamoff kGameAt = 0x18300000;  // początek gry na całej płycie
     std::ifstream in(image, std::ios::binary);
-    const auto marked = [&](std::streamoff at) {
-        std::string text(kMark.size(), '\0');
-        in.clear();
-        in.seekg(at);
-        return in.read(text.data(), static_cast<std::streamsize>(text.size())) && text == kMark;
-    };
     std::string path = common::utf8_of(image);
-    if (marked(kMarkAt) || !marked(kGameAt + kMarkAt)) {
+    const std::uint64_t start = catalog::xbox_game_start(in);
+    if (start == 0) {
         return path;
     }
     const boost::json::object disc{{"driver", "raw"},
-                                   {"offset", static_cast<std::int64_t>(kGameAt)},
+                                   {"offset", static_cast<std::int64_t>(start)},
                                    {"file", boost::json::object{{"driver", "file"}, {"filename", path}}}};
     return std::format("json:{}", boost::json::serialize(disc));
 }

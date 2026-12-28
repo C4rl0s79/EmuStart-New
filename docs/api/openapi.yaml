@@ -1411,7 +1411,8 @@ paths:
         którego pliku nie da się odczytać → 409 conflict z opisem; brak plików na serwerze → 404.
         Pliki gry wprost, bez pakietu (8-42, tylko rom:<id>): `rom=files` zwraca `RomFileList`, a `rom=<version>` bajty
         jednego pliku z listy (`application/octet-stream`, `Range` → 206, zły zakres → 416). Plik zmieniony od skanu →
-        409, wersja spoza bieżącej listy → 410 version_gone.
+        409, wersja spoza bieżącej listy → 410 version_gone. Kopia całej płyty z Xboxa jest podawana od początku gry:
+        `size` i zakresy dotyczą tej części, a `sha256` jest puste (8-73).
       x-es-requires: {auth: bearer}
       x-es-errors: [unauthorized, not_found, conflict, version_gone, validation_failed, rate_limited]
       parameters:
@@ -2910,7 +2911,7 @@ components:
               path: {type: string}
               size: {$ref: '#/components/schemas/Bytes'}
               version: {type: string, pattern: '^[0-9a-f]{80}$'}
-              sha256: {type: string, description: puste = serwer jeszcze nie policzył}
+              sha256: {type: string, description: puste = serwer nie zna sumy tej treści}
     EsIndex:
       type: object
       description: Kanoniczny EsIndex v1 (es-manifest-v1 §2, §4, §8). Walidację wykonuje libs/manifest.
