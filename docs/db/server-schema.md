@@ -91,6 +91,8 @@ game_series(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,     -- 0 = wspólny 
             grps TEXT NOT NULL,                                 -- tablica JSON: światy i marki gry
             released INTEGER NOT NULL,                          -- premiera oryginału, sekundy UTC
             UNIQUE(target, user_id))                            -- 7-7c; najwyżej 20 000 serii na user_id
+igdb_search(game TEXT PK, retry_at INTEGER NULL) WITHOUT ROWID   -- 8-56, migracja 35: gry, o które serwer już pytał IGDB;
+                                                                -- NULL = rozpoznana, inaczej kiedy zapytać ponownie
 save_versions(id PK AUTOINCREMENT, user_id → users ON DELETE CASCADE,
               game TEXT, family TEXT, core TEXT, slot INTEGER, kind TEXT, -- klucz paczki; id = numer wersji
               device_id NULL → devices ON DELETE SET NULL, saved_at INTEGER,

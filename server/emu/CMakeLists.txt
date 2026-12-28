@@ -10,6 +10,7 @@ es_add_library(es_srv_emu
     src/emu_package.cpp
     src/emu_check.cpp
     src/emulator_admin.cpp
+    src/igdb_sync.cpp
     src/launchbox.cpp
     src/release_groups.cpp
     src/release_source.cpp
@@ -22,6 +23,7 @@ es_add_library(es_srv_emu
   PUBLIC_LINK
     es::api
     es::archive
+    es::catalog
     es::common
     es::crypto
     es::db
@@ -37,6 +39,7 @@ es_add_library(es_srv_emu
     tests/test_emulator_admin.cpp
     tests/test_bios.cpp
     tests/test_extract.cpp
+    tests/test_igdb_sync.cpp
     tests/test_launchbox.cpp
     tests/test_release_bios.cpp
     tests/test_release_source.cpp

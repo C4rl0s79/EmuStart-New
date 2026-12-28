@@ -203,6 +203,17 @@ TEST_CASE("Panel: sekret zapisany bez zwracania wartosci, dziennik bez wartosci"
     CHECK(code_of(f.admin.delete_secret(es::api::SecretName::github_token, kActor)) == ErrorCode::not_found);
 }
 
+TEST_CASE("8-56: komplet klucza IGDB od razu uruchamia rozpoznawanie", "[fast][admin]") {
+    Fixture f;
+    const auto active = [&] {
+        return f.jobs.active(es::api::ServerJobKind::description_resolve, "igdb").value();
+    };
+    REQUIRE(f.admin.put_secret(es::api::SecretName::igdb_client_id, "syntetyczny-id", kActor).has_value());
+    CHECK_FALSE(active().has_value());
+    REQUIRE(f.admin.put_secret(es::api::SecretName::igdb_client_secret, kSekret, kActor).has_value());
+    CHECK(active().has_value());
+}
+
 TEST_CASE("Panel: zadania - uruchomienie gc, rodzaj bez obslugi, akcje i 409", "[fast][admin]") {
     Fixture f;
     const auto started = f.admin.start_job({es::api::ServerJobKind::gc, std::nullopt}, kActor).value();

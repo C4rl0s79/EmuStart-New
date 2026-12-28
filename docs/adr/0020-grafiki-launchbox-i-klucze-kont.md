@@ -141,3 +141,13 @@ rysowane bez `es-imgdec`: ich treść jest znana z góry. Pliki, które gracz sa
 - Wybór z serwera to tylko dostawca i `ref`. Plik iiDB pobiera wyłącznie gracz z własnym kluczem, który iiDB przyjmuje (`me/access`, wynik ważny 10 minut).
 - Bez klucza wybór zostaje, a widoczna jest grafika automatyczna.
 - LaunchBox: tylko opisy z `Metadata.zip`, bez grafik (decyzja użytkownika).
+
+## Dopisek 2026-12-28 (8-56): IGDB także na serwerze
+
+Zmienia zasadę „klucze API są tylko u klienta” dla jednego dostawcy, decyzją użytkownika.
+
+- Klucz IGDB można wpisać raz w panelu serwera. Serwer sam rozpoznaje serie i daty premier gier, które ma, i zapisuje wynik jako wspólny; dostają go także gracze bez własnego klucza.
+- IGDB pozwala przechowywać dane u siebie i podawać je użytkownikom (FAQ API). Klucz serwera nie trafia do klienta ani do odpowiedzi API.
+- Klucz IGDB gracza działa dalej dla gier, których serwer jeszcze nie sprawdził, i gier ze Steama. Rozpoznane wcześniej serie zostają, poprawka gracza wygrywa jak dotąd.
+- Reguły dopasowania są jedne: `libs/catalog`. Limit 4 zapytania na sekundę obejmuje cały proces.
+- Do IGDB idą tytuły i numery sklepów, do Wikidaty identyfikatory gier z IGDB. Nigdy ścieżki ani nazwy kont.

@@ -24,7 +24,6 @@ namespace json = boost::json;
 
 constexpr std::int64_t kDay = 24LL * 3600 * 1000;
 constexpr std::int64_t kSearchAgain = 30 * kDay;  // „brak serii” wygasa: serwisom przybywa danych
-constexpr std::int64_t kMaxRelease = 100'000'000'000;
 
 std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
     return std::unexpected(ClientError{code, "serie gier: " + std::move(message)});
@@ -323,14 +322,13 @@ ClientResult<void> SeriesSync::save(const SeriesFound& found) {
         return from_db(tx.error());
     }
     for (const SeriesInfo& g : found.games) {
-        const std::int64_t order = g.order >= -kMaxRelease && g.order <= kMaxRelease ? g.order : 0;
         // Wynik bez któregoś źródła nie zmienia znanego, a pusty nic nie mówi: inni nie mogą dostać „brak
         // serii”.
         const bool empty = g.series.empty() && g.groups.empty();
         const bool unsure = found.partial || !igdb_;
         db::DbResult<void> r;
         if (!unsure || !empty) {
-            r = store(*db_, {g.id, g.series, g.groups, order, false}, unsure);
+            r = store(*db_, series_entry(g), unsure);
         }
         if (r) {
             const bool none = !igdb_ || empty;
@@ -346,19 +344,7 @@ ClientResult<void> SeriesSync::save(const SeriesFound& found) {
             return from_db(r.error());
         }
     }
-    for (const auto& [child, above] : found.parents) {
-        for (const std::string& p : above) {
-            add_parent(parents_, child, p);
-        }
-        const auto it = parents_.find(child);
-        if (it == parents_.end()) {
-            continue;  // tylko zapętlenia
-        }
-        api::GameSeries e{std::string(api::kSeriesTarget) + child, it->second, {}, 0, false};
-        e.series->resize(std::min(e.series->size(), api::kMaxSeriesNames));
-        while (!e.series->empty() && !api::valid_series_entry(e)) {
-            e.series->pop_back();
-        }
+    for (const api::GameSeries& e : parent_entries(found.parents, parents_)) {
         if (auto r = store(*db_, e, false); !r) {
             return from_db(r.error());
         }
