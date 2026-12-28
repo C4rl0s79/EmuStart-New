@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>Automaty, konsole retro, komputery i gry z GOG w jednej bibliotece — na pulpicie i na telewizorze, z padem w ręku.</b>
+  <b>Automaty, konsole retro, komputery oraz gry z GOG i Steam w jednej bibliotece — na pulpicie i na telewizorze, z padem w ręku.</b>
 </p>
 
 <p align="center">
@@ -24,29 +24,47 @@ przyciskiem. Serwer stawiasz u siebie; nie ma żadnego wspólnego konta ani chmu
 
 | | |
 |---|---|
-| <img src="assets/brand/icons/biblioteka.svg" width="40"> | **Jedna biblioteka.** Serwer rozpoznaje ROM-y dla 75 systemów, a wersje regionalne i tłumaczenia łączy w jedną pozycję. Do tego gry z Twojego konta GOG. Są serie, własne kolekcje, filtry i ukrywanie dem, bet i hacków. |
-| <img src="assets/brand/icons/pobieranie.svg" width="40"> | **Pobierz i graj.** Emulator i BIOS potrzebne do gry instalują się razem z nią. Pobieranie można przerwać i wznowić, a pliki są sprawdzane sumą SHA-256. |
-| <img src="assets/brand/icons/serwer.svg" width="40"> | **Porządek na serwerze.** Serwer aktualizuje gry z GOG i emulatory. Gdy nowy emulator mógłby zepsuć stany zapisu, czeka na zgodę administratora. ROM-y czyta na miejscu i nigdy ich nie zmienia. |
+| <img src="assets/brand/icons/biblioteka.svg" width="40"> | **Jedna biblioteka.** Serwer rozpoznaje ROM-y dla 75 systemów, a wersje regionalne i tłumaczenia łączy w jedną pozycję. Do tego gry z Twojego konta GOG i zainstalowane przez Steam. Są kategorie, serie, własne kolekcje, filtry i ukrywanie dem, bet i hacków. |
+| <img src="assets/brand/icons/pobieranie.svg" width="40"> | **Pobierz i graj.** Emulator i BIOS potrzebne do gry instalują się razem z nią. Pobiera się tylko wybrana wersja gry, a przerwane pobieranie rusza od miejsca, w którym stanęło. |
+| <img src="assets/brand/icons/serwer.svg" width="40"> | **Porządek na serwerze.** Serwer aktualizuje gry z GOG i emulatory. Gdy nowa wersja emulatora mogłaby zepsuć stany zapisu, czeka na zgodę administratora, a zainstalowaną można cofnąć. ROM-y czyta na miejscu i nigdy ich nie zmienia. |
 | <img src="assets/brand/icons/gracze.svg" width="40"> | **Dla domowników.** Każdy ma swoje konto, zapisy, kolekcje i grafiki. Nowe urządzenie dołącza się kodem lub zaproszeniem. |
 
 ## Co już działa
 
+**Granie**
+
 - **Dwa widoki:** pulpit (mysz i klawiatura) oraz tryb TV obsługiwany samym padem.
-- **Emulatory:** RetroArch z rdzeniami, DuckStation, PCSX2, PPSSPP, Dolphin, Cemu, RPCS3, xemu, Xenia, MAME i inne, razem 20.
-  Pady konfiguruje klient, a o kolejności graczy decydujesz Ty.
+- **Deck:** opcjonalny pasek na pulpicie Windows z zainstalowanymi grami, uruchamianymi podwójnym kliknięciem.
+- **Emulatory:** RetroArch, DuckStation, PCSX2, PPSSPP, Dolphin, Cemu, RPCS3, xemu, Xenia, MAME i inne, razem 20.
+  Do wyboru są też wszystkie pasujące rdzenie RetroArcha. Domyślny emulator ustawia się dla całej platformy albo jednej gry.
+- **Pady** konfiguruje klient, a o kolejności graczy decydujesz Ty. Przycisk Home otwiera menu w trakcie gry.
 - **GOG:** instalacja z wyborem języka, dodatki (extras), DLC, aktualizacje i weryfikacja plików.
-- **Grafiki i opisy:** okładki, tła i logo z kilku serwisów, także animowane, opisy z bazy LaunchBox, serie gier z IGDB.
-  Część serwisów wymaga własnego, darmowego klucza, który zostaje na Twoim komputerze.
+- **Steam:** gry już zainstalowane przez Steam są w bibliotece i uruchamiają się przez niego.
 - **RetroAchievements** w emulatorach, które je obsługują.
 - **Bez serwera** klient pokazuje i uruchamia gry już zainstalowane.
-- **Kopie zapasowe** bazy serwera, sprawdzanie jej po zaniku prądu i przywracanie ostatniej sprawnej kopii.
+
+**Zapisy i gracze**
+
+- **Zapisy** z 13 emulatorów i gier GOG wędrują między Twoimi komputerami. RetroArch, DuckStation i PCSX2 mają też sloty,
+  kosz i poprzednie wersje.
+- **Kilku graczy** na jednym komputerze: każdy ma własne konto, zapisy, ustawienia emulatorów, grafiki i wygląd,
+  opcjonalnie PIN.
+
+**Grafiki, opisy i serie**
+
+- **Grafiki:** okładki, tła i logo z kilku serwisów, także animowane, z przeglądarką do ręcznego wyboru.
+- **Opisy** z bazy LaunchBox, sklepu Steam i IGDB.
+- **Serie** ułożone według dat premier, z możliwością ręcznego przesuwania gier.
+- Część serwisów wymaga własnego, darmowego klucza, wpisanego u gracza. Jeden klucz IGDB podany w panelu serwera
+  wystarcza na serie, opisy i brakujące okładki dla wszystkich domowników.
+
+**Serwer**
+
+- **Kopie zapasowe** bazy, sprawdzanie jej po zaniku prądu i przywracanie ostatniej sprawnej kopii.
 - **Aktualizacje klienta** z Twojego serwera. Klient sprawdza podpis, a nieudaną aktualizację sam cofa.
 
-- **Zapisy** z 13 emulatorów i gier GOG wędrują między Twoimi komputerami. RetroArch, DuckStation i PCSX2 mają też sloty, kosz i poprzednie wersje.
-- **Steam:** gry już zainstalowane przez Steam są w bibliotece i uruchamiają się przez niego.
-- **Kilku graczy** na jednym komputerze: każdy ma własne konto, zapisy, ustawienia emulatorów, grafiki i wygląd, opcjonalnie PIN.
-
-**W planach:** motywy, potem inne systemy niż Windows.
+**W przygotowaniu:** kolejka pobierania, eksport ulubionych gier do Batocery i otwieranie emulatora bez gry.
+**Później:** motywy, potem inne systemy niż Windows.
 
 ## <img src="assets/brand/icons/pobieranie.svg" width="32" align="center"> Instalacja
 
@@ -62,6 +80,7 @@ własnych kopii.
    - **Ustawienia:** wybierz adres sieciowy komputera. Na początku serwer działa tylko na tym komputerze.
    - **Biblioteka:** wskaż foldery z grami. **BIOS-y:** wskaż folder z BIOS-ami.
    - **GOG:** zaloguj się, jeśli chcesz mieć te gry w bibliotece.
+   - **Serie z IGDB:** wpisz darmowy klucz IGDB, jeśli serwer ma sam rozpoznawać serie i daty premier.
    - **Konta** i **Kody:** załóż konto i utwórz kod dla urządzenia.
 
 **Klient**
