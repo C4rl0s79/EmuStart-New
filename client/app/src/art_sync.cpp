@@ -8,6 +8,7 @@
 #include "es/crypto/hex.hpp"
 
 #include <boost/beast/http/verb.hpp>
+#include <boost/json.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -70,6 +71,32 @@ ClientResult<void> save_choice(db::Database& db, const api::ArtChoice& c, bool p
                  [&](Bind& b) {
                      b.text(c.target).text(api::to_string(c.kind)).num(c.animated).num(c.manual);
                      b.text(api::to_string(*c.provider)).text(c.ref).num(pending);
+                 });
+}
+
+// Automatyczny wybór, którego bez klucza nie da się pobrać, zostaje dla innych komputerów konta. Zastępczy ma
+// `manual` = -1: nie idzie na serwer i ustępuje obu pozostałym.
+ClientResult<void> save_found(db::Database& db, const api::ArtChoice& c) {
+    auto s = db.prepare(
+        "SELECT 1 FROM art_choice WHERE target = ?1 AND kind = ?2 AND animated = 0 AND manual = 0");
+    if (!s) {
+        return from_db(s.error());
+    }
+    Bind b{&*s};
+    b.text(c.target).text(api::to_string(c.kind));
+    const auto held = b.r ? s->step() : db::DbResult<bool>(std::unexpected(b.r.error()));
+    if (!held) {
+        return from_db(held.error());
+    }
+    if (!*held) {
+        return save_choice(db, c, true);
+    }
+    return write(db,
+                 db::Sql("INSERT OR REPLACE INTO art_choice(target, kind, animated, manual, provider, ref, "
+                         "pending) VALUES(?1, ?2, 0, -1, ?3, ?4, 0)"),
+                 [&](Bind& q) {
+                     q.text(c.target).text(api::to_string(c.kind));
+                     q.text(api::to_string(*c.provider)).text(c.ref);
                  });
 }
 
@@ -289,6 +316,7 @@ ClientResult<bool> ArtSync::begin() {
     at_ = finished_ = extra_ = extra_done_ = downloaded_ = files_ = files_total_ = 0;
     files_done_ = files_blocked_ = false;
     look_for_files_ = true;
+    closed_.clear();
     off_.assign(options_.providers.size(), false);
     free_at_.assign(options_.providers.size(), {});
     if (auto r = check_files(); !r) {
@@ -338,16 +366,26 @@ ClientResult<bool> ArtSync::begin() {
             "SELECT l.game_id, l.title, l.year, "
             "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'cover') OR "
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'cover' AND "
-            "c.animated = 0), "
+            "c.animated = 0 AND (c.provider <> ?1 OR c.displayed_sha256 IS NOT NULL OR EXISTS(SELECT 1 FROM "
+            "art_image i WHERE i.provider = c.provider AND i.ref = c.ref AND i.sha256 IS NOT NULL))), "
             "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'background'), "
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'hero' AND c.animated "
-            "= 0), "
+            "= 0 AND (c.provider <> ?1 OR c.displayed_sha256 IS NOT NULL OR EXISTS(SELECT 1 FROM "
+            "art_image i WHERE i.provider = c.provider AND i.ref = c.ref AND i.sha256 IS NOT NULL))), "
             "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'logo'), "
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'logo' AND c.animated "
-            "= 0) "
+            "= 0 AND (c.provider <> ?1 OR c.displayed_sha256 IS NOT NULL OR EXISTS(SELECT 1 FROM "
+            "art_image i WHERE i.provider = c.provider AND i.ref = c.ref AND i.sha256 IS NOT NULL))) "
             "FROM library l ORDER BY l.sort_title");
         if (!s) {
             return from_db(s.error());
+        }
+        // Bez klucza iiDB jego grafika, której nie ma na dysku, jest nie do pobrania: gra szuka zastępczej.
+        const bool iidb =
+            std::ranges::contains(options_.providers, api::ArtProvider::iidb, &ArtProviderClient::provider);
+        if (auto b = s->bind_text(1, iidb ? std::string_view() : api::to_string(api::ArtProvider::iidb));
+            !b) {
+            return from_db(b.error());
         }
         for (;;) {
             auto row = s->step();
@@ -459,7 +497,8 @@ ClientResult<void> ArtSync::start_downloads() {
         "SELECT c.target, c.kind, c.provider, c.ref FROM art_choice c LEFT JOIN art_image i "
         "ON i.provider = c.provider AND i.ref = c.ref WHERE c.animated = 0 AND (i.ref IS NULL OR "
         "(i.sha256 IS NULL AND i.retry_at <= ?1)) AND (c.manual = 1 OR NOT EXISTS(SELECT 1 FROM art_choice m "
-        "WHERE m.target = c.target AND m.kind = c.kind AND m.animated = 0 AND m.manual = 1)) "
+        "WHERE m.target = c.target AND m.kind = c.kind AND m.animated = 0 AND m.manual = 1 AND m.provider "
+        "NOT IN (SELECT value FROM json_each(?3)))) AND c.provider NOT IN (SELECT value FROM json_each(?3)) "
         "ORDER BY c.manual DESC LIMIT ?2");  // na wybór gracza ktoś patrzy, reszta może poczekać
     if (!s) {
         return from_db(s.error());
@@ -467,6 +506,7 @@ ClientResult<void> ArtSync::start_downloads() {
     // Pliki w toku nadal są w wyniku, więc tyle wierszy wystarcza na wolne miejsca.
     Bind b{&*s};
     b.num(options_.now()).num(static_cast<std::int64_t>(options_.downloads));
+    b.text(boost::json::serialize(boost::json::value_from(closed_)));
     if (!b.r) {
         return from_db(b.r.error());
     }
@@ -507,6 +547,9 @@ ArtSync::File ArtSync::fetch(const std::string& kind, const std::string& provide
     if (!res || res->result_int() == 429 || res->result_int() >= 500) {
         return {.unavailable = true, .bytes = {}};
     }
+    if (res->result_int() == 401) {
+        return {.refused = true, .bytes = {}};
+    }
     if (res->result_int() != 200) {
         return {};
     }
@@ -523,6 +566,10 @@ ArtSync::File ArtSync::fetch(const std::string& kind, const std::string& provide
 
 ClientResult<void> ArtSync::save_file(const Download& d, const File& file) {
     look_for_files_ = true;
+    if (file.refused) {
+        closed_.insert(d.provider);  // bez zapamiętania braku: z kluczem plik pobierze się od razu
+        return {};
+    }
     if (file.unavailable) {
         files_blocked_ = true;  // reszta w następnej rundzie
         return {};
@@ -709,8 +756,7 @@ ClientResult<ArtSync::Progress> ArtSync::take(Job& job) {
         ++job.kind;
         return Progress{};
     }
-    if (auto r =
-            save_choice(*db_, {job.target, job.missing[job.kind], false, provider, usable->ref, false}, true);
+    if (auto r = save_found(*db_, {job.target, job.missing[job.kind], false, provider, usable->ref, false});
         !r) {
         return std::unexpected(std::move(r.error()));
     }
@@ -862,7 +908,7 @@ ClientResult<std::map<std::string, ArtSync::Picture>> ArtSync::pictures(db::Data
             return out;
         }
         out.insert_or_assign(s->column_text(0),
-                             Picture{s->column_text(1), s->column_int(2) != 0});  // ręczny na końcu
+                             Picture{s->column_text(1), s->column_int(2) == 1});  // ręczny na końcu
     }
 }
 

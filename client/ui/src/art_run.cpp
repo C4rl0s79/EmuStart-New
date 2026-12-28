@@ -42,7 +42,9 @@ ArtRun::ArtRun(app::Session& session, db::Database& db, const storage::SecretSto
     o.downloads = kDownloads;
     o.providers = app::art_providers(
         keys, [this, send](const net::PublicRequest& q) { return send(*api_, q); }, data / "libretro", 100);
-    o.download = [this, send](const net::PublicRequest& q) { return send(*files_, q); };
+    o.download = app::art_files(
+        keys, [this, send](const net::PublicRequest& q) { return send(*api_, q); },
+        [this, send](const net::PublicRequest& q) { return send(*files_, q); });
     o.decode = [decoder](std::span<const std::uint8_t> bytes, const imgdec::DecodeRequest& request) {
         return imgdec::ImageDecoder(decoder).decode(bytes, request);
     };

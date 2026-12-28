@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-53 — grafiki iiDB tylko z własnym kluczem gracza
+
+Decyzja użytkownika: iiDB wymaga własnego klucza od każdego gracza, także dla grafik wybranych wcześniej na innym komputerze.
+
+- Pliki iiDB pobierają się tylko wtedy, gdy gracz ma klucz, a serwis go przyjmuje. Program pyta o to najwyżej raz na 10 minut. Klucz nie trafia do serwera plików.
+- Jedna funkcja `art_files` obsługuje wszystkie pobrania: synchronizację, przeglądarkę grafik i animacje.
+- Bez klucza wybór gracza zostaje zapisany, a gra pokazuje grafikę automatyczną. Gdy jedyną była grafika iiDB, komputer szuka zastępczej u innych dostawców i trzyma ją tylko u siebie. Po podaniu klucza wybrana grafika pobiera się od razu.
+- Grafiki pobrane wcześniej zostają na dysku i dalej się wyświetlają.
+
+Zakres systemowy: przejrzane wszystkie miejsca, które pobierają pliki od dostawców; są dwa i oba idą przez tę funkcję. SteamGridDB, IGDB, TheGamesDB i Libretro bez zmian. SteamGridDB i TheGamesDB dostaną tę samą zasadę razem z przenoszeniem kluczy na nowy komputer, żeby nowy komputer nie został bez okładek.
+
+Poprzednie wersje: `emustart/art_sources.py` z EmustartNXT i `pylinks/services/art.py` z PyLinksWeb.
+
+- iiDB: brak odpowiednika, żaden ze starych programów z niego nie korzystał.
+- Klucz SteamGridDB tylko w zapytaniach do API, nigdy do serwera plików: było już przeniesione, iiDB robi tak samo.
+
+U innych użytkowników: bez klucza iiDB nic się nie zmienia, poza grafikami iiDB wybranymi na innym komputerze tego samego konta.
+
 ### Plan: 8-52 — opisy i daty gier Steam
 
 Zgłoszenie użytkownika: gry Steam nie mają opisów ani szczegółów. Decyzja: klient może pobrać je wprost ze sklepu Steam.

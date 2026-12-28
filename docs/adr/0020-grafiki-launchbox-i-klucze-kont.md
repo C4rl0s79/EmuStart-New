@@ -135,3 +135,9 @@ rysowane bez `es-imgdec`: ich treść jest znana z góry. Pliki, które gracz sa
 - Do Wikidaty trafiają identyfikatory gier z IGDB i numery Steam, do IGDB tytuły i numery sklepów; nigdy ścieżki ani nazwa konta.
 - Dopasowanie po numerze sklepu albo po dokładnym tytule lub innej nazwie z IGDB z platformą; ROM-y nie są liczone sumą.
 - „Multiquery” IGDB po cichu pomija `search`, dlatego dokładne nazwy idą jedną listą, a wyszukiwarka dostaje resztę po jednym tytule.
+
+## Dopisek 2026-12-28 (8-53): iiDB tylko z własnym kluczem
+
+- Wybór z serwera to tylko dostawca i `ref`. Plik iiDB pobiera wyłącznie gracz z własnym kluczem, który iiDB przyjmuje (`me/access`, wynik ważny 10 minut).
+- Bez klucza wybór zostaje, a widoczna jest grafika automatyczna.
+- LaunchBox: tylko opisy z `Metadata.zip`, bez grafik (decyzja użytkownika).

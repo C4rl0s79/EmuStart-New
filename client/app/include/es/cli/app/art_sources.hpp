@@ -8,6 +8,7 @@
 #include "es/net/public_https.hpp"
 #include "es/storage/secret_store.hpp"
 
+#include <chrono>
 #include <functional>
 #include <span>
 #include <string>
@@ -39,5 +40,12 @@ using ArtSend = std::function<net::NetResult<net::Response>(const net::PublicReq
 // poprzedni klucz.
 [[nodiscard]] KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provider,
                                           std::string_view key, const ArtSend& send);
+
+// Pobieranie plików (8-53): pliki iiDB tylko dla gracza z własnym kluczem, który serwis właśnie przyjmuje
+// (sprawdzane co 10 minut). Bez tego odpowiedź 401 bez wychodzenia do sieci. Każde pobranie pliku od
+// dostawcy idzie tędy.
+[[nodiscard]] ArtSend art_files(
+    const storage::SecretStore* keys, ArtSend api, ArtSend files,
+    std::function<std::chrono::steady_clock::time_point()> now = std::chrono::steady_clock::now);
 
 }  // namespace es::cli::app

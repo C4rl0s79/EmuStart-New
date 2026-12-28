@@ -112,3 +112,67 @@ TEST_CASE("7-10: TheGamesDB na zly klucz odpowiada 200 - klucz nie jest zapisywa
     body = R"({"remaining_monthly_allowance":0,"allowance_refresh_timer":3600})";  // dobry klucz, pula zużyta
     CHECK(check() == app::KeyCheck::saved);
 }
+
+TEST_CASE("8-53: pliki iiDB tylko z wlasnym, przyjetym kluczem", "[fast][client]") {
+    const es_cli_test::Dir t;
+    auto keys = SecretStore::open(t.path / "keys.bin").value();
+    std::optional<unsigned> access = 200;
+    int asked = 0;
+    int fetched = 0;
+    std::chrono::steady_clock::time_point now{};
+    const auto files = [&](const SecretStore* store) {
+        return app::art_files(
+            store,
+            [&](const net::PublicRequest& q) -> net::NetResult<net::Response> {
+                ++asked;
+                CHECK(q.url == "https://iidb-api.iisu.network/api/v1/me/access");
+                if (!access) {
+                    return std::unexpected(net::NetError{});
+                }
+                net::Response res;
+                res.result(*access);
+                return res;
+            },
+            [&](const net::PublicRequest& q) -> net::NetResult<net::Response> {
+                ++fetched;
+                CHECK(q.headers.empty());  // klucz nie trafia do serwera plików
+                net::Response res;
+                res.result(200);
+                return res;
+            },
+            [&now] { return now; });
+    };
+    const auto get = [](const app::ArtSend& send, const char* url) {
+        net::PublicRequest q;
+        q.url = url;
+        return send(q).value().result_int();
+    };
+    constexpr auto kFile = "https://assets.iisu.network/a.png";
+    for (const SecretStore* store : {static_cast<const SecretStore*>(nullptr), &std::as_const(keys)}) {
+        const auto none = files(store);
+        CHECK(get(none, kFile) == 401);
+        CHECK(get(none, "https://cdn2.steamgriddb.com/a.png") == 200);
+    }
+    CHECK(asked == 0);
+    CHECK(fetched == 2);
+
+    REQUIRE(keys.set(app::art_key_name(ArtProvider::iidb), es::storage::SecretValue("klucz")));
+    const auto own = files(&keys);
+    CHECK(get(own, kFile) == 200);
+    CHECK(get(own, kFile) == 200);
+    CHECK(asked == 1);
+    CHECK(fetched == 4);
+    for (const std::optional<unsigned> bad :
+         {std::optional(401U), std::optional(403U), std::optional(429U), std::optional<unsigned>()}) {
+        now += std::chrono::minutes(11);
+        access = bad;
+        const int before = asked;
+        CHECK(get(own, kFile) == 401);
+        CHECK(get(own, kFile) == 401);
+        CHECK(asked == before + 1);
+    }
+    CHECK(fetched == 4);
+    now += std::chrono::minutes(2);
+    access = 200;
+    CHECK(get(own, kFile) == 200);
+}
