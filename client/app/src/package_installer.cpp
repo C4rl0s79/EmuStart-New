@@ -743,6 +743,16 @@ bool keep_existing(const fs::path& dir, const mf::File& f) {
     return f.has_flag(api::FileFlag::keep) && fs::exists(file_in(dir, f.path), ec);
 }
 
+// Miejsce już zajęte przez przerwane pobieranie pliku.
+std::uint64_t space_taken(const fs::path& part) {
+    DWORD high = 0;
+    const DWORD low = GetCompressedFileSizeW(part.c_str(), &high);
+    if (low == INVALID_FILE_SIZE && GetLastError() != NO_ERROR) {
+        return 0;
+    }
+    return (static_cast<std::uint64_t>(high) << 32U) | low;
+}
+
 std::uint64_t space_needed(const std::vector<mf::FilePlan>& files) {
     std::uint64_t n = 0;
     for (const mf::FilePlan& fp : files) {
@@ -915,7 +925,13 @@ ClientResult<fs::path> PackageInstaller::fetch_rom(const std::string& package_id
     // Inna wersja plików na serwerze = inny folder, więc wznowienie nigdy nie skleja dwóch wersji.
     fs::path dir = staging / crypto::to_hex(r->index_sha).substr(0, 32);
     Progress progress{0, r->manifest.size};
-    if (auto space = check_space(dir, with_reserve(r->manifest.size)); !space) {
+    std::uint64_t left = 0;
+    for (const mf::File& f : r->manifest.files) {
+        const fs::path file = file_in(dir, f.path);
+        const std::uint64_t have = space_taken(file) + space_taken(with_suffix(file, ".es-part"));
+        left += f.size - std::min(have, f.size);
+    }
+    if (auto space = check_space(dir, with_reserve(left)); !space) {
         return std::unexpected(std::move(space.error()));
     }
     for (std::size_t i = 0; i < r->manifest.files.size(); ++i) {
@@ -1076,7 +1092,12 @@ ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
     if (options.stage && check_bytes > 0 && !todo.empty()) {
         options.stage("Pobieranie plików");
     }
-    if (auto space = check_space(dir, space_needed(todo)); !space) {
+    std::uint64_t needed = space_needed(todo);
+    for (const mf::FilePlan& fp : todo) {
+        needed -=
+            std::min(space_taken(with_suffix(file_in(dir, fp.target.path), ".es-part")), fp.target.size);
+    }
+    if (auto space = check_space(dir, needed); !space) {
         return space;
     }
 

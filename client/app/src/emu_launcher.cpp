@@ -232,8 +232,13 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
     } else if (fam == "melonds") {
         spec.session[emu_dir / "melonDS.toml"] = {{"Instance0|SaveFilePath", "\"" + own_saves + "\""},
                                                   {"Instance0|SavestatePath", "\"" + own_states + "\""}};
+        // Na stałe, nie na czas gry: cofnięcie po wyjściu skasowałoby klawisz zmieniony w emulatorze.
+        IniValues keys;
         for (const auto& [name, code] : melonds_hotkeys(emu_dir)) {
-            spec.session[emu_dir / "melonDS.toml"]["Instance0.Keyboard|" + name] = code;
+            keys["Instance0.Keyboard|" + name] = code;
+        }
+        if (const auto r = write_ini_values(emu_dir / "melonDS.toml", keys); !r) {
+            return std::unexpected(r.error());
         }
     } else if (fam == "snes9x") {
         spec.session[emu_dir / "snes9x.conf"] = {
@@ -241,7 +246,9 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
             {"Settings\\Win\\Files|Dir:Savestates", common::utf8_of(req.state_dir)}};
     }
     if (req.menu) {
-        spec.args.clear();  // zwykłe okno emulatora z jego menu
+        // Zwykłe okno emulatora z jego menu. ares dostaje folder zapisów, żeby nie użył folderu ostatniej
+        // gry.
+        spec.args.resize(fam == "ares" ? 2 : 0);
         return spec;
     }
     if (fam == "xenia" && req.full_version) {

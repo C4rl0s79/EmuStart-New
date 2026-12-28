@@ -233,6 +233,7 @@ void ClientCore::closeLink() {
     series_art_total_ = 0;
     art_busy_ = art_due_ = false;
     connected_ = pump_busy_ = poll_busy_ = false;
+    steam_store_busy_ = false;
     prefs_next_.reset();
     vault_busy_ = false;
     vault_next_.clear();
@@ -547,6 +548,10 @@ void ClientCore::openAccount() {
     pending_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pending_->setInterval(std::chrono::seconds(30));
     connect(pending_, &QTimer::timeout, this, &ClientCore::pollPending);
+    steam_store_next_ =
+        new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
+    steam_store_next_->setSingleShot(true);
+    connect(steam_store_next_, &QTimer::timeout, this, [this] { askSteamStore(); });
     steam_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     steam_->setInterval(std::chrono::seconds(30));
     connect(steam_, &QTimer::timeout, this, &ClientCore::scanSteam);
@@ -2911,6 +2916,11 @@ void ClientCore::endSession(const QString& message) {
     stopSeries();
     stopArt();
     closeLink();
+    // Numery gier należą do tego serwera: na innym koncie albo serwerze oznaczałyby coś innego.
+    export_stop_ = true;
+    export_plan_ = {};
+    queue_.drop_waiting();
+    publishQueue();
     pump_->stop();
     hourly_->stop();
     pending_->stop();
@@ -3082,7 +3092,7 @@ void ClientCore::askSteamStore(const QString& gameId) {
     using Got = std::expected<bool, app::ArtFail>;  // true = nowe dane
     const bool all = gameId.isEmpty();
     if (!link_ || QDateTime::currentMSecsSinceEpoch() < steam_store_rest_ ||
-        (all && (steam_store_busy_ || playing_))) {
+        (all && (steam_store_busy_ || playing_ || steam_store_next_->isActive()))) {
         return;
     }
     steam_store_busy_ = steam_store_busy_ || all;
@@ -3137,7 +3147,7 @@ void ClientCore::askSteamStore(const QString& gameId) {
                 steam_store_new_ = steam_store_new_ || got.value_or(false);
                 if (got.value_or(false)) {
                     // Sklep przyjmuje około 200 pytań na 5 minut z jednego adresu.
-                    QTimer::singleShot(std::chrono::seconds(3), this, [this] { askSteamStore(); });
+                    steam_store_next_->start(std::chrono::seconds(3));
                 } else if (std::exchange(steam_store_new_, false)) {
                     publishLibrary(true);  // raz na koniec: lista bywa długa
                 }
@@ -3529,7 +3539,8 @@ void ClientCore::runJob(
         const auto done = [this, title, gameId, game_title, result, after] {
             const auto& r = *result->value;
             GameJob* job = queue_.find(gameId);
-            const bool kept = job != nullptr && !r && r.error().code == app::ClientErrc::paused && !stopping_;
+            const bool kept =
+                job != nullptr && !r && r.error().code == app::ClientErrc::paused && link_ && !stopping_;
             if (kept) {  // pobrane części zostają; wznowi je to samo zadanie
                 job->running = false;
                 job->percent = result->percent;
@@ -3770,13 +3781,24 @@ void ClientCore::planExport(const QStringList& games) {
             }
             export_plan_ = std::move(*plan);
             const app::DiskPlace place = app::disk_place(exportDir());
-            QVariantMap m{{QStringLiteral("games"), static_cast<int>(export_plan_.games.size())},
-                          {QStringLiteral("skipped"), export_plan_.skipped},
-                          {QStringLiteral("missing"), to_fetch},
-                          {QStringLiteral("bytes"), static_cast<double>(missing)},
-                          {QStringLiteral("drive"), qs(place.drive)},
-                          {QStringLiteral("fits"), !place.free || *place.free >= app::with_reserve(missing)},
-                          {QStringLiteral("dir"), QString::fromStdWString(exportDir().wstring())}};
+            std::uint64_t there = 0;  // gry z poprzedniego, przerwanego eksportu
+            {
+                std::error_code ec;
+                for (fs::recursive_directory_iterator it(exportDir(), ec), end; !ec && it != end;
+                     it.increment(ec)) {
+                    std::error_code one;
+                    const auto size = it->is_regular_file(one) ? it->file_size(one) : 0;
+                    there += one ? 0 : size;
+                }
+            }
+            QVariantMap m{
+                {QStringLiteral("games"), static_cast<int>(export_plan_.games.size())},
+                {QStringLiteral("skipped"), export_plan_.skipped},
+                {QStringLiteral("missing"), to_fetch},
+                {QStringLiteral("bytes"), static_cast<double>(missing)},
+                {QStringLiteral("drive"), qs(place.drive)},
+                {QStringLiteral("fits"), !place.free || *place.free + there >= app::with_reserve(missing)},
+                {QStringLiteral("dir"), QString::fromStdWString(exportDir().wstring())}};
             if (place.free) {
                 m.insert(QStringLiteral("free"), static_cast<double>(*place.free));
             }

@@ -38,6 +38,11 @@ public:
         std::erase_if(jobs_, [&](const GameJob& j) { return j.game == game; });
     }
 
+    // Koniec sesji: czekające zadania należały do poprzedniego połączenia.
+    void drop_waiting() {
+        std::erase_if(jobs_, [](const GameJob& j) { return !j.running; });
+    }
+
     [[nodiscard]] bool playing() const { return std::ranges::contains(jobs_, true, &GameJob::playing); }
 
     // Co ma teraz pracować; `nullptr` = nic. Uruchamiana gra wyprzedza pobieranie, które po niej wraca

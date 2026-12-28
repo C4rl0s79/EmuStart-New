@@ -138,7 +138,7 @@ TEST_CASE(
         menu.emulator_exe = root / "menu" / family / (std::string(family) + ".exe");
         const auto opened = prepare_emu_launch(menu);
         REQUIRE(opened.has_value());
-        CHECK(opened->args.empty());
+        CHECK(opened->args.size() == (std::string_view(family) == "ares" ? 2 : 0));
         menu.menu = false;
         CHECK_FALSE(prepare_emu_launch(menu).has_value());
     }
