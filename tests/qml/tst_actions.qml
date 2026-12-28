@@ -742,7 +742,7 @@ Item {
                 more(page, cases[i].more)
                 tryVerify(function () { var m = findChild(page, "versionMenu"); return m && m.activeFocus })
                 var m = findChild(page, "versionMenu")
-                compare(m.items.map(function (x) { return x.label }), ["Automatycznie", "PCSX2", "LRPS2"])
+                compare(m.items.map(function (x) { return x.label }), ["Automatycznie", "PCSX2", "LRPS2", "Otwórz emulator bez gry"])
                 compare(m.current, cases[i].current)
                 if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/gra_emulator.png") }
                 spy.target = page; spy.signalName = "chooseEmulator"; spy.clear()
@@ -751,6 +751,13 @@ Item {
                 compare(spy.count, 1)
                 compare(spy.signalArguments[0][0], "retroarch|pcsx2|nightly")
                 verify(!hasMore(page, "systemEmulator"))  // platforma ma własne opcje (8-31)
+                tryVerify(function () { return findChild(page, "versionMenu") === null })
+                // 8-72: otwarcie emulatora nie zmienia wyboru emulatora gry.
+                spy.clear()
+                more(page, "emulator")
+                tryVerify(function () { m = findChild(page, "versionMenu"); return m && m.activeFocus })
+                m.chosen("open")
+                compare(spy.count, 0)
                 tryVerify(function () { return findChild(page, "versionMenu") === null })
             }
             verify(!hasMore(details({gameId: "gog:5", package: "gog:7", state: "none", description: ""}, false), "emulator"))
