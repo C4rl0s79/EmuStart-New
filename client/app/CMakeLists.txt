@@ -8,8 +8,6 @@ es_add_library(es_cli_app
     src/art_provider.cpp
     src/art_sources.cpp
     src/art_sync.cpp
-    src/igdb.cpp
-    src/wikidata.cpp
     src/client_update.cpp
     src/account_settings.cpp
     src/collections.cpp
@@ -55,6 +53,7 @@ es_add_library(es_cli_app
   PUBLIC_LINK
     es::api
     es::archive
+    es::catalog
     es::cli_infra
     es::imgdec_client
     es::manifest

@@ -1,5 +1,5 @@
 #include "es/api/dto.hpp"
-#include "es/cli/app/series_sync.hpp"
+#include "es/catalog/igdb.hpp"
 #include "es/common/url.hpp"
 
 #include <boost/json.hpp>
@@ -10,7 +10,7 @@
 #include <set>
 #include <utility>
 
-namespace es::cli::app {
+namespace es::catalog {
 
 namespace {
 
@@ -323,4 +323,4 @@ std::expected<SeriesFound, ArtFail> recognise_series(const IgdbQuery& query, con
     return out;
 }
 
-}  // namespace es::cli::app
+}  // namespace es::catalog

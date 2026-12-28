@@ -19,16 +19,6 @@
 
 namespace es::cli::app {
 
-// Serwis pytany przez `recognise_series` obok IGDB.
-inline constexpr std::string_view kWikidataHost = "query-next.wikidata.org";
-
-using SeriesResult = std::expected<SeriesFound, ArtFail>;
-
-// `query` pusta = brak klucza IGDB: tylko gry Steam z Wikidaty. Awaria IGDB = błąd, awaria Wikidaty =
-// `partial`.
-[[nodiscard]] SeriesResult recognise_series(const IgdbQuery& query, const ArtSend& send,
-                                            const std::vector<SeriesGame>& games);
-
 // Obowiązujące wpisy gier i serii: poprawka konta wygrywa z wynikiem automatycznym (7-7b).
 [[nodiscard]] ClientResult<std::vector<api::GameSeries>> load_series(db::Database& db);
 // Poprawka gracza; brak `series` = z powrotem wynik automatyczny. Wysyła ją najbliższe `begin` albo `save`.

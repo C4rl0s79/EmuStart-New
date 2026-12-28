@@ -1,4 +1,4 @@
-#include "es/cli/app/igdb.hpp"
+#include "es/catalog/igdb.hpp"
 
 #include "es/api/dto.hpp"
 #include "es/common/url.hpp"
@@ -20,7 +20,7 @@
 #include <thread>
 #include <utility>
 
-namespace es::cli::app {
+namespace es::catalog {
 
 namespace {
 
@@ -890,4 +890,4 @@ std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
     return out;
 }
 
-}  // namespace es::cli::app
+}  // namespace es::catalog
