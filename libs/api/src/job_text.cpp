@@ -31,7 +31,7 @@ std::string_view job_kind_text(ServerJobKind kind) noexcept {
         case K::media_fetch:
             return "Pobieranie grafik";
         case K::description_resolve:
-            return "Pobieranie opisów gier";
+            return "Dane gier z IGDB";
         case K::client_release_check:
             return "Sprawdzanie nowych wersji programu";
     }

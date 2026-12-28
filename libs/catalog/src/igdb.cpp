@@ -624,6 +624,33 @@ void add_parent(SeriesParents& parents, const std::string& child, const std::str
     }
 }
 
+std::vector<api::GameSeries> parent_entries(const SeriesParents& found, SeriesParents& known) {
+    std::vector<api::GameSeries> out;
+    for (const auto& [child, above] : found) {
+        for (const std::string& p : above) {
+            add_parent(known, child, p);
+        }
+        const auto it = known.find(child);
+        if (it == known.end()) {
+            continue;  // tylko zapętlenia
+        }
+        std::vector<std::string> names = it->second;
+        names.resize(std::min(names.size(), api::kMaxSeriesNames));
+        api::GameSeries e{std::string(api::kSeriesTarget) + child, std::move(names), {}, 0, false};
+        while (!e.series->empty() && !api::valid_series_entry(e)) {
+            e.series->pop_back();
+        }
+        out.push_back(std::move(e));
+    }
+    return out;
+}
+
+api::GameSeries series_entry(const SeriesInfo& game) {
+    constexpr std::int64_t kMaxRelease = 100'000'000'000;
+    const bool known = game.order >= -kMaxRelease && game.order <= kMaxRelease;
+    return {game.id, game.series, game.groups, known ? game.order : 0, false};
+}
+
 void drop_ancestors(std::vector<std::string>& names, const std::vector<std::string>& below,
                     const SeriesParents& parents) {
     const auto above = all_above(below, parents);

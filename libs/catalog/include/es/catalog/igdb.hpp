@@ -4,6 +4,7 @@
 // serii przeniesione z EmustartNXT (`igdbseries.py`): seria = kolekcja IGDB, franczyza tylko opisuje grupę
 // serii.
 
+#include "es/api/dto.hpp"
 #include "es/catalog/art.hpp"
 #include "es/storage/secret_store.hpp"
 
@@ -60,6 +61,12 @@ void add_parent(SeriesParents& parents, const std::string& child, const std::str
 // Zostawia tylko najniższe poziomy: nazwa będąca (w `parents`) nad inną z `below` odpada.
 void drop_ancestors(std::vector<std::string>& names, const std::vector<std::string>& below,
                     const SeriesParents& parents);
+
+// Dopisuje `found` do znanych serii nadrzędnych i zwraca wpisy zmienionych serii w kształcie, który przyjmuje
+// serwer.
+[[nodiscard]] std::vector<api::GameSeries> parent_entries(const SeriesParents& found, SeriesParents& known);
+// Wpis gry; data spoza zakresu kontraktu = nieznana.
+[[nodiscard]] api::GameSeries series_entry(const SeriesInfo& game);
 
 // Numer platformy w IGDB; nullopt = platformy nie ma na liście, więc nie rozstrzyga ona dopasowania.
 [[nodiscard]] std::optional<int> igdb_platform(std::string_view system);

@@ -1517,7 +1517,8 @@ paths:
         - `client_release_check`, `launchbox_sync`: bez `target`;
         - `rom_index`: `target` = id korzenia ROM-ów (cyfry) albo brak (wszystkie korzenie);
         - `gog_verify`: weryfikacja magazynu GOG w tle (przegląd katalogów, MD5 chunków, naprawa pobieraniem; `GET /admin/gog/verify`), bez `target`; 422, gdy brak magazynu GOG;
-        - `media_fetch`, `description_resolve`: `target` = id gry (cyfry);
+        - `media_fetch`: `target` = id gry (cyfry);
+        - `description_resolve`: `target` = `igdb`: serie i daty premier z IGDB; bez klucza kończy się od razu;
         - `gc`: bez `target`.
         Zadania GOG: `/admin/gog/sync`; skan korzenia: `/admin/library-roots/{root_id}/scan`; `dat_load`, `emu_ingest`, `gog_ingest` tylko pośrednio.
         To samo zadanie już w kolejce → 200 z istniejącym zadaniem.

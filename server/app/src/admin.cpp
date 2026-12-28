@@ -72,8 +72,9 @@ bool target_allowed(api::ServerJobKind kind, const std::optional<std::string>& t
         case K::rom_index:
             return !target || digits;
         case K::media_fetch:
-        case K::description_resolve:
             return digits;
+        case K::description_resolve:
+            return target == "igdb";
         case K::emu_check:
             return true;  // EmulatorId albo brak (wszystkie); wzorzec sprawdza parser
         default:
@@ -319,6 +320,17 @@ AdminResult<void> AdminService::put_secret(api::SecretName name, std::string val
     if (!audit(actor, "secret.put", std::nullopt, std::nullopt, api::to_string(name))) {
         return err(ErrorCode::internal);
     }  // nazwa, nigdy wartość
+    using N = api::SecretName;
+    if ((name == N::igdb_client_id || name == N::igdb_client_secret) &&
+        secrets_->contains(api::to_string(N::igdb_client_id)) &&
+        secrets_->contains(api::to_string(N::igdb_client_secret))) {
+        // Oba pola wpisane: zadanie od razu sprawdza klucz i rozpoznaje gry.
+        const UnixMs now = now_();
+        const auto id = jobs_->enqueue(api::ServerJobKind::description_resolve, "igdb", 0, now, now);
+        if (!id || !jobs_->run_now(*id, now)) {
+            return err(ErrorCode::internal);
+        }
+    }
     return {};
 }
 

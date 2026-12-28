@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-56 — serwer rozpoznaje serie i daty gier w IGDB
+
+Decyzja użytkownika: IGDB działa po stronie serwera i podaje dane graczom. Ten krok obejmuje serie i daty premier; opisy, okładki, gry ze Steama i ekran w panelu są w następnych.
+
+- Zadanie „Dane gier z IGDB” (rodzaj `description_resolve`, cel `igdb`): do 40 tytułów na raz, najpierw GOG, potem ROM-y. Pracuje raz na dobę, po skanie ROM-ów i od razu po wpisaniu obu części klucza.
+- Klucz leży w sejfie serwera (`igdb_client_id`, `igdb_client_secret`). Bez klucza zadanie kończy się od razu i niczego nie pobiera.
+- Wynik trafia do wspólnych serii (`/me/series`), więc klient nie wymaga zmian. Gracz bez własnego klucza też go dostaje.
+- Rozpoznane wcześniej serie zostają. „Brak serii” jest sprawdzany ponownie po 30 dniach i nigdy nie kasuje znanej serii.
+- Awaria IGDB: ponowienie, a paczka idzie na koniec kolejki. Bez odpowiedzi Wikidaty nic nie jest zapisywane, ponowne pytanie po dobie. Zły klucz kończy zadanie z czytelnym błędem.
+- Migracja 35: tabela `igdb_search`.
+
+Zakres systemowy: reguły dopasowania i zapis serii nadrzędnych są wspólne z klientem (`libs/catalog`). ADR 0020 dostaje dopisek o kluczu na serwerze.
+
+Poprzednie wersje: `emustart/igdbseries.py` i `emustart/remote.py` z EmustartNXT.
+
+- Serwer sam sprawdza swoje gry, najpierw GOG, potem ROM-y, raz na dobę: przeniesione.
+- Paczki po 40 gier, błąd IGDB odkłada paczkę na koniec: przeniesione.
+- „Nie znaleziono” sprawdzane ponownie po 30 dniach: przeniesione.
+- Klient dosyła tytuły ze Steama: osobny krok.
+- Postęp rozpoznawania w panelu: zadanie już pokazuje liczbę gier i czas, ekran z kluczem w osobnym kroku.
+
+U innych użytkowników: bez klucza w panelu nic się nie zmienia.
+
 ### Plan: 8-55 — rozpoznawanie gier we wspólnej części programu
 
 Decyzja użytkownika: serwer pobiera dane z IGDB i podaje je graczom. Ten krok tylko to przygotowuje i niczego nie zmienia w działaniu.

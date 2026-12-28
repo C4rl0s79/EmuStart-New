@@ -26,6 +26,7 @@
 #include "es/srv/emu/emu_check.hpp"
 #include "es/srv/emu/emu_package.hpp"
 #include "es/srv/emu/emulator_admin.hpp"
+#include "es/srv/emu/igdb_sync.hpp"
 #include "es/srv/emu/launchbox.hpp"
 #include "es/srv/emu/release_groups.hpp"
 #include "es/srv/emu/release_verifier.hpp"
@@ -139,8 +140,9 @@ struct Interruptible {
 
 // Zadanie z terminem dobowym, potrzebne od razu: harmonogram trzyma już w kolejce jutrzejsze i samo `enqueue`
 // oddałoby je bez zmiany terminu.
-bool queue_now(infra::JobStore& jobs, api::ServerJobKind kind, std::int64_t at) {
-    const std::array<std::string, 1> all{};
+bool queue_now(infra::JobStore& jobs, api::ServerJobKind kind, std::int64_t at,
+               std::string_view target = {}) {
+    const std::array<std::string, 1> all{std::string(target)};
     return jobs.enqueue_batch(kind, all, 0, at, at).has_value();
 }
 
@@ -337,16 +339,19 @@ struct Server::Impl {
     std::unique_ptr<gog::GogIngest> gog_ingest;
     std::unique_ptr<net::PublicHttpsClient> gog_images;  // grafiki GOG (5b-6): tylko images.gog-statics.com
     std::unique_ptr<imgdec::ImageDecoder> imgdec;
-    std::unique_ptr<gog::GogLibrary> gog_library;      // gra GOG w bibliotece i opisy (5a-9)
-    std::unique_ptr<gog::GogVerify> gog_verify;        // weryfikacja magazynu GOG w tle (5b-4a)
-    emu::SystemsCatalog systems;                       // `data\systems.json` (6b-4)
-    emu::EmulatorCatalog emu_catalog;                  // `data\emulators.json`, `cores.json` (6b-8b)
-    std::unique_ptr<net::PublicHttpsClient> emu_http;  // wydawcy emulatorów (allowlista ADR 0004)
-    std::filesystem::path emu_downloads;               // paczki wydań emulatorów (6b-8b)
-    std::unique_ptr<infra::SeriesArt> series_art;      // ilustracje serii (8-6); używa ich `dispatcher`
-    std::unique_ptr<infra::SaveStore> saves;           // zapisy gier (6c); używa ich `dispatcher`
-    std::filesystem::path clients_dir;                 // wydanie klienta dla klientów i strony (8-2)
-    std::filesystem::path releases_dir;                // nowsza wersja serwera do zainstalowania (8-3)
+    std::unique_ptr<gog::GogLibrary> gog_library;       // gra GOG w bibliotece i opisy (5a-9)
+    std::unique_ptr<gog::GogVerify> gog_verify;         // weryfikacja magazynu GOG w tle (5b-4a)
+    emu::SystemsCatalog systems;                        // `data\systems.json` (6b-4)
+    emu::EmulatorCatalog emu_catalog;                   // `data\emulators.json`, `cores.json` (6b-8b)
+    std::unique_ptr<net::PublicHttpsClient> emu_http;   // wydawcy emulatorów (allowlista ADR 0004)
+    std::unique_ptr<net::PublicHttpsClient> igdb_http;  // IGDB, logowanie Twitcha i Wikidata (ADR 0020)
+    storage::SecretValue igdb_key;                      // klucz, z którym działa `igdb_query`
+    catalog::IgdbQuery igdb_query;                      // trzyma token między paczkami
+    std::filesystem::path emu_downloads;                // paczki wydań emulatorów (6b-8b)
+    std::unique_ptr<infra::SeriesArt> series_art;       // ilustracje serii (8-6); używa ich `dispatcher`
+    std::unique_ptr<infra::SaveStore> saves;            // zapisy gier (6c); używa ich `dispatcher`
+    std::filesystem::path clients_dir;                  // wydanie klienta dla klientów i strony (8-2)
+    std::filesystem::path releases_dir;                 // nowsza wersja serwera do zainstalowania (8-3)
     std::atomic<bool> updating{false};
     std::unique_ptr<http::TlsServer> server;
     // Panel lokalny (ADR 0019): powstaje po nasłuchu TLS, bo `enroll_uri` potrzebuje rzeczywistego portu.
@@ -554,7 +559,9 @@ struct Server::Impl {
                                                     // gdy panel pozwoli ustawić `scan_interval_h`
                                                     {api::ServerJobKind::rom_index, "", kGcIntervalMs, 0},
                                                     {api::ServerJobKind::launchbox_sync, "", kGcIntervalMs,
-                                                     0}}
+                                                     0},
+                                                    {api::ServerJobKind::description_resolve,
+                                                     std::string(emu::kIgdbTarget), kGcIntervalMs, 0}}
                   : std::vector<app::ScheduleEntry>{},  // raz na dobę
               static_cast<std::uint64_t>(system_now())),
           job_tick(opt.job_tick) {
@@ -732,6 +739,18 @@ struct Server::Impl {
             emu_opt.resolve = [](const std::string&) { return std::vector<boost::asio::ip::address>{}; };
         }
         emu_http = std::make_unique<net::PublicHttpsClient>(std::move(emu_opt));
+        net::PublicHttpsOptions igdb_opt;
+        igdb_opt.allowed_hosts = {"id.twitch.tv", "api.igdb.com", std::string(catalog::kWikidataHost)};
+        igdb_opt.timeout = std::chrono::seconds(20);
+        igdb_opt.total_timeout = std::chrono::seconds(30);
+        igdb_opt.max_response_bytes = std::size_t{16} << 20U;
+        igdb_opt.max_redirects = 0;  // klucz nie idzie za przekierowaniem
+        if (!opt.internet) {
+            igdb_opt.resolve = [](const std::string&) { return std::vector<boost::asio::ip::address>{}; };
+        }
+        igdb_http = std::make_unique<net::PublicHttpsClient>(std::move(igdb_opt));
+        executor.on(api::ServerJobKind::description_resolve,
+                    Interruptible{{[this](app::JobContext& c) { return igdb_job(c); }}, &stopping});
         executor.on(api::ServerJobKind::emu_check,
                     Interruptible{{[this](app::JobContext& c) { return emu_check_step(c); }}, &stopping});
         executor.on(
@@ -883,6 +902,36 @@ struct Server::Impl {
         return {app::JobOutcome::more, {}};
     }
 
+    storage::SecretValue igdb_secret() const {  // „id:secret”; puste = niepełny klucz
+        const auto id = secrets.get(api::to_string(api::SecretName::igdb_client_id));
+        const auto secret = secrets.get(api::to_string(api::SecretName::igdb_client_secret));
+        return id && secret
+                   ? storage::SecretValue(std::string(id->reveal()) + ":" + std::string(secret->reveal()))
+                   : storage::SecretValue();
+    }
+
+    // Klucz z sejfu; zmieniony w panelu działa od następnej paczki.
+    app::JobStep igdb_job(app::JobContext& c) {
+        const catalog::ArtSend send = [this](const net::PublicRequest& r) -> net::NetResult<net::Response> {
+            if (stopping) {
+                return std::unexpected(net::NetError{});
+            }
+            return igdb_http->send(r);
+        };
+        if (storage::SecretValue key = igdb_secret(); key.empty()) {
+            igdb_query = nullptr;
+            igdb_key = {};
+        } else if (!igdb_query || key.reveal() != igdb_key.reveal()) {
+            igdb_query = catalog::igdb(key, send);
+            igdb_key = std::move(key);
+        }
+        app::JobStep step = emu::igdb_step(c, db, igdb_query, send, now());
+        if (step.outcome == app::JobOutcome::fatal && igdb_secret().reveal() != igdb_key.reveal()) {
+            return {app::JobOutcome::more};  // klucz zmieniony w trakcie paczki: jeszcze raz, z nowym
+        }
+        return step;
+    }
+
     // Sieć wydawców emulatorów bez blokady bazy.
     emu::EmuNet emu_net() {
         emu::EmuNet net;
@@ -971,7 +1020,8 @@ struct Server::Impl {
             if (!due || (*due && !jobs.enqueue(api::ServerJobKind::dat_load, "arcade", 0, now(), now()))) {
                 return {app::JobOutcome::retry, "rom_index: lista gier z automatów"};
             }
-            if (!queue_now(jobs, api::ServerJobKind::launchbox_sync, now())) {  // opisy nowych gier
+            if (!queue_now(jobs, api::ServerJobKind::launchbox_sync, now()) ||
+                !queue_now(jobs, api::ServerJobKind::description_resolve, now(), emu::kIgdbTarget)) {
                 return {app::JobOutcome::retry, "rom_index: opisy gier"};
             }
             if (failed) {
@@ -1417,14 +1467,15 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     if (options.admin_pipe) {
         impl->admin = std::make_unique<app::AdminService>(
             impl->accounts, *impl->auth, impl->secrets, impl->jobs,
-            app::AdminConfig{impl->server_id,
-                             impl->tls.spki_sha256,
-                             [raw](std::string_view code) { return raw->enroll_uri(code); },
-                             {api::ServerJobKind::gc, api::ServerJobKind::gog_verify,
-                              api::ServerJobKind::rom_index, api::ServerJobKind::emu_check,
-                              api::ServerJobKind::emu_ingest, api::ServerJobKind::launchbox_sync,
-                              api::ServerJobKind::client_release_check},  // obsługa w `executor`
-                             cfg.data_dir},
+            app::AdminConfig{
+                impl->server_id,
+                impl->tls.spki_sha256,
+                [raw](std::string_view code) { return raw->enroll_uri(code); },
+                {api::ServerJobKind::gc, api::ServerJobKind::gog_verify, api::ServerJobKind::rom_index,
+                 api::ServerJobKind::emu_check, api::ServerJobKind::emu_ingest,
+                 api::ServerJobKind::launchbox_sync, api::ServerJobKind::client_release_check,
+                 api::ServerJobKind::description_resolve},  // obsługa w `executor`
+                cfg.data_dir},
             [raw] { return raw->now(); });
         impl->admin->set_backup(impl->backup.get());
         impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(
@@ -1498,7 +1549,8 @@ void Server::stop() noexcept {
     if (impl_->job_thread.joinable()) {
         impl_->job_thread.request_stop();
         impl_->stopping = true;
-        for (const auto* http : {&impl_->emu_http, &impl_->gog_http, &impl_->gog_cdn, &impl_->gog_images}) {
+        for (const auto* http :
+             {&impl_->emu_http, &impl_->igdb_http, &impl_->gog_http, &impl_->gog_cdn, &impl_->gog_images}) {
             if (*http) {
                 (*http)->cancel();
             }

@@ -1,0 +1,185 @@
+// 8-56: serwer rozpoznaje serie i daty swoich gier w IGDB (odpowiedzi testowe, bez sieci i kluczy).
+#include "es/srv/emu/igdb_sync.hpp"
+#include "es/srv/infra/job_store.hpp"
+#include "es/srv/infra/media_store.hpp"
+#include "es/srv/infra/migrations.hpp"
+
+#include <boost/json.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <functional>
+#include <set>
+#include <utility>
+
+using namespace es::srv;
+namespace api = es::api;
+namespace catalog = es::catalog;
+namespace json = boost::json;
+
+namespace {
+
+constexpr std::int64_t kDay = 24LL * 3600 * 1000;
+
+struct Igdb {
+    es::db::Database db = es::db::Database::open_memory().value();
+    std::set<std::string> asked;  // tytuły i numery z zapytań
+    std::optional<catalog::ArtFail::Why> broken;
+    bool wiki_down = false;
+    std::function<void()> during;  // zdarzenie w trakcie zapytań
+
+    Igdb() {
+        REQUIRE(es::db::migrate(db, infra::server_migrations(), infra::kApplicationId).has_value());
+        run("INSERT INTO systems(id, name, kind) VALUES('snes', 'SNES', 'console')");
+        run("INSERT INTO games(id, source, system_id, title, sort_title, rev, updated_at, main_id) VALUES"
+            "(1, 'emu', 'snes', 'Alfa', 'alfa', 0, 0, NULL), (2, 'gog', NULL, 'Beta', 'beta', 0, 0, NULL),"
+            "(3, 'emu', 'snes', 'Nieznana', 'nieznana', 0, 0, NULL),"
+            "(4, 'emu', 'snes', 'Alfa Japan', 'alfa', 0, 0, 1),"
+            "(5, 'emu', 'snes', 'Znana', 'znana', 0, 0, NULL)");
+        run("INSERT INTO game_ext_ids(game_id, source, ext_id) VALUES(1, 'emu', 'snes:000000000000000a'), "
+            "(2, 'gog', '77'),"
+            "(3, 'emu', 'snes:000000000000000b'), (4, 'emu', 'snes:000000000000000c'), (5, 'emu', "
+            "'snes:000000000000000d')");
+        client("emu:snes:000000000000000d", {"Seria klienta"});
+    }
+    void run(es::db::Sql sql) {
+        const auto r = db.execute(sql);
+        INFO((r ? std::string() : r.error().message));
+        REQUIRE(r.has_value());
+    }
+    // Wynik zapisany przez komputer gracza z własnym kluczem.
+    void client(const std::string& game, const std::vector<std::string>& series) {
+        REQUIRE(infra::MediaStore({}, db).save_series(1, {{{game, series, {}, 5, false}}}).has_value());
+    }
+    catalog::IgdbQuery query() {
+        return [this](std::string_view endpoint,
+                      const std::string& body) -> std::expected<json::array, catalog::ArtFail> {
+            if (broken) {
+                return std::unexpected(catalog::ArtFail{*broken, {}});
+            }
+            if (during) {
+                std::exchange(during, nullptr)();
+            }
+            const auto has = [&](std::string_view s) { return body.find(s) != std::string::npos; };
+            for (const char* t : {"Alfa Japan", "Znana", "Nieznana", "\"77\""}) {
+                if (has(t)) {
+                    asked.insert(t);
+                }
+            }
+            const auto rows = [](std::string_view s) { return json::parse(s).as_array(); };
+            if (endpoint == "external_games") {
+                return rows(R"([{"uid":"77","game":20,"external_game_source":5}])");
+            }
+            if (endpoint == "collections") {
+                return rows(R"([{"id":1,"name":"Seria","games":[10,20]}])");
+            }
+            if (endpoint == "collection_relations") {
+                return has("(1)")
+                           ? rows(R"([{"child_collection":1,"parent_collection":{"id":8,"name":"Swiat"}}])")
+                           : json::array{};
+            }
+            if (has("where id = (20")) {
+                return rows(
+                    R"([{"id":20,"name":"Beta","slug":"beta","first_release_date":2000,"collections":[1]}])");
+            }
+            if (has("where name = (")) {
+                return rows(
+                    R"([{"id":10,"name":"Alfa","slug":"alfa","platforms":[19],"first_release_date":1000,
+                                 "collections":[1]}])");
+            }
+            return json::array{};
+        };
+    }
+    app::JobStep step(std::int64_t now, bool key = true) {
+        infra::JobStore jobs(db);
+        const auto id = jobs.enqueue(api::ServerJobKind::description_resolve, emu::kIgdbTarget, 0, now, now);
+        REQUIRE(id.has_value());
+        const auto job = jobs.find(*id);
+        REQUIRE((job && *job));
+        app::JobContext c(jobs, **job, now);
+        return emu::igdb_step(
+            c, db, key ? query() : catalog::IgdbQuery{},
+            [this](const es::net::PublicRequest&) -> es::net::NetResult<es::net::Response> {
+                if (wiki_down) {
+                    return std::unexpected(es::net::NetError{});
+                }
+                es::net::Response res;
+                res.result(200);
+                res.body() = R"({"results":{"bindings":[]}})";
+                return res;
+            },
+            now);
+    }
+    std::string row(const std::string& target) {
+        auto s = db.prepare("SELECT series || released FROM game_series WHERE user_id = 0 AND target = ?1");
+        REQUIRE(s.has_value());
+        REQUIRE(s->bind_text(1, target).has_value());
+        return s->step().value() ? s->column_text(0) : "brak";
+    }
+};
+
+}  // namespace
+
+TEST_CASE("8-56: serwer rozpoznaje serie i daty, znanych nie rusza", "[fast][igdb]") {
+    Igdb f;
+    CHECK(f.step(1000, false).outcome == app::JobOutcome::done);  // bez klucza nic nie robi
+    CHECK(f.asked.empty());
+    CHECK(f.row("gog:77") == "brak");
+
+    CHECK(f.step(1000).outcome == app::JobOutcome::more);
+    CHECK(f.row("emu:snes:000000000000000a") == R"(["Seria"]1000)");
+    CHECK(f.row("gog:77") == R"(["Seria"]2000)");
+    CHECK(f.row("series:Seria") == R"(["Swiat"]0)");
+    CHECK(f.row("emu:snes:000000000000000b") == "[]0");
+    CHECK(f.row("emu:snes:000000000000000d") == R"(["Seria klienta"]5)");
+    CHECK(f.asked == std::set<std::string>{"Alfa Japan", "Nieznana", "\"77\""});  // bez znanej przez klienta
+
+    f.asked.clear();
+    CHECK(f.step(2000).outcome == app::JobOutcome::done);
+    CHECK(f.asked.empty());
+    // „Brak serii” wygasa po 30 dniach.
+    CHECK(f.step(1000 + (30 * kDay)).outcome == app::JobOutcome::more);
+    CHECK(f.asked == std::set<std::string>{"Nieznana"});
+    // Serię znalazł w tym czasie komputer gracza: serwer już o nią nie pyta.
+    f.client("emu:snes:000000000000000b", {"Znaleziona"});
+    f.asked.clear();
+    CHECK(f.step(1000 + (90 * kDay)).outcome == app::JobOutcome::done);
+    CHECK(f.asked.empty());
+    CHECK(f.row("emu:snes:000000000000000b") == R"(["Znaleziona"]5)");
+}
+
+TEST_CASE("8-56: awaria IGDB to nie brak serii", "[fast][igdb]") {
+    Igdb f;
+    f.broken = catalog::ArtFail::Why::unavailable;
+    CHECK(f.step(1000).outcome == app::JobOutcome::retry);
+    f.broken = catalog::ArtFail::Why::rejected;
+    CHECK(f.step(2000).outcome == app::JobOutcome::fatal);
+    CHECK(f.row("emu:snes:000000000000000b") == "brak");
+
+    // Bez Wikidaty wynik jest niepełny: nic nie zapisuje i pyta ponownie po dobie.
+    f.broken.reset();
+    f.wiki_down = true;
+    CHECK(f.step(3000).outcome == app::JobOutcome::more);
+    CHECK(f.row("emu:snes:000000000000000a") == "brak");
+    CHECK(f.row("emu:snes:000000000000000b") == "brak");
+    CHECK(f.step(4000).outcome == app::JobOutcome::done);
+    // W tym czasie serię zapisał komputer gracza: serwer już o nią nie pyta i jej nie zmienia.
+    f.client("emu:snes:000000000000000a", {"Pelna", "Seria"});
+    f.asked.clear();
+    f.wiki_down = false;
+    CHECK(f.step(3000 + kDay).outcome == app::JobOutcome::more);
+    CHECK(f.row("emu:snes:000000000000000b") == "[]0");
+    CHECK(f.row("emu:snes:000000000000000a") == R"(["Pelna","Seria"]5)");
+    CHECK_FALSE(f.asked.contains("Alfa Japan"));
+}
+
+TEST_CASE("8-56: wynik gracza zapisany w czasie zapytan zostaje", "[fast][igdb]") {
+    Igdb f;
+    f.during = [&f] {
+        f.client("emu:snes:000000000000000a", {"Pelna"});
+        f.client("emu:snes:000000000000000b", {});  // bez serii, ale z datą
+    };
+    CHECK(f.step(1000).outcome == app::JobOutcome::more);
+    CHECK(f.row("emu:snes:000000000000000a") == R"(["Pelna"]5)");
+    CHECK(f.row("emu:snes:000000000000000b") == "[]5");
+    CHECK(f.row("gog:77") == R"(["Seria"]2000)");
+}
