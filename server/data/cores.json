@@ -22,7 +22,7 @@
     {"name": "vice_x64", "display": "VICE x64", "systems": ["c64"]},
     {"name": "vice_xvic", "display": "VICE xvic", "systems": ["vic20"]},
     {"name": "vice_xplus4", "display": "VICE xplus4", "systems": ["plus4"]},
-    {"name": "bluemsx", "display": "blueMSX", "systems": ["msx", "msx2"]},
+    {"name": "bluemsx", "display": "blueMSX", "systems": ["msx", "msx2"], "folders": ["Databases", "Machines"]},
     {"name": "mednafen_ngp", "display": "Beetle NeoPop", "systems": ["ngp", "ngpc"]},
     {"name": "mednafen_wswan", "display": "Beetle WonderSwan", "systems": ["wswan", "wswanc"]},
     {"name": "o2em", "display": "O2EM", "systems": ["odyssey2"]},
@@ -43,6 +43,6 @@
     {"name": "sameduck", "display": "SameDuck", "systems": ["megaduck"]},
     {"name": "flycast", "display": "Flycast", "systems": ["dreamcast"]},
     {"name": "swanstation", "display": "SwanStation", "systems": ["psx"]},
-    {"name": "ppsspp", "display": "PPSSPP", "systems": ["psp"]}
+    {"name": "ppsspp", "display": "PPSSPP", "systems": ["psp"], "folders": ["PPSSPP"]}
   ]
 }

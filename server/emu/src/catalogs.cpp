@@ -307,6 +307,15 @@ std::expected<EmulatorCatalog, std::string> load_emulators_json(std::string_view
                 c.systems.push_back(found->id);
             }
         }
+        if (const auto* dirs = o.if_contains("folders"); dirs != nullptr && dirs->is_array()) {
+            for (const json::value& d : dirs->as_array()) {
+                if (!d.is_string() || d.as_string().empty() ||
+                    d.as_string().find_first_of("/\\.") != json::string::npos) {
+                    return std::unexpected("cores.json: nieprawidłowy folder dla " + c.name);
+                }
+                c.folders.emplace_back(d.as_string());
+            }
+        }
         out.cores.push_back(std::move(c));
     }
     return out;

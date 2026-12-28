@@ -303,6 +303,21 @@ app::AdminResult<api::AdminBios> EmulatorAdmin::bios() {
         out.folder = common::utf8_of(**folder);
     }
     for (const BiosItem& x : *items) {
+        if (!x.folder.empty() && x.size) {  // jeden wiersz na folder, nie kilkaset plików
+            const std::string row = x.folder + "/*";
+            auto it = std::ranges::find(out.items, row, &api::AdminBiosItem::path);
+            if (it == out.items.end()) {
+                api::AdminBiosItem whole;
+                whole.path = row;
+                whole.used_by = x.used_by;
+                whole.size = 0;
+                whole.state = api::BiosVerification::unverified;
+                out.items.push_back(std::move(whole));
+                it = std::prev(out.items.end());
+            }
+            *it->size += static_cast<std::int64_t>(*x.size);
+            continue;
+        }
         api::AdminBiosItem i;
         i.path = x.size ? common::utf8_of(x.source) : x.file.path;
         std::ranges::replace(i.path, '\\', '/');

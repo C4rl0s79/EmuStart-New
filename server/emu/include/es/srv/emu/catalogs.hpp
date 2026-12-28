@@ -73,6 +73,8 @@ struct CoreDef {
     std::string name;
     std::string display;
     std::vector<std::string> systems;
+    std::vector<std::string>
+        folders;  // całe foldery plików systemowych; `.info` wymienia z nich pojedyncze pliki
     api::UpdatePolicy update_policy = api::UpdatePolicy::auto_;
 };
 
