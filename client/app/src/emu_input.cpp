@@ -10,8 +10,12 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <format>
+#include <fstream>
 #include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <span>
 #include <thread>
@@ -620,6 +624,38 @@ std::expected<void, std::string> prepare_ppsspp(const fs::path& emu_dir) {
 
 }  // namespace
 
+namespace {
+
+// Klawiatura Flycasta: jego domyślne przyciski i dopisane zapisy stanu (F1…F4) oraz pauza (F8).
+constexpr std::string_view kFlycastKeyboard =
+    "[digital]\nbind0 = 27:btn_a\nbind1 = 6:btn_b\nbind2 = 22:btn_x\nbind3 = 7:btn_y\n"
+    "bind4 = 82:btn_dpad1_up\nbind5 = 81:btn_dpad1_down\nbind6 = 80:btn_dpad1_left\n"
+    "bind7 = 79:btn_dpad1_right\nbind8 = 40:btn_start\nbind9 = 9:btn_trigger_left\n"
+    "bind10 = 25:btn_trigger_right\nbind11 = 43:btn_menu\nbind12 = 44:btn_fforward\n"
+    "bind13 = 12:btn_analog_up\nbind14 = 14:btn_analog_down\nbind15 = 13:btn_analog_left\n"
+    "bind16 = 15:btn_analog_right\nbind17 = 4:btn_d\nbind18 = 69:btn_screenshot\n"
+    "bind19 = 58:btn_prev_slot\nbind20 = 59:btn_quick_save\nbind21 = 60:btn_next_slot\n"
+    "bind22 = 61:btn_jump_state\nbind23 = 65:btn_pause\n\n"
+    "[emulator]\nmapping_name = Keyboard\nversion = 4\n";
+
+std::expected<void, std::string> prepare_flycast(const fs::path& emu_dir) {
+    const fs::path dir = emu_dir / "mappings";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    for (const char* name : {"SDL_Keyboard.cfg", "SDL_Keyboard_arcade.cfg"}) {
+        if (fs::exists(dir / name, ec)) {
+            continue;  // klawisze gracza
+        }
+        std::ofstream f(dir / name, std::ios::binary);
+        if (!(f << kFlycastKeyboard).flush()) {
+            return std::unexpected("klawiatura Flycasta: nie da się zapisać pliku");
+        }
+    }
+    return {};
+}
+
+}  // namespace
+
 std::expected<void, std::string> prepare_emu_input(std::string_view family, const fs::path& emu_dir,
                                                    const std::vector<infra::GamePad>& pads) {
     if (family == "pcsx2" || family == "duckstation") {
@@ -630,6 +666,9 @@ std::expected<void, std::string> prepare_emu_input(std::string_view family, cons
     }
     if (family == "ppsspp") {
         return prepare_ppsspp(emu_dir);
+    }
+    if (family == "flycast") {
+        return prepare_flycast(emu_dir);
     }
     return {};
 }
@@ -740,7 +779,145 @@ std::map<std::string, std::string> retroarch_pads(const fs::path& emu_dir,
     return out;
 }
 
+namespace {
+
+// ares zapisuje klawisz jako numer na swojej liście, na której F1…F12 to 1…12.
+constexpr std::array<std::pair<std::string_view, int>, 7> kAresHotkeys{{{"DecrementStateSlot", 1},
+                                                                        {"SaveState", 2},
+                                                                        {"IncrementStateSlot", 3},
+                                                                        {"LoadState", 4},
+                                                                        {"PauseEmulation", 8},
+                                                                        {"ToggleFastForward", 9},
+                                                                        {"CaptureScreenshot", 12}}};
+// Kody klawiszy Qt; F1…F9 i F12 to w melonDS zapisy stanu.
+constexpr std::array<std::pair<std::string_view, int>, 2> kMelonHotkeys{
+    {{"HK_Pause", 0x01000039}, {"HK_FastForward", 0x0100003A}}};  // F10, F11
+
+std::string ares_key(int number) {
+    return "0x1/0/" + std::to_string(number);
+}
+
+// Skróty z sekcji `Hotkey` pliku `settings.bml` (`  SaveState: 0x1/0/2;;`).
+std::map<std::string, std::string> ares_hotkeys(const fs::path& emu_dir) {
+    std::map<std::string, std::string> out;
+    std::ifstream f(emu_dir / "settings.bml", std::ios::binary);
+    bool inside = false;
+    for (std::string line; std::getline(f, line);) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ';' || line.back() == ' ')) {
+            line.pop_back();
+        }
+        if (!line.starts_with(' ')) {
+            inside = line == "Hotkey";
+            continue;
+        }
+        const std::size_t colon = line.find(": ");
+        if (inside && colon != std::string::npos) {
+            const std::size_t name = line.find_first_not_of(' ');
+            out[line.substr(name, colon - name)] = line.substr(colon + 2);
+        }
+    }
+    return out;
+}
+
+// Klawisz czynności z pliku Flycasta; puste = brak albo spoza F1…F12, Tab i spacji.
+std::string flycast_key(const std::map<std::string, std::string>& digital, std::string_view action) {
+    for (const auto& [bind, value] : digital) {
+        const std::size_t colon = value.find(':');
+        if (colon == std::string::npos || std::string_view(value).substr(colon + 1) != action) {
+            continue;
+        }
+        int code = 0;
+        std::from_chars(value.data(), std::to_address(value.begin()) + colon, code);
+        if (code >= 58 && code <= 69) {
+            return "F" + std::to_string(code - 57);
+        }
+        return code == 43 ? "TAB" : code == 44 ? "SPACE" : "";
+    }
+    return {};
+}
+
+// Emulatory z klawiszami wpisanymi w program.
+// shortcut: zmiana tych klawiszy w samym emulatorze nie jest czytana, do zrobienia, gdy ktoś jej użyje.
+std::optional<EmuKeys> default_keys(std::string_view family) {
+    EmuKeys k;
+    if (family == "mgba") {
+        k.pause = "CTRL+P";
+        k.save = "SHIFT+F1";
+        k.load = "F1";
+        k.screenshot = "F12";
+        k.fast_forward = "TAB";
+        k.hold_fast_forward = true;
+    } else if (family == "snes9x") {
+        k.save = "SHIFT+F1";  // bez pauzy: sam staje, gdy traci okno
+        k.load = "F1";
+        k.screenshot = "F12";
+        k.fast_forward = "TAB";
+        k.hold_fast_forward = true;
+    } else if (family == "mame") {
+        k.pause = "F5";
+        k.save = "SHIFT+F6";
+        k.load = "SHIFT+F7";
+        k.screenshot = "F12";
+        k.record = "SHIFT+F12";
+        k.fast_forward = "F10";
+    } else if (family == "azahar") {
+        k.pause = "F4";
+        k.save = "CTRL+C";
+        k.load = "CTRL+V";
+        k.screenshot = "CTRL+P";
+    } else if (family == "eden" || family == "citron") {
+        k.pause = "F4";
+        k.screenshot = "CTRL+P";
+        k.fast_forward = "CTRL+U";
+    } else if (family == "rpcs3") {
+        k.pause = "CTRL+P";  // zapis stanu zamyka grę, więc go nie ma
+        k.screenshot = "F12";
+        k.record = "F11";
+    } else if (family == "xemu") {
+        k.pause = "CTRL+P";  // zapis stanu leży na dysku konsoli wspólnym dla gier, więc go nie ma
+        k.screenshot = "F12";
+    } else if (family == "shadps4") {
+        k.pause = "F9";
+        k.screenshot = "ALT+F12";
+    } else if (family == "cemu" || family == "xenia") {
+        k.screenshot = "F12";  // zapisów stanu i pauzy nie mają; Home otwiera menu EmuStart
+    } else {
+        return std::nullopt;
+    }
+    return k;
+}
+
+}  // namespace
+
+std::vector<std::string> ares_hotkey_args(const fs::path& emu_dir) {
+    const auto own = ares_hotkeys(emu_dir);
+    std::vector<std::string> out;
+    for (const auto& [name, number] : kAresHotkeys) {
+        const auto it = own.find(std::string(name));
+        if (it == own.end() || it->second.empty()) {
+            out.emplace_back("--setting");
+            out.push_back(std::format("Hotkey/{}={}", name, ares_key(number)));
+        }
+    }
+    return out;
+}
+
+std::map<std::string, std::string> melonds_hotkeys(const fs::path& emu_dir) {
+    const auto own = read_ini_section(emu_dir / "melonDS.toml", "Instance0.Keyboard");
+    std::map<std::string, std::string> out;
+    for (const auto& [name, code] : kMelonHotkeys) {
+        const auto it = own.find(std::string(name));
+        if (it == own.end() || it->second == "-1") {
+            out[std::string(name)] = std::to_string(code);
+        }
+    }
+    return out;
+}
+
 EmuKeys emu_keys(std::string_view family, const fs::path& emu_dir) {
+    if (auto fixed = default_keys(family)) {
+        return *std::move(fixed);
+    }
     EmuKeys k;
     k.retroarch = family == "retroarch";
     if (family == "pcsx2" || family == "duckstation") {
@@ -810,8 +987,43 @@ EmuKeys emu_keys(std::string_view family, const fs::path& emu_dir) {
         k.screenshot = key("Screenshot", "");
         k.record = key("Audio/Video Recording", "");
         k.fast_forward = key("SpeedToggle", "GRAVE");
-    } else if (family == "xenia") {
-        k.screenshot = "F12";  // zapisów stanu i pauzy Xenia nie ma; Home otwiera menu EmuStart
+    } else if (family == "ares") {
+        const auto own = ares_hotkeys(emu_dir);
+        const auto key = [&](std::size_t i) {
+            const auto& [name, number] = kAresHotkeys.at(i);
+            const auto it = own.find(std::string(name));
+            const bool ours = it == own.end() || it->second.empty() || it->second == ares_key(number);
+            return ours ? "F" + std::to_string(number) : std::string();
+        };
+        k.prev_slot = key(0);
+        k.save = key(1);
+        k.next_slot = key(2);
+        k.load = key(3);
+        k.pause = key(4);
+        k.fast_forward = key(5);
+        k.screenshot = key(6);
+    } else if (family == "melonds") {
+        const auto own = read_ini_section(emu_dir / "melonDS.toml", "Instance0.Keyboard");
+        const auto key = [&](std::size_t i, const char* name) {
+            const auto it = own.find(std::string(kMelonHotkeys.at(i).first));
+            const bool ours = it == own.end() || it->second == "-1" ||
+                              it->second == std::to_string(kMelonHotkeys.at(i).second);
+            return std::string(ours ? name : "");
+        };
+        k.pause = key(0, "F10");
+        k.save = "SHIFT+F1";
+        k.load = "F1";
+        k.fast_forward = key(1, "F11");
+        k.hold_fast_forward = true;
+    } else if (family == "flycast") {
+        const auto digital = read_ini_section(emu_dir / "mappings" / "SDL_Keyboard.cfg", "digital");
+        k.pause = flycast_key(digital, "btn_pause");
+        k.next_slot = flycast_key(digital, "btn_next_slot");
+        k.prev_slot = flycast_key(digital, "btn_prev_slot");
+        k.save = flycast_key(digital, "btn_quick_save");
+        k.load = flycast_key(digital, "btn_jump_state");
+        k.screenshot = flycast_key(digital, "btn_screenshot");
+        k.fast_forward = flycast_key(digital, "btn_fforward");
     }
     return k;
 }

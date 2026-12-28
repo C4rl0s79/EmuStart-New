@@ -11,7 +11,9 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <ranges>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -393,6 +395,52 @@ TEST_CASE("8-5: Home w PPSSPP obsluguje emulator, dla kazdego pada XInput", "[es
     for (const std::string_view other : {"pcsx2", "duckstation", "dolphin", "retroarch", "mgba"}) {
         CHECK_FALSE(app::emu_keys(other, dir.path).native_home);
     }
+}
+
+TEST_CASE("8-78: skroty pada w pozostalych emulatorach", "[es_cli_app][fast]") {
+    const TempDir dir;
+    const auto write = [&](const char* name, const std::string& text) {
+        std::filesystem::create_directories((dir.path / name).parent_path());
+        std::ofstream(dir.path / name, std::ios::binary) << text;
+    };
+    // Każdy klawisz da się wysłać.
+    for (const char* family : {"ares", "melonds", "flycast", "mgba", "snes9x", "mame", "azahar", "eden",
+                               "citron", "rpcs3", "xemu", "shadps4", "cemu", "xenia"}) {
+        REQUIRE(app::prepare_emu_input(family, dir.path).has_value());
+        const auto k = app::emu_keys(family, dir.path);
+        INFO(family);
+        CHECK(k.save.empty() == k.load.empty());
+        CHECK_FALSE((k.screenshot.empty() && k.save.empty()));
+        for (const std::string& combo :
+             {k.pause, k.next_slot, k.prev_slot, k.save, k.load, k.screenshot, k.record, k.fast_forward}) {
+            for (const auto part : std::views::split(combo, '+')) {
+                CHECK(es::cli::infra::known_key(std::string_view(part)));
+            }
+        }
+    }
+
+    auto args = app::ares_hotkey_args(dir.path);
+    CHECK(args.size() == 14);
+    CHECK(std::ranges::contains(args, "Hotkey/SaveState=0x1/0/2"));
+    write("settings.bml",
+          "Input\n  Driver: Raw\nHotkey\n  SaveState: 0x1/0/7;;\n  LoadState: 0x1/0/4;;\n"
+          "  PauseEmulation\n  QuitEmulator: ;;\nPaths\n  SaveState: x\n");
+    args = app::ares_hotkey_args(dir.path);
+    CHECK(args.size() == 10);                             // dwa ustawione zostają
+    CHECK(app::emu_keys("ares", dir.path).save.empty());  // klawisz gracza, nie nasz
+    CHECK(app::emu_keys("ares", dir.path).load == "F4");
+
+    CHECK(app::melonds_hotkeys(dir.path).at("HK_Pause") == "16777273");
+    write("melonDS.toml", "[Instance0.Keyboard]\nHK_Pause = 80\nHK_FastForward = -1\n");
+    CHECK_FALSE(app::melonds_hotkeys(dir.path).contains("HK_Pause"));
+    CHECK(app::melonds_hotkeys(dir.path).contains("HK_FastForward"));
+    CHECK(app::emu_keys("melonds", dir.path).pause.empty());
+
+    CHECK(app::emu_keys("flycast", dir.path).load == "F4");
+    write("mappings/SDL_Keyboard.cfg", "[digital]\nbind0 = 62:btn_quick_save\nbind1 = 4:btn_jump_state\n");
+    REQUIRE(app::prepare_emu_input("flycast", dir.path).has_value());
+    CHECK(app::emu_keys("flycast", dir.path).save == "F5");
+    CHECK(app::emu_keys("flycast", dir.path).load.empty());
 }
 
 TEST_CASE("6b-21b: Home otwiera menu bez Select", "[es_cli_app][fast]") {

@@ -25,13 +25,15 @@ std::optional<WORD> virtual_key(std::string_view name) {
         }
         return n >= 1 && n <= 12 ? std::optional<WORD>(static_cast<WORD>(VK_F1 + n - 1)) : std::nullopt;
     }
-    static constexpr std::array<std::pair<std::string_view, WORD>, 9> kKeys{{{"SPACE", VK_SPACE},
+    if (name.size() == 1 && name.front() >= 'A' && name.front() <= 'Z') {
+        return static_cast<WORD>(name.front());
+    }
+    static constexpr std::array<std::pair<std::string_view, WORD>, 8> kKeys{{{"SPACE", VK_SPACE},
                                                                              {"ESCAPE", VK_ESCAPE},
                                                                              {"ENTER", VK_RETURN},
                                                                              {"SHIFT", VK_SHIFT},
                                                                              {"CTRL", VK_CONTROL},
                                                                              {"ALT", VK_MENU},
-                                                                             {"P", 'P'},
                                                                              {"TAB", VK_TAB},
                                                                              {"GRAVE", VK_OEM_3}}};
     const auto it = std::ranges::find(kKeys, name, &std::pair<std::string_view, WORD>::first);

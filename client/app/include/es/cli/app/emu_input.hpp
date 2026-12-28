@@ -49,6 +49,10 @@ struct EmuKeys {
 // Emulator na SDL widzi tylko pady graczy, bez atrap odbiornika; same pady XInput albo inny emulator = nic.
 [[nodiscard]] infra::EnvVars pad_environment(std::string_view family,
                                              const std::vector<infra::GamePad>& pads);
+// Skróty na czas gry dla emulatorów, które domyślnie ich nie mają (8-78); ustawione przez gracza zostają.
+// ares: opcje startu, melonDS: `melonDS.toml`.
+[[nodiscard]] std::vector<std::string> ares_hotkey_args(const std::filesystem::path& emu_dir);
+[[nodiscard]] std::map<std::string, std::string> melonds_hotkeys(const std::filesystem::path& emu_dir);
 [[nodiscard]] EmuKeys emu_keys(std::string_view family, const std::filesystem::path& emu_dir);
 
 enum class PadShortcut {

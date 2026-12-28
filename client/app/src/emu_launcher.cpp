@@ -228,9 +228,13 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
         spec.args = {"-C", "savegamePath=" + own_saves, "-C", "savestatePath=" + own_states};
     } else if (fam == "ares") {
         spec.args = {"--setting", "Paths/Saves=" + own_saves + "/"};
+        spec.args.append_range(ares_hotkey_args(emu_dir));
     } else if (fam == "melonds") {
         spec.session[emu_dir / "melonDS.toml"] = {{"Instance0|SaveFilePath", "\"" + own_saves + "\""},
                                                   {"Instance0|SavestatePath", "\"" + own_states + "\""}};
+        for (const auto& [name, code] : melonds_hotkeys(emu_dir)) {
+            spec.session[emu_dir / "melonDS.toml"]["Instance0.Keyboard|" + name] = code;
+        }
     } else if (fam == "snes9x") {
         spec.session[emu_dir / "snes9x.conf"] = {
             {"Settings\\Win\\Files|Dir:SRAM", common::utf8_of(req.save_dir)},
