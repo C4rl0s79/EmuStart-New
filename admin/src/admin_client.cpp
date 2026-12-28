@@ -217,10 +217,11 @@ AdminResult<std::vector<api::Job>> AdminClient::jobs() {
     return std::move(page->items);
 }
 
-AdminResult<api::Job> AdminClient::start_job(api::ServerJobKind kind) {
+AdminResult<api::Job> AdminClient::start_job(api::ServerJobKind kind, std::optional<std::string> target) {
     // 202 = zakolejkowane nowe zadanie, 200 = to samo już czeka (admin-local.yaml); w obu razach odpowiedź to
     // zadanie.
-    auto body = call(bhttp::verb::post, "jobs", api::to_json(api::JobCreate{kind, std::nullopt}), 202, 200);
+    auto body =
+        call(bhttp::verb::post, "jobs", api::to_json(api::JobCreate{kind, std::move(target)}), 202, 200);
     if (!body) {
         return std::unexpected(std::move(body.error()));
     }

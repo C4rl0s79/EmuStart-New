@@ -13,6 +13,7 @@ qt_add_qml_module(es_admin_ui
     qml/BackupPanel.qml
     qml/DataTable.qml
     qml/GogPage.qml
+    qml/IgdbPanel.qml
     qml/NewRootForm.qml
     qml/NewUserForm.qml
     qml/ListenPanel.qml
