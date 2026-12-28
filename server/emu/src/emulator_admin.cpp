@@ -32,6 +32,10 @@ std::string hex_blob(std::span<const std::byte> b) {
                            b.size()});
 }
 
+std::string emulator_package_id(const EmulatorDef& def) {
+    return "emu:" + def.id + ":" + std::string(api::to_string(release_channel(def)));
+}
+
 }  // namespace
 
 app::AdminResult<api::AdminEmulatorList> EmulatorAdmin::list() {
@@ -56,7 +60,14 @@ app::AdminResult<api::AdminEmulatorList> EmulatorAdmin::list() {
             x.title = def->display;
             x.source = def->source_ref;
             x.update_policy = def->update_policy;
-            package_id = "emu:" + def->id + ":" + std::string(api::to_string(release_channel(*def)));
+            package_id = emulator_package_id(*def);
+            const auto previous = store_->previous_version(package_id);
+            if (!previous) {
+                return err(ErrorCode::internal);
+            }
+            if (*previous) {
+                x.previous_version = (*previous)->label;
+            }
             for (const std::string_view state : {"current", "pending_approval"}) {
                 if (!release->reset() || !release->bind_text(1, def->id) || !release->bind_text(2, state)) {
                     return err(ErrorCode::internal);
@@ -190,6 +201,18 @@ app::AdminResult<void> EmulatorAdmin::revoke(std::string_view emulator_id, std::
         return err(r.error());
     }
     if (r->state != "current" || r->package_version == 0) {
+        return err(ErrorCode::conflict);
+    }
+    // Bez poprzedniej wersji emulator zniknąłby z serwera.
+    const auto def = std::ranges::find(catalog_->emulators, emulator_id, &EmulatorDef::id);
+    if (def == catalog_->emulators.end()) {
+        return err(ErrorCode::conflict);
+    }
+    const auto previous = store_->previous_version(emulator_package_id(*def));
+    if (!previous) {
+        return err(ErrorCode::internal);
+    }
+    if (!*previous) {
         return err(ErrorCode::conflict);
     }
     if (!store_->revoke_now(r->package_version, now_()) ||

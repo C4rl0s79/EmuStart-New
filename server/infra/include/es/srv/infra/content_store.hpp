@@ -230,9 +230,16 @@ public:
                                                           domain::UnixMs now);
     // `staging` albo `retiring` (w okresie łaski) → `current`; poprzednia `current` → `retiring` z
     // `retire_after = now + grace_ms`. Jedna transakcja. Wersja w innym stanie (`revoked`, `retired`) →
-    // `invalid`.
+    // `invalid`. `keep_previous`: poprzednia zostaje bez terminu, do następnej wersji (emulatory
+    // samodzielne, 8-45); starsze od niej kończą okres łaski.
     [[nodiscard]] ContentResult<void> commit_version(domain::Id version_id, domain::UnixMs now,
-                                                     domain::UnixMs grace_ms);
+                                                     domain::UnixMs grace_ms, bool keep_previous = false);
+    // Wersja, którą `revoke_now` przywróci po wycofaniu `current`; nullopt = nie ma do czego wrócić.
+    struct PreviousVersion {
+        domain::Id id = 0;
+        std::string label;
+    };
+    [[nodiscard]] ContentResult<std::optional<PreviousVersion>> previous_version(std::string_view package_id);
     // `csize` i `comp` każdego chunka z magazynu: ta sama treść bywa zapisana w innej postaci niż w źródle
     // (wycinek SFC bez kompresji, a wcześniej chunk GOG `zlib`), a klient dostaje postać zapisaną (5c-22).
     // Brak = `missing`.

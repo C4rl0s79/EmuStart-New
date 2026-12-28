@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-45 — cofnięcie aktualizacji emulatora działa zawsze, nie tylko przez dobę
+
+Nowa wersja emulatora może nie wczytać starych szybkich zapisów. Dziś da się ją cofnąć tylko przez 24 godziny, a później wycofanie zostawia serwer bez tego emulatora.
+
+- Serwer trzyma jedną poprzednią wersję każdego emulatora samodzielnego do następnej aktualizacji.
+- Przycisk w panelu mówi, do czego wraca („COFNIJ DO …”), i dalej wymaga potwierdzenia.
+- Gdy nie ma do czego wrócić, przycisku nie ma, a serwer odmawia wycofania.
+- Bez zmian: rdzenie i sam RetroArch, które zmieniają się co noc, oraz gry GOG (tylko najnowsza wersja). Szybkie zapisy zrobione w nowszej wersji mogą nie działać po cofnięciu.
+
+Zakres systemowy: wszystkie emulatory samodzielne z katalogu, wspólna reguła w magazynie serwera dla listy w panelu i dla samego cofnięcia.
+
+Poprzednie wersje: `emustart/emustore.py` (EmustartNXT). Przeniesione: zostaje bieżąca i jedna poprzednia wersja. Pominięte: zatrzymywanie tylko PCSX2 i tylko wtedy, gdy są zapisy z telefonu, bo zgoda obejmuje tu wszystkie emulatory ze stanami zapisu.
+
+U innych użytkowników: poprzednia wersja pojawia się po pierwszej aktualizacji po wdrożeniu; do tego czasu przycisku nie ma.
+
 ### Plan: 8-44 — wszystkie pasujące rdzenie RetroArcha do wyboru, pobierane dopiero po wybraniu
 
 Dalszy ciąg pracy z Codeksem z 2026-12-27. Dziś lista rdzeni jest wpisana w program, a serwer pobiera także te, których nikt nie używa.

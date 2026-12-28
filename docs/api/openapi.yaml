@@ -3801,7 +3801,7 @@ components:
     AdminEmulatorItem:
       description: Emulator albo rdzeń (core = true) potrzebny bibliotece ROM-ów.
       type: object
-      required: [id, core, title, source, update_policy, version, size, release_id, pending_id, pending_version, pending_sha256, hold_reason]
+      required: [id, core, title, source, update_policy, version, size, release_id, previous_version, pending_id, pending_version, pending_sha256, hold_reason]
       additionalProperties: false
       properties:
         id: {type: string, maxLength: 64}
@@ -3816,6 +3816,9 @@ components:
         release_id:
           anyOf: [{$ref: '#/components/schemas/Id64'}, {type: 'null'}]
           description: Wydanie current (do wycofania); rdzenie nie mają wydań.
+        previous_version:
+          anyOf: [{type: string, maxLength: 256}, {type: 'null'}]
+          description: Wersja, do której wraca wycofanie; null = nie ma do czego wrócić (revoke → 409).
         pending_id: {anyOf: [{$ref: '#/components/schemas/Id64'}, {type: 'null'}]}
         pending_version:
           anyOf: [{type: string, maxLength: 256}, {type: 'null'}]

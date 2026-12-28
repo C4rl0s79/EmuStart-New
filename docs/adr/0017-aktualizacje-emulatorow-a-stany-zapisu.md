@@ -35,7 +35,7 @@ Nowe wydanie emulatora, także rolling (DuckStation, RPCS3, Vita3K), ma trafiać
   Wartość zapisywana w `emulator_releases.savestate_version`; panel lokalny pokazuje starą i nową wartość, powód i diff plików wydania.
 - **Klienci** dostają nowe wydanie przy najbliższym sprawdzeniu aktualizacji i stosują je automatycznie (emulatory są instalowane automatycznie, ADR 0018), z zachowaniem plików `keep`.
 - **Zatwierdzenie wydania `savestate_incompatible`** w panelu ostrzega, że stare stany zapisu przestaną działać. Klient przed podmianą emulatora z takiego wydania nie usuwa stanów; zostają w `<root>/saves/`.
-- **`revoke now`** (T-86) cofa złe wydanie natychmiast do poprzedniego, jeśli jego chunki są w magazynie.
+- **`revoke now`** (T-86) cofa złe wydanie natychmiast do poprzedniego. Emulator samodzielny trzyma jedną poprzednią wersję do następnej aktualizacji (decyzja użytkownika 2026-12-28); bez poprzedniej wersji cofnięcia nie ma.
 - Bez opóźnienia 72 h (rekomendacja T-24 odrzucona decyzją O-2).
 
 ## Konsekwencje

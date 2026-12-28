@@ -309,7 +309,7 @@ std::expected<domain::Id, std::string> publish(infra::ContentStore& store, Packa
     }
     // Ponowienie po przerwaniu: wersja może być już `current` (drugi commit byłby `invalid`).
     if (*current != manifest::document_hash(canonical)) {
-        if (auto r = store.commit_version(*version, now_ms, kGraceMs); !r) {
+        if (auto r = store.commit_version(*version, now_ms, kGraceMs, p.keep_previous); !r) {
             return std::unexpected("wersja: " + r.error().message);
         }
     }
@@ -415,16 +415,19 @@ std::expected<std::string, std::string> package_item(db::Database& db, infra::Co
             return std::unexpected("w paczce nie ma " + (s.only_file.empty() ? "plików" : s.only_file));
         }
         const std::size_t count = files.size();
-        auto version = publish(store,
-                               {s.kind,
-                                s.package_id,
-                                s.title,
-                                s.install_dir,
-                                s.version,
-                                s.source_type,
-                                {{"sha256", crypto::to_hex(archive_sha)}, {"url", s.url}},
-                                s.requires_},
-                               std::move(files), now_ms);
+        auto version =
+            publish(store,
+                    {s.kind,
+                     s.package_id,
+                     s.title,
+                     s.install_dir,
+                     s.version,
+                     s.source_type,
+                     {{"sha256", crypto::to_hex(archive_sha)}, {"url", s.url}},
+                     s.requires_,
+                     false,
+                     s.emulator != nullptr && s.emulator->family != api::EmulatorFamily::retroarch},
+                    std::move(files), now_ms);
         if (!version) {
             return std::unexpected(version.error());
         }

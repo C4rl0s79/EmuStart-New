@@ -22,6 +22,7 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <sstream>
 #include <utility>
 
@@ -400,9 +401,31 @@ DbResult<void> touch_package(Database& db, std::string_view package_id) {
     return *found ? LibraryStore(db).touch_game(game->column_int(0)) : DbResult<void>{};
 }
 
+// Jedna reguła dla panelu („cofnij do …”) i dla `revoke_now`.
+DbResult<std::optional<ContentStore::PreviousVersion>> previous_of(Database& db,
+                                                                   std::string_view package_id) {
+    auto st = db.prepare(
+        "SELECT id, label FROM package_versions WHERE package_id = ?1 AND state = 'retiring' AND revoked_at "
+        "IS NULL ORDER BY committed_at DESC, id DESC LIMIT 1");
+    ES_TRY(st);
+    ES_TRY(st->bind_text(1, package_id));
+    auto row = first_row(st);
+    ES_TRY(row);
+    if (!*row) {
+        return std::nullopt;
+    }
+    return ContentStore::PreviousVersion{st->column_int(0), st->column_text(1)};
+}
+
 }  // namespace
 
-ContentResult<void> ContentStore::commit_version(Id version_id, UnixMs now, UnixMs grace_ms) {
+ContentResult<std::optional<ContentStore::PreviousVersion>> ContentStore::previous_version(
+    std::string_view package_id) {
+    return previous_of(*db_, package_id).transform_error(from_db);
+}
+
+ContentResult<void> ContentStore::commit_version(Id version_id, UnixMs now, UnixMs grace_ms,
+                                                 bool keep_previous) {
     auto tx = db_->begin();
     if (!tx) {
         return std::unexpected(from_db(tx.error()));
@@ -427,12 +450,20 @@ ContentResult<void> ContentStore::commit_version(Id version_id, UnixMs now, Unix
     }
     const std::string& package_id = (*current)->first;
     const auto apply = [&]() -> DbResult<void> {
+        // Trzymana dotąd bez terminu przestaje być poprzednią.
+        auto older = db_->prepare(
+            "UPDATE package_versions SET retire_after = MIN(retire_after, ?2) "
+            "WHERE package_id = ?1 AND state = 'retiring'");
+        ES_TRY(older);
+        ES_TRY(older->bind_text(1, package_id));
+        ES_TRY(older->bind_int(2, now + grace_ms));
+        ES_TRY(run(older));
         auto retire = db_->prepare(
             "UPDATE package_versions SET state = 'retiring', retire_after = ?2 "
             "WHERE package_id = ?1 AND state = 'current'");
         ES_TRY(retire);
         ES_TRY(retire->bind_text(1, package_id));
-        ES_TRY(retire->bind_int(2, now + grace_ms));
+        ES_TRY(retire->bind_int(2, keep_previous ? std::numeric_limits<UnixMs>::max() : now + grace_ms));
         ES_TRY(run(retire));
         auto promote = db_->prepare(
             "UPDATE package_versions SET state = 'current', committed_at = ?2, retire_after = NULL "
@@ -1267,30 +1298,19 @@ ContentResult<void> ContentStore::revoke_now(Id version_id, UnixMs now) {
         if (!was_current) {
             return true;
         }
-        auto prev = db_->prepare(
-            "SELECT id FROM package_versions WHERE package_id = ?1 AND state = 'retiring' AND revoked_at IS "
-            "NULL "
-            "ORDER BY committed_at DESC, id DESC LIMIT 1");
-        ES_TRY(prev);
-        ES_TRY(prev->bind_text(1, package_id));
-        auto has_prev = first_row(prev);
-        ES_TRY(has_prev);
-        std::optional<Id> restored;
-        if (*has_prev) {
-            restored = prev->column_int(0);
-        }
-        ES_TRY(prev->reset());
-        if (restored) {
+        const auto restored = previous_of(*db_, package_id);
+        ES_TRY(restored);
+        if (*restored) {
             auto promote = db_->prepare(
                 "UPDATE package_versions SET state = 'current', retire_after = NULL WHERE id = ?1");
             ES_TRY(promote);
-            ES_TRY(promote->bind_int(1, *restored));
+            ES_TRY(promote->bind_int(1, (*restored)->id));
             ES_TRY(run(promote));
         }
         auto pkg = db_->prepare("UPDATE packages SET current_version_id = ?2 WHERE id = ?1");
         ES_TRY(pkg);
         ES_TRY(pkg->bind_text(1, package_id));
-        ES_TRY(restored ? pkg->bind_int(2, *restored) : pkg->bind_null(2));
+        ES_TRY(*restored ? pkg->bind_int(2, (*restored)->id) : pkg->bind_null(2));
         ES_TRY(run(pkg));
         ES_TRY(touch_package(*db_, package_id));
         return true;
