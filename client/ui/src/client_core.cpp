@@ -3582,6 +3582,153 @@ void ClientCore::chooseEmulator(const QString& gameId, const QString& key) {
     });
 }
 
+fs::path ClientCore::exportDir() const {
+    return client_root_->root / "Export" / "Batocera";
+}
+
+void ClientCore::planExport(const QStringList& games) {
+    if (exporting_) {
+        emit exportChanged({{QStringLiteral("running"), true}});
+        return;
+    }
+    std::vector<std::string> ids;
+    ids.reserve(static_cast<std::size_t>(games.size()));
+    for (const QString& g : games) {
+        ids.push_back(utf8(g));
+    }
+    ask(
+        player_net_,
+        [ids = std::move(ids)](Link& l) {
+            return app::plan_export(*l.session, ids, [&l] { return l.closed.load(); });
+        },
+        [this](app::ClientResult<app::ExportPlan> plan) {
+            if (exporting_) {
+                return;
+            }
+            if (!plan) {
+                emit exportChanged({{QStringLiteral("error"), describe(plan.error())}});
+                return;
+            }
+            infra::PackageStore store(*db_);
+            std::uint64_t missing = 0;
+            int to_fetch = 0;
+            for (const app::ExportGame& g : plan->games) {
+                const auto found = store.find(g.package);
+                if (!found || !*found || (*found)->state != "installed") {
+                    missing += g.size;
+                    ++to_fetch;
+                }
+            }
+            export_plan_ = std::move(*plan);
+            const app::DiskPlace place = app::disk_place(exportDir());
+            QVariantMap m{{QStringLiteral("games"), static_cast<int>(export_plan_.games.size())},
+                          {QStringLiteral("skipped"), export_plan_.skipped},
+                          {QStringLiteral("missing"), to_fetch},
+                          {QStringLiteral("bytes"), static_cast<double>(missing)},
+                          {QStringLiteral("drive"), qs(place.drive)},
+                          {QStringLiteral("fits"), !place.free || *place.free >= app::with_reserve(missing)},
+                          {QStringLiteral("dir"), QString::fromStdWString(exportDir().wstring())}};
+            if (place.free) {
+                m.insert(QStringLiteral("free"), static_cast<double>(*place.free));
+            }
+            emit exportChanged(m);
+        });
+}
+
+void ClientCore::startExport() {
+    if (exporting_ || export_plan_.games.empty()) {
+        return;
+    }
+    exporting_ = true;
+    export_stop_ = false;
+    emit exportChanged({{QStringLiteral("running"), true}});
+    exclusive([this] { exportSlice(); });
+}
+
+void ClientCore::exportDone(bool ok, const QString& message) {
+    exporting_ = false;
+    emit exportChanged({});
+    emit jobFinished(ok, message);
+}
+
+void ClientCore::exportSlice() {
+    if (stopping_ || !job_.installer) {
+        exportDone(false, QStringLiteral("Eksport przerwany: brak połączenia z serwerem."));
+        return;
+    }
+    QFile file(QStringLiteral(":/emustart/batocera.json"));
+    auto systems =
+        file.open(QIODevice::ReadOnly) ? app::parse_batocera(file.readAll().toStdString()) : std::nullopt;
+    if (!systems) {
+        exportDone(false, QStringLiteral("Eksport: brak danych Batocery w programie."));
+        return;
+    }
+    const auto r = std::make_shared<std::optional<app::ClientResult<app::ExportResult>>>();
+    const auto work = [this, r, systems = std::move(*systems), dir = exportDir(), plan = export_plan_] {
+        const QString title = QStringLiteral("Eksport do Batocery");
+        QString current = title;
+        double done_bytes = 0;
+        double all_bytes = 0;
+        auto last = std::chrono::steady_clock::time_point{};
+        const auto show = [&] {
+            emit jobProgress(current, done_bytes, all_bytes, QStringLiteral("bytes"), true);
+        };
+        app::InstallOptions o;
+        o.cancel = [this] { return export_stop_.load(); };
+        o.pause = [this] { return yield_ || stopping_; };
+        o.stage = [&](const std::string& name) {
+            current = title + QStringLiteral(" • ") + qs(name);
+            show();
+        };
+        o.progress = [&](std::uint64_t done, std::uint64_t total) {
+            done_bytes = static_cast<double>(done);
+            all_bytes = static_cast<double>(total);
+            if (const auto now = std::chrono::steady_clock::now();
+                now - last >= std::chrono::milliseconds(250)) {
+                last = now;
+                show();
+            }
+        };
+        const fs::path extractor =
+            fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-extract.exe";
+        *r = app::run_export(*job_.installer, *job_.provisioner, *job_db_, plan, systems, dir, extractor, o);
+    };
+    const auto done = [this, r] {
+        if (stopping_) {
+            return;
+        }
+        const auto& result = **r;
+        if (!result) {
+            if (result.error().code == app::ClientErrc::paused) {
+                exclusive([this] { exportSlice(); });  // za poleceniami gracza, które już czekają
+                return;
+            }
+            exportDone(false,
+                       result.error().code == app::ClientErrc::cancelled
+                           ? QStringLiteral("Eksport zatrzymany. Gotowe gry zostały w folderze.")
+                           : QStringLiteral("Eksport przerwany: %1 Uruchom go ponownie, a dokończy resztę.")
+                                 .arg(describe(result.error())));
+            return;
+        }
+        QString text = QStringLiteral(
+                           "Eksport do Batocery gotowy. Gry: %1, pliki systemowe: %2. Skopiuj foldery "
+                           "roms i bios z %3 na udział Batocery.")
+                           .arg(result->games)
+                           .arg(result->bios)
+                           .arg(QString::fromStdWString(exportDir().wstring()));
+        if (result->unreadable > 0) {
+            text += QStringLiteral(" Gry w formacie, którego Batocera może nie odczytać: %1.")
+                        .arg(result->unreadable);
+        }
+        if (result->failed > 0) {
+            text +=
+                QStringLiteral(" Nie udało się: %1 (%2).").arg(result->failed).arg(qs(result->first_error));
+        }
+        exportDone(result->failed == 0, text);
+    };
+    startJob({.work = work, .done = done, .background = true});
+}
+
 void ClientCore::openSystemEmulators() {
     system_emulators_ = {};
     if (!link_ || !online_) {

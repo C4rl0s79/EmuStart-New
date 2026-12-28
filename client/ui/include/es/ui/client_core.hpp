@@ -7,6 +7,7 @@
 #include "es/api/dto.hpp"
 #include "es/cli/app/art_sources.hpp"
 #include "es/cli/app/art_sync.hpp"
+#include "es/cli/app/batocera_export.hpp"
 #include "es/cli/app/client_update.hpp"
 #include "es/cli/app/device_approvals.hpp"
 #include "es/cli/app/game_actions.hpp"
@@ -115,6 +116,10 @@ public slots:
     void chooseEmulator(const QString& gameId, const QString& key);
     // Emulatory platform i wybór gracza (8-31); `key` pusty = wybór serwera.
     void openSystemEmulators();
+    // 8-71: eksport do Batocery. Najpierw plan z rozmiarem, potem start jako zadanie w tle.
+    void planExport(const QStringList& games);
+    void startExport();
+    void stopExport() { export_stop_ = true; }  // z dowolnego wątku
     void chooseSystemEmulator(const QString& system, const QString& key);
     void repair(const QString& gameId);
     // `saves`: "" = zapytaj przy konflikcie zapisów, "local" / "remote" = wybór gracza (6c-2).
@@ -212,6 +217,7 @@ signals:
     void saveConflict(const QVariantMap& conflict);
     void savesLoaded(const QVariantMap& saves);
     void emuSettingsLoaded(const QVariantMap& settings);
+    void exportChanged(const QVariantMap& state);
     void systemEmulatorsLoaded(const QVariantMap& list);
     // Koniec `play` (8-14); `ok` = gra się zamknęła albo czeka na wybór zapisu.
     void playEnded(const QString& gameId, bool ok);
@@ -362,6 +368,9 @@ private:
     void seriesStep(const SeriesRun::Step& s);
     void artStep(const ArtRun::Step& s);
     void installRuntime(std::vector<api::RuntimePackage> items);
+    void exportSlice();
+    void exportDone(bool ok, const QString& message);
+    [[nodiscard]] std::filesystem::path exportDir() const;
     void keyChecked(const QString& provider, cli::app::KeyCheck r);
     void raChecked(cli::app::KeyCheck r);
     using VaultResult = cli::app::ClientResult<cli::app::VaultSync>;
@@ -471,6 +480,9 @@ private:
     QString runtime_error_;
     double runtime_no_space_ = 0;  // bajty pakietów, które się nie zmieściły
     bool runtime_running_ = false;
+    cli::app::ExportPlan export_plan_;
+    bool exporting_ = false;
+    std::atomic<bool> export_stop_{false};
     std::unique_ptr<cli::app::PackageInstaller> installer_;
     std::unique_ptr<cli::app::Launcher> launcher_;
     void publishSaves(const QString& gameId, const QString& message);

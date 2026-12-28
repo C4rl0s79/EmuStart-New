@@ -111,6 +111,11 @@ qt_add_resources(es_ui "es_ui_systems"
   PREFIX "/emustart"
   BASE "${PROJECT_SOURCE_DIR}/server/data"
   FILES "${PROJECT_SOURCE_DIR}/server/data/systems.json")
+# Foldery, formaty i pliki systemowe Batocery (8-71).
+qt_add_resources(es_ui "es_ui_batocera"
+  PREFIX "/emustart"
+  BASE "${CMAKE_CURRENT_SOURCE_DIR}/data"
+  FILES "${CMAKE_CURRENT_SOURCE_DIR}/data/batocera.json")
 # Miejsca zapisów gier GOG (6c-5).
 qt_add_resources(es_ui "es_ui_gog_saves"
   PREFIX "/emustart"

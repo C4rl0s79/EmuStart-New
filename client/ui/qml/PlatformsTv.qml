@@ -14,7 +14,7 @@ FocusScope {
 
     property int revision: 0
     readonly property string currentKey: { page.revision; return AppState.navigation.keyAt(systems.currentIndex) }
-    readonly property bool hasOptions: currentKey.startsWith("sys:") || currentKey.startsWith("src:")
+    readonly property bool hasOptions: currentKey.startsWith("sys:") || currentKey.startsWith("src:") || currentKey.startsWith("fav:")
     property bool optionsOpen: false
     function openOptions() { if (hasOptions) optionsOpen = true }
 

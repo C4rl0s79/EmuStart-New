@@ -262,7 +262,7 @@ FocusScope {
     property string platformLabel: ""
     function openPlatform(row) {
         var key = AppState.navigation.keyAt(row)
-        if (!key.startsWith("sys:") && !key.startsWith("src:")) return
+        if (!key.startsWith("sys:") && !key.startsWith("src:") && !key.startsWith("fav:")) return
         platformLabel = AppState.navigation.labelAt(row)
         platformKey = key
     }

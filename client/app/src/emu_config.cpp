@@ -488,8 +488,9 @@ std::expected<void, std::string> write_m3u_playlist(const std::filesystem::path&
     }
     const auto base = m3u_path.parent_path();
     for (const auto& d : disc_paths) {
-        const auto rel = std::filesystem::relative(d, base, ec);
-        f << common::utf8_of(ec || rel.empty() ? d : rel) << "\n";
+        // Bez pytania dysku: `relative` na niektórych woluminach zawodzi. `/` czyta też Linux (Batocera).
+        const auto rel = d.lexically_relative(base);
+        f << common::utf8_of((rel.empty() ? d : rel).generic_u8string()) << "\n";
     }
     if (!f) {
         return std::unexpected("write_m3u_playlist: write failed");

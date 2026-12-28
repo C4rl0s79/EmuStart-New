@@ -62,6 +62,8 @@ class AppState : public QObject {
     // Ekran „Zapisy” (6c-3): gameId, message (błąd), slot, slots [{states, at}], states i trash [{name,
     // number, at, picture, free}], versions [{kind, id, at, device}]; pusta = wczytywanie.
     Q_PROPERTY(QVariantMap saves READ saves WRITE setSaves NOTIFY savesChanged)
+    // 8-71: {} = nic, `running`, `error` albo plan (gry, rozmiar, miejsce, folder).
+    Q_PROPERTY(QVariantMap batocera READ batocera WRITE setBatocera NOTIFY batoceraChanged)
     Q_PROPERTY(QVariantMap systemEmulators READ systemEmulators WRITE setSystemEmulators NOTIFY
                    systemEmulatorsChanged)
     Q_PROPERTY(QVariantMap emuSettings READ emuSettings WRITE setEmuSettings NOTIFY emuSettingsChanged)
@@ -188,6 +190,8 @@ public:
     void setSaveConflict(const QVariantMap& conflict);
     [[nodiscard]] QVariantMap saves() const { return saves_; }
     [[nodiscard]] QVariantMap emuSettings() const { return emu_settings_; }
+    [[nodiscard]] QVariantMap batocera() const { return batocera_; }
+    void setBatocera(const QVariantMap& state);
     [[nodiscard]] QVariantMap systemEmulators() const { return system_emulators_; }
     void setSystemEmulators(const QVariantMap& list);
     void setEmuSettings(const QVariantMap& settings);
@@ -274,6 +278,9 @@ public:
     // Emulator gry albo całego systemu: `key` z `game.emulators`; pusty = wybór serwera.
     Q_INVOKABLE void chooseEmulator(const QString& gameId, const QString& key);
     Q_INVOKABLE void openSystemEmulators();
+    Q_INVOKABLE void planExport(const QString& favorites);
+    Q_INVOKABLE void startExport();
+    Q_INVOKABLE void stopExport();
     Q_INVOKABLE void chooseSystemEmulator(const QString& system, const QString& key);
     Q_INVOKABLE void hideSystem(const QString& key);
     // back / save / load / exit
@@ -331,6 +338,7 @@ signals:
     void savesChanged();
     void emuSettingsChanged();
     void systemEmulatorsChanged();
+    void batoceraChanged();
     void jobChanged();
     void queueChanged();
     void settingsChanged();
@@ -401,6 +409,7 @@ private:
     QVariantMap saves_;
     QVariantMap emu_settings_;
     QVariantMap system_emulators_;
+    QVariantMap batocera_;
     QString game_menu_;
     bool job_active_ = false;
     QString job_title_;

@@ -40,6 +40,7 @@ es_add_library(es_cli_app
     src/gog_windows.cpp
     src/launcher.cpp
     src/library_sync.cpp
+    src/batocera_export.cpp
     src/package_installer.cpp
     src/rom_prepare.cpp
     src/runtime_provisioner.cpp
@@ -102,6 +103,7 @@ es_add_library(es_cli_app
     tests/test_library_sync.cpp
     tests/test_package_installer.cpp
     tests/test_portability.cpp
+    tests/test_batocera_export.cpp
     tests/test_rom_prepare.cpp
     tests/test_runtime_provisioner.cpp
     tests/test_iidb_art.cpp
@@ -129,6 +131,7 @@ if(TARGET es_cli_app_tests)
   target_compile_definitions(es_cli_app_tests PRIVATE ES_LAUNCH_PROBE="$<TARGET_FILE:es_launch_probe>"
     ES_EXTRACT_EXE="$<TARGET_FILE:es-extract>"
     ES_XBOX_DISK="${PROJECT_SOURCE_DIR}/client/data/xbox_hdd.qcow2.zip"
+    ES_BATOCERA_JSON="${CMAKE_SOURCE_DIR}/client/ui/data/batocera.json"
     ES_SERVER_DATA_DIR="${CMAKE_SOURCE_DIR}/server/data")
   target_link_libraries(es_cli_app_tests PRIVATE shell32 ole32 psapi)  # SHGetKnownFolderPath, GetProcessMemoryInfo
 endif()

@@ -93,6 +93,13 @@ public:
     // Zainstalowany pakiet (stan `installed`) i jego manifest instalacji.
     [[nodiscard]] ClientResult<std::pair<infra::InstalledPackage, manifest::EsManifest>> installed(
         const std::string& package_id);
+    // Pliki gry z ROM-u bez instalowania (8-71): spis z serwera i pobranie do `<staging>/<wersja>`. Przerwane
+    // pobieranie rusza dalej od tego samego miejsca.
+    [[nodiscard]] ClientResult<std::vector<manifest::File>> rom_files(const std::string& package_id,
+                                                                      const InstallOptions& options);
+    [[nodiscard]] ClientResult<std::filesystem::path> fetch_rom(const std::string& package_id,
+                                                                const std::filesystem::path& staging,
+                                                                const InstallOptions& options);
     // Zapisany wybór pakietu (języki, DLC, pominięte pliki); nullopt = brak wpisu.
     [[nodiscard]] ClientResult<std::optional<manifest::Selection>> selection(const std::string& package_id);
     // Stan wpisu pakietu (`installing`, `installed`); nullopt = brak wpisu.

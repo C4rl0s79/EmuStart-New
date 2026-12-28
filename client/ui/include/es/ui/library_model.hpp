@@ -93,6 +93,8 @@ public:
     // Poziom wyżej: wiersz kafla, z którego wyszedł gracz; -1 = to już najwyższy poziom.
     Q_INVOKABLE int leave();
     // Wybór na karcie gry: {key, label, on}. Serie podobne do tytułu są pierwsze.
+    // Klucze ulubionych gier dla pozycji `fav:<rodzaj>` (8-71), bez względu na filtry widoku.
+    [[nodiscard]] QStringList favoriteGames(const QString& key) const;
     Q_INVOKABLE [[nodiscard]] QVariantList collectionChoices(const QString& gameId) const;
     Q_INVOKABLE [[nodiscard]] QVariantList seriesChoices(const QString& gameId) const;
     // Poprawka gracza: „auto” (brak), „none” (bez serii) albo „own”.
