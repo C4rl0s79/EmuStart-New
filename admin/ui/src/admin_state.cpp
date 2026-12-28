@@ -1752,14 +1752,17 @@ void AdminState::gogDownloadBatch(const QStringList& productIds) {
     }
     post(
         [c = core_, ids = std::move(ids)] {
-            AdminResult<void> last;
+            AdminResult<void> failed;
             for (const std::string& id : ids) {
-                last = c->client_->gog_game_action(id, "download");
-                if (!last) {
-                    break;
+                if (auto r = c->client_->gog_game_action(id, "download"); !r) {
+                    failed = std::move(r);
+                    if (failed.error().status != 404) {
+                        break;  // brak magazynu, konta albo serwera dotyczy wszystkich gier; 404 tylko tej
+                                // jednej
+                    }
                 }
             }
-            c->act(last, {"goggames", "jobs", "gog"});
+            c->act(failed, {"goggames", "jobs", "gog"});
         },
         action);
 }
@@ -1796,6 +1799,11 @@ void AdminState::addRoot(const QString& kind, const QString& path) {
     }
     post([c = core_, k = *k, p = utf8(path)] { c->act(c->client_->create_library_root(k, p), {"roots"}); },
          QStringLiteral("addRoot:%1:%2").arg(kind, path));
+}
+
+void AdminState::scanRoot(qint64 rootId) {
+    post([c = core_, rootId] { c->act(c->client_->scan_library_root(rootId), {"jobs"}); },
+         QStringLiteral("scanRoot:%1").arg(rootId));
 }
 
 void AdminState::deleteRoot(qint64 rootId) {

@@ -723,6 +723,26 @@ AdminResult<api::GogExtrasFolder> AdminService::set_gog_extras_folder(const api:
     return api::GogExtrasFolder{std::move(path)};
 }
 
+AdminResult<api::JobsCreated> AdminService::scan_library_root(Id root_id, std::string_view actor) {
+    const auto all = roots_.list();
+    if (!all) {
+        return err(ErrorCode::internal);
+    }
+    const auto root = std::ranges::find(*all, root_id, &api::LibraryRoot::id);
+    if (root == all->end()) {
+        return err(ErrorCode::not_found);
+    }
+    if (root->kind != api::LibraryRootKind::roms) {
+        return err(ErrorCode::validation_failed);
+    }
+    const UnixMs now = now_();
+    const auto id = jobs_->enqueue(api::ServerJobKind::rom_index, std::to_string(root_id), 0, now, now);
+    if (!id || !audit(actor, "library_root.scan", std::nullopt, std::nullopt, std::to_string(root_id))) {
+        return err(ErrorCode::internal);
+    }
+    return api::JobsCreated{{*id}};
+}
+
 AdminResult<void> AdminService::delete_library_root(Id root_id, std::string_view actor) {
     const auto r = roots_.remove(root_id);
     if (!r) {

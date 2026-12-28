@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-49 — aktualizacje GOG bez pobierania i skan folderu ROM-ów
+
+Zgłoszenia użytkownika: kilka gier GOG jest w całości na serwerze, ale stale widnieją na liście do aktualizacji i nie ma ich w kliencie; pomagała tylko aktualizacja z zakładki „Gry GOG”. Osobno: jak przeskanować bibliotekę po dodaniu folderu z nową platformą.
+
+- Zakładka „Aktualizacje” pomijała gry, których plan ma 0 B do pobrania. To wykonanie planu udostępnia grę klientom, więc takie gry dostają z powrotem przycisk i wchodzą do „POBIERZ”. Stan nazywa się „do udostępnienia (0 B)”.
+- W zbiorczym pobieraniu gra, której serwer już nie zna, nie zatrzymuje następnych.
+- W „Bibliotece” folder ROM-ów ma przycisk „SKANUJ”. Obejmuje cały folder, także nowe platformy. „SKANUJ ROM-Y” w „Platformach” widać dopiero wtedy, gdy platforma ma już gry.
+
+Zakres systemowy: pomijanie gier z 0 B było tylko w tej jednej zakładce. Zakładka „Gry GOG” i automatyczne pobieranie działają na podstawie nowej wersji gry, nie liczby bajtów.
+
+Poprzednie wersje: `app.py` z GogGui oraz `emustart/srvapi.py` i `emustart/srvadmin.py` starego EmuStartu.
+
+- Aktualizacja bez brakujących danych kończy się zapisem nowej wersji: przeniesione, wraca do zakładki „Aktualizacje”.
+- `rescan`, czyli skan wszystkich folderów na żądanie: przeniesione jako skan wybranego folderu.
+- Drugi skan w trakcie pierwszego jest odrzucany: przeniesione, zamiast odmowy zostaje to samo zadanie.
+
+U innych użytkowników: działa tak samo dla każdej biblioteki, bez zmian w ustawieniach i bazie.
+
 ### Plan: 8-48 — MSX i PSP z kompletem plików systemowych
 
 Zgłoszenie użytkownika: gry z MSX i MSX2 się nie uruchamiają. Rdzeń blueMSX czyta całe foldery `Machines` i `Databases`, a serwer wysyłał z nich tylko dwa pliki wymienione w opisie rdzenia. Próba bez okna: z dwoma plikami nie wczytuje się żadna z trzech gier, z pełnymi folderami wczytują się wszystkie.

@@ -88,8 +88,11 @@ TestCase {
         tryVerify(function () { return nav.activeFocus })
         for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
         compare(win.section, 7)
-        keyClick(Qt.Key_Right) // tabela korzeni, USUŃ
+        keyClick(Qt.Key_Right) // tabela korzeni, SKANUJ (8-49)
         verify(findChild(win.contentItem, "table_roots").activeFocus)
+        keyClick(Qt.Key_Return)
+        compare(AdminState.lastAction, "scanRoot:5")
+        keyClick(Qt.Key_Right) // USUŃ
         keyClick(Qt.Key_Return) // pierwsze naciśnięcie tylko prosi o potwierdzenie
         verify(AdminState.lastAction.indexOf("deleteRoot") < 0)
         keyClick(Qt.Key_Return)
@@ -749,6 +752,14 @@ TestCase {
         compare(updatesTable.rows.length, 1)
         mouseClick(findChild(win.contentItem, "updatesDownloadAll"))
         compare(AdminState.lastAction, "gogGameAction:200:download")
+        // 8-49: gra z kompletem danych (0 B do pobrania) też czeka na wykonanie planu.
+        AdminState.setSection("goggames", [
+            {title: "Nowa", productId: "300", build: "3", size: "1 GB", state: "not_ingested", downloaded: false,
+             downloadRaw: 0, downloadBytes: "0 B", errorText: "", stateText: "nie pobrana"}])
+        mouseClick(findChild(win.contentItem, "updatesFilterDownload"))
+        compare(updatesTable.rows.length, 1)
+        mouseClick(findChild(win.contentItem, "updatesDownloadAll"))
+        compare(AdminState.lastAction, "gogGameAction:300:download")
         mouseClick(findChild(win.contentItem, "updatesCheckAll"))
         compare(AdminState.lastAction, "gogSync:gog_library_refresh")
 

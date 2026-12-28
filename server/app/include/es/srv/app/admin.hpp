@@ -110,6 +110,8 @@ public:
     [[nodiscard]] AdminResult<api::LibraryRootList> library_roots();
     [[nodiscard]] AdminResult<api::LibraryRoot> create_library_root(const api::LibraryRootCreate& req,
                                                                     std::string_view actor);
+    // Skan całego folderu ROM-ów, także nowych folderów platform; trwający skan nie jest dublowany (8-49).
+    [[nodiscard]] AdminResult<api::JobsCreated> scan_library_root(Id root_id, std::string_view actor);
     [[nodiscard]] AdminResult<void> delete_library_root(Id root_id, std::string_view actor);
 
     // Wpis `server.listen` po zmianie adresu serwera w panelu (sam nasłuch przełącza `Server`).
