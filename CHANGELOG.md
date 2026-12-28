@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-42 — gra z ROM-u pobiera się od razu, bez przygotowywania na serwerze
+
+Ustalenie użytkownika z 2026-12-26: paczki, chunki i manifesty ma tylko GOG. Pozostałe platformy dostają gotowe pliki, a kliknięcie „Pobierz” nie uruchamia liczenia sum całego obrazu. Kod powstał w pracy z Codeksem 2026-12-27; ten krok przenosi z niego samo pobieranie.
+
+- Serwer podaje listę plików wersji gry (`?rom=files`) i wysyła je kawałkami (`?rom=<wersja>` z `Range`). Nic nie jest przedtem pakowane ani liczone.
+- Klient pobiera po 4 MB i po przerwie wznawia od ostatniego sprawdzonego kawałka. Gotowy plik jest porównywany z sumą z serwera, gdy serwer już ją zna.
+- Plik zmieniony od ostatniego skanu nie zostanie wysłany w połowie stary, w połowie nowy: gracz dostaje po polsku informację, że potrzebny jest skan gier.
+- Sumy plików liczą się w tle po skanie, z niskim priorytetem i tylko dla plików nowych lub zmienionych. Panel pokazuje ilość danych i czas do końca. Przerwane liczenie zaczyna się od nieskończonego pliku.
+- Gra SNES z muzyką MSU-1 rozpakowuje się na komputerze gracza w całości, także dla RetroArcha.
+- Bez zmian: gry GOG, emulatory, rdzenie i BIOS-y; starszy klient z nowym serwerem i nowy klient ze starszym serwerem działają po staremu.
+- Ograniczenie: gra już pobrana nie wymienia się sama, gdy na serwerze podmieniono jej plik; trzeba ją odinstalować i pobrać ponownie.
+
+Zakres systemowy: wszystkie gry z ROM-ów na wszystkich platformach, także wielopłytowe i z folderów.
+
+Poprzednie wersje: `emustart/cache.py` i `emustart/partial.py` (EmustartNXT). Przeniesione: gotowe pliki bez pakowania, plik częściowy i wznawianie. Pominięte: pobieranie jednego pliku kilkoma strumieniami naraz, do dodania, gdy pomiar pokaże zysk.
+
+U innych użytkowników: nie zależy od platformy, dysku ani rozmiaru biblioteki; pierwsze liczenie sum trwa tym dłużej, im większa biblioteka, ale gry można w tym czasie pobierać.
+
 ### Plan: 8-41 — wybór języków i dodatków nie zamyka programu
 
 Zgłoszenie użytkownika 2026-12-27: przy instalacji gry z GOG zaznaczenie drugiego albo trzeciego języka zamyka albo zawiesza klienta.

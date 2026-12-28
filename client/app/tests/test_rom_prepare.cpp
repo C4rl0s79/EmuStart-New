@@ -123,6 +123,27 @@ TEST_CASE("6b-11c: plyty i pliki gry", "[fast][client]") {
     CHECK(pick_roms({"a.msu", "a-1.pcm"}, {"sfc"}).empty());
 }
 
+TEST_CASE("SNES MSU-1: rozpakowanie calego ZIP przed startem RetroArch", "[fast][client]") {
+    const Temp t;
+    auto s = source(t, "Gra.zip", "retroarch.exe", {"sfc", "smc"});
+    s.snes_msu1 = true;
+    const auto zip = s.dir / s.entry;
+    write_zip(zip, {{"Gra/Gra.SMC", "abc"}, {"Gra/Gra.msu", ""}, {"Gra/Gra-1.pcm", "music"}});
+    const auto bytes = fs::file_size(zip);
+    auto r = prepare_rom(s);
+    REQUIRE(r.has_value());
+    CHECK(r->rom == s.work_dir / "rom" / "Gra" / "Gra.SMC");
+    CHECK(fs::file_size(r->rom.parent_path() / "Gra-1.pcm") == 5);
+    CHECK(fs::exists(r->rom.parent_path() / "Gra.msu"));
+    CHECK(fs::file_size(zip) == bytes);
+    write_zip(zip, {{"Gra.sfc", "abc"}});
+    r = prepare_rom(s);
+    REQUIRE(r.has_value());
+    CHECK(r->rom == s.work_dir / "rom" / "Gra.sfc");
+    write_zip(zip, {{"Gra-1.pcm", "music"}});
+    CHECK_FALSE(prepare_rom(s).has_value());
+}
+
 TEST_CASE("6b-11c: archiwa z gra", "[fast][client]") {
     const Temp t;
     const fs::path rom = t.path / "rom";

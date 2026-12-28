@@ -58,9 +58,14 @@ public:
                                                   const std::vector<std::uint8_t>& bitmap);
     [[nodiscard]] db::DbResult<std::optional<std::vector<std::uint8_t>>> partial(std::int64_t job_id,
                                                                                  std::int64_t file_idx);
+    // Suma gotowego pliku ROM-u, zapisana przez `save_partial` tuż przed `file_done` (serwer mógł jej nie
+    // znać).
+    [[nodiscard]] db::DbResult<std::optional<crypto::Sha256Digest>> done_digest(std::int64_t job_id,
+                                                                                std::int64_t file_idx);
     // `installed` i usunięcie zadania, w jednej transakcji.
     [[nodiscard]] db::DbResult<void> finish(const std::string& package_id, std::int64_t job_id,
-                                            std::int64_t now_ms);
+                                            std::int64_t now_ms,
+                                            const crypto::Sha256Digest* receipt = nullptr);
     [[nodiscard]] db::DbResult<std::optional<InstalledPackage>> find(const std::string& package_id);
     // Wpis pakietu i jego zadania.
     [[nodiscard]] db::DbResult<void> remove(const std::string& package_id);

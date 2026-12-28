@@ -72,6 +72,72 @@ std::string scan_game(Fixture& f) {
 
 }  // namespace
 
+TEST_CASE("Direct ROM: resume ranges without server package", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    (void)scan_game(f);
+    const auto source = f.dir.path / "romy" / "snes" / "Gra (Europe).sfc";
+    const std::string bytes((4U << 20U) + 71, 'x');
+    std::ofstream(source, std::ios::binary) << bytes;
+    auto db = open_server_db(f);
+    scan(db, f.dir.path / "romy");
+    const auto package = "rom:" + db.query_text("SELECT id FROM rom_variants").value().value();
+    Client c(f);
+    std::uint64_t received = 0;
+    app::InstallOptions options;
+    options.fetched = [&](std::uint64_t n) { received += n; };
+    options.pause = [&] { return received != 0; };
+    const auto first = c.installer.install(package, "roms/resume", {}, options);
+    REQUIRE_FALSE(first);
+    REQUIRE(first.error().code == app::ClientErrc::paused);
+    REQUIRE(received == (4U << 20U));
+    options.pause = {};
+    REQUIRE_OK(c.installer.install(package, "roms/resume", {}, options));
+    CHECK(received == bytes.size());
+    CHECK(read_file(f.dir.path / "klient/roms/resume/Gra (Europe).sfc") == bytes);
+    CHECK(db.query_text("SELECT count(*) FROM packages WHERE kind='rom'").value().value() == "0");
+    const auto bad = c.installer.verify(package, {});
+    REQUIRE_OK(bad);
+    CHECK(bad->empty());
+
+    // Plik podmieniony po skanie: odmowa z powodem zamiast mieszanki dwóch wersji.
+    REQUIRE_OK(c.installer.uninstall(package));
+    std::ofstream(source, std::ios::binary) << bytes << "nowe";
+    const auto changed = c.installer.install(package, "roms/resume", {}, {});
+    REQUIRE_FALSE(changed);
+    CHECK(changed.error().message.contains("skanowanie gier"));
+    CHECK_FALSE(fs::exists(f.dir.path / "klient/roms/resume/Gra (Europe).sfc"));
+}
+
+TEST_CASE("Direct ROM: finished files of a multi-file game are not downloaded twice", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    (void)scan_game(f);
+    fs::remove_all(f.dir.path / "romy" / "snes");
+    fs::create_directories(f.dir.path / "romy" / "psx");
+    const std::string bin(3000, 'b');
+    const std::string cue = "FILE \"Gra.bin\" BINARY";
+    std::ofstream(f.dir.path / "romy/psx/Gra.bin", std::ios::binary) << bin;
+    std::ofstream(f.dir.path / "romy/psx/Gra.cue", std::ios::binary) << cue;
+    auto db = open_server_db(f);
+    scan(db, f.dir.path / "romy");
+    const auto package =
+        "rom:" + db.query_text("SELECT variant_id FROM rom_files WHERE pkg_path = 'Gra.cue'").value().value();
+    Client c(f);
+    std::uint64_t received = 0;
+    app::InstallOptions options;
+    options.fetched = [&](std::uint64_t n) { received += n; };
+    options.pause = [&] { return received != 0; };  // po pierwszym z dwóch plików
+    CHECK(c.installer.install(package, "roms/dwa", {}, options).error().code == app::ClientErrc::paused);
+    options.pause = {};
+    REQUIRE_OK(c.installer.install(package, "roms/dwa", {}, options));
+    CHECK(received == bin.size() + cue.size());
+    const auto bad = c.installer.verify(package, {});
+    REQUIRE_OK(bad);
+    CHECK(bad->empty());
+    CHECK_FALSE(c.installer.update(package).has_value());
+}
+
 TEST_CASE("6b-11b: katalogi pakietow emulatorow i gier", "[fast][client]") {
     CHECK(app::runtime_dir("emu:retroarch:nightly") == "emulators/retroarch/nightly");
     CHECK(app::runtime_dir("core:snes9x:nightly") == "cores/nightly");

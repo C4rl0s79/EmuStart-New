@@ -696,6 +696,17 @@ struct Server::Impl {
             std::cerr << "es-server: " << sys.error() << " — ROM-y bez rozpoznawania systemów\n";
         }
         executor.on(api::ServerJobKind::rom_index, [this](app::JobContext& c) {
+            if (c.job().target == "checksums") {
+                return InBackground{[this](app::JobContext& x) -> app::JobStep {
+                    const auto r = rom_packager->checksum_step(now(), milliseconds{250});
+                    if (!r) {
+                        return {app::JobOutcome::retry, r.error()};
+                    }
+                    std::ignore = x.set_progress(static_cast<std::int64_t>(r->done),
+                                                 static_cast<std::int64_t>(r->total), "checksums");
+                    return {r->finished ? app::JobOutcome::done : app::JobOutcome::more};
+                }}(c);
+            }
             if (const auto variant = emu::rom_job_variant(c.job().target)) {
                 return rom_package_step(c, *variant);  // ktoś czeka na grę: bez priorytetu tła
             }
@@ -907,10 +918,11 @@ struct Server::Impl {
             failed = (*cp)->ends_with('!');
         }
         if (idx >= roots.size()) {
-            const auto stale = emu::stale_rom_packages(db);
-            if (!stale ||
-                !std::ranges::all_of(*stale, [this](std::int64_t v) { return enqueue_rom(v, 0); })) {
-                return {app::JobOutcome::retry, "rom_index: pakiety do odświeżenia"};
+            // Priorytet niższy od wszystkich: pierwsze liczenie trwa godzinami, a zadanie wraca do kolejki ze
+            // starym terminem, więc przy równym wyprzedzałoby skan, sprzątanie i pobieranie GOG.
+            rom_packager->restart_checksums();
+            if (!jobs.enqueue(api::ServerJobKind::rom_index, "checksums", -1, now(), now())) {
+                return {app::JobOutcome::retry, "rom_index: sumy plików"};
             }
             const auto due = emu::arcade_index_due(db, now());
             if (!due || (*due && !jobs.enqueue(api::ServerJobKind::dat_load, "arcade", 0, now(), now()))) {

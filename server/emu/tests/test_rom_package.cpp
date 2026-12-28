@@ -97,6 +97,50 @@ struct Rom {
 
 }  // namespace
 
+TEST_CASE("Direct ROM: metadata and background checksums without packaging", "[fast][server][emu]") {
+    Rom r;
+    r.file("psx/Game.cue", "FILE \"Game.bin\" BINARY");
+    r.file("psx/Game.bin", std::string(2000000, 'a'));
+    r.scan();
+    const auto variant = r.number("SELECT id FROM rom_variants");
+    const auto before = rom_files(r.db, variant);
+    REQUIRE(before);
+    REQUIRE(before->size() == 2);
+    REQUIRE(before->front().unchanged());
+    REQUIRE_FALSE(before->front().sha256);
+    RomStep step;
+    for (int i = 0; i < 10 && !step.finished; ++i) {
+        step = r.packager.checksum_step(++r.clock, 0ms).value();
+        CHECK(step.total == before->front().size + before->back().size);
+        CHECK(step.done <= step.total);
+    }
+    CHECK(step.finished);
+    CHECK(step.done == step.total);
+    const auto after = rom_files(r.db, variant);
+    REQUIRE(after);
+    REQUIRE(after->size() == 2);
+    CHECK(after->front().sha256.has_value());
+    CHECK(after->back().sha256.has_value());
+    CHECK(after->front().version() == before->front().version());
+    CHECK(r.number("SELECT count(*) FROM packages WHERE kind='rom'") == 0);
+    r.file("psx/Game.bin", "new");
+    CHECK_FALSE(after->front().unchanged());
+
+    // Plik zmieniony w trakcie liczenia: skan zaczyna przegląd od początku.
+    r.scan();
+    REQUIRE_FALSE(r.packager.checksum_step(++r.clock, 0ms)->finished);
+    r.file("psx/Game.bin", "newer one");
+    r.scan();
+    r.packager.restart_checksums();
+    step = {};
+    for (int i = 0; i < 10 && !step.finished; ++i) {
+        step = r.packager.checksum_step(++r.clock, 0ms).value();
+    }
+    CHECK(step.finished);
+    CHECK(r.number("SELECT count(*) FROM file_objects WHERE state = 'changed' "
+                   "AND id IN (SELECT object_id FROM rom_files)") == 0);
+}
+
 TEST_CASE("6b-10b: pakiet rom na zadanie - paczki, chunki z pliku, bez wierszy w chunks",
           "[fast][server][emu]") {
     Rom r;
@@ -130,7 +174,6 @@ TEST_CASE("6b-10b: pakiet rom na zadanie - paczki, chunki z pliku, bez wierszy w
     CHECK(r.ready(v) == RomReadiness::ready);
     CHECK(r.prepare(v) == 1);
     CHECK(r.index(v) == idx);
-    CHECK(stale_rom_packages(r.db)->empty());
 }
 
 TEST_CASE("6b-10b: zmieniony plik rom - 404, nowa wersja, powrot tresci", "[fast][server][emu]") {
@@ -145,7 +188,6 @@ TEST_CASE("6b-10b: zmieniony plik rom - 404, nowa wersja, powrot tresci", "[fast
     r.file("snes/Gra (USA).sfc", "wersja druga, dluzsza");  // poza serwerem, przed skanem
     CHECK(r.chunk(v, first, sha).error() == api::ErrorCode::not_found);
     CHECK(r.ready(v) == RomReadiness::preparing);
-    REQUIRE(stale_rom_packages(r.db).value() == std::vector{v});
     r.prepare(v);
     const std::string second = r.index(v);
     CHECK(second != first);

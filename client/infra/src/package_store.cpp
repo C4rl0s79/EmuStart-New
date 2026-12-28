@@ -173,6 +173,21 @@ db::DbResult<std::optional<std::vector<std::uint8_t>>> PackageStore::partial(std
     return std::optional<std::vector<std::uint8_t>>(std::move(out));
 }
 
+db::DbResult<std::optional<crypto::Sha256Digest>> PackageStore::done_digest(std::int64_t job_id,
+                                                                            std::int64_t file_idx) {
+    auto s = db_->prepare(
+        "SELECT chunk_bitmap FROM job_files WHERE job_id = ?1 AND file_idx = ?2 AND state = 'done' "
+        "AND length(chunk_bitmap) = 32");
+    if (!s || !s->bind_int(1, job_id) || !s->bind_int(2, file_idx)) {
+        return std::unexpected(bind_error());
+    }
+    auto row = s->step();
+    if (!row) {
+        return std::unexpected(std::move(row.error()));
+    }
+    return *row ? std::optional(digest(s->column_blob(0))) : std::nullopt;
+}
+
 db::DbResult<std::set<std::int64_t>> PackageStore::done_files(std::int64_t job_id) {
     auto s = db_->prepare("SELECT file_idx FROM job_files WHERE job_id = ?1 AND state = 'done'");
     if (!s || !s->bind_int(1, job_id)) {
@@ -192,15 +207,16 @@ db::DbResult<std::set<std::int64_t>> PackageStore::done_files(std::int64_t job_i
 }
 
 db::DbResult<void> PackageStore::finish(const std::string& package_id, std::int64_t job_id,
-                                        std::int64_t now_ms) {
+                                        std::int64_t now_ms, const crypto::Sha256Digest* receipt) {
     auto tx = db_->begin();
     if (!tx) {
         return std::unexpected(std::move(tx.error()));
     }
     auto up = db_->prepare(
-        "UPDATE packages_installed SET state = 'installed', installed_at = ?2, last_checked_at = ?2 "
-        "WHERE package_id = ?1");
-    if (!up || !up->bind_text(1, package_id) || !up->bind_int(2, now_ms)) {
+        "UPDATE packages_installed SET state = 'installed', installed_at = ?2, last_checked_at = ?2, "
+        "install_manifest_sha256 = COALESCE(?3, install_manifest_sha256) WHERE package_id = ?1");
+    if (!up || !up->bind_text(1, package_id) || !up->bind_int(2, now_ms) ||
+        (receipt && !up->bind_blob(3, bytes(*receipt)))) {
         return std::unexpected(bind_error());
     }
     if (auto r = run(up); !r) {
