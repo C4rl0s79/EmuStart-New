@@ -28,6 +28,7 @@ es_add_library(es_srv_emu
     es::crypto
     es::db
     es::net
+    es::imgdec_client
     es::manifest
     es::srv_app
     es::srv_infra

@@ -103,7 +103,8 @@ ClientResult<void> save_found(db::Database& db, const api::ArtChoice& c) {
 }  // namespace
 
 bool replaces_store(std::string_view target, MediaKind kind) {
-    return (kind == MediaKind::logo || kind == MediaKind::hero) && target.starts_with("gog:");
+    return ((kind == MediaKind::logo || kind == MediaKind::hero) && target.starts_with("gog:")) ||
+           (kind == MediaKind::cover && target.starts_with("emu:"));
 }
 
 // Wybory skopiowane od pierwszego gracza (6d-1): konto, które ma już własne na serwerze, zostaje przy swoich.
@@ -364,7 +365,8 @@ ClientResult<bool> ArtSync::begin() {
         }
         auto s = db_->prepare(
             "SELECT l.game_id, l.title, l.year, "
-            "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'cover') OR "
+            "EXISTS(SELECT 1 FROM images i WHERE i.game_id = l.game_id AND i.kind = 'cover' AND l.game_id "
+            "NOT LIKE 'emu:%') OR "  // zgodnie z `replaces_store`
             "EXISTS(SELECT 1 FROM art_choice c WHERE c.target = l.game_id AND c.kind = 'cover' AND "
             "c.animated = 0 AND (c.provider <> ?1 OR c.displayed_sha256 IS NOT NULL OR EXISTS(SELECT 1 FROM "
             "art_image i WHERE i.provider = c.provider AND i.ref = c.ref AND i.sha256 IS NOT NULL))), "

@@ -917,9 +917,9 @@ std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
     return out;
 }
 
-std::expected<std::map<std::string, std::string>, ArtFail> igdb_texts(const IgdbQuery& query,
+std::expected<std::map<std::string, IgdbExtras>, ArtFail> igdb_extras(const IgdbQuery& query,
                                                                       const std::vector<std::string>& slugs) {
-    std::map<std::string, std::string> out;
+    std::map<std::string, IgdbExtras> out;
     std::set<std::string> ask;
     for (const std::string& slug : slugs) {
         if (!slug.empty() && std::ranges::all_of(slug, [](char c) {
@@ -935,8 +935,8 @@ std::expected<std::map<std::string, std::string>, ArtFail> igdb_texts(const Igdb
     for (const std::string& slug : ask) {
         list += concat({list.empty() ? "\"" : ",\"", slug, "\""});
     }
-    const auto rows =
-        query("games", concat({"fields slug,summary,storyline; where slug = (", list, "); limit 500;"}));
+    const auto rows = query("games", concat({"fields slug,summary,storyline,cover.image_id; where slug = (",
+                                             list, "); limit 500;"}));
     if (!rows) {
         return std::unexpected(rows.error());
     }
@@ -947,8 +947,18 @@ std::expected<std::map<std::string, std::string>, ArtFail> igdb_texts(const Igdb
             if (!story.empty() && !summary.contains(story)) {
                 summary += (summary.empty() ? "" : "\n\n") + story;
             }
-            if (!summary.empty()) {
-                out.emplace(text(*o, "slug"), std::move(summary));
+            const auto* art = o->if_contains("cover") == nullptr ? nullptr : o->at("cover").if_object();
+            const std::string image = art == nullptr ? "" : text(*art, "image_id");
+            // Numer z odpowiedzi trafia do adresu: tylko znaki, których IGDB używa.
+            const bool safe = !image.empty() && image.size() <= 64 && std::ranges::all_of(image, [](char c) {
+                return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+            });
+            if (!summary.empty() || safe) {
+                out.emplace(text(*o, "slug"),
+                            IgdbExtras{std::move(summary),
+                                       safe ? concat({"https://", kIgdbImageHost,
+                                                      "/igdb/image/upload/t_cover_big_2x/", image, ".jpg"})
+                                            : std::string()});
             }
         }
     }

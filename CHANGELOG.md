@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-60 — okładki z IGDB dla gier bez okładki
+
+Decyzja użytkownika: obecne okładki zostają. Okładka z IGDB trafia tylko do gier, które żadnej nie mają, i dostają ją też gracze bez własnych kluczy.
+
+- Serwer przy rozpoznawaniu gier bierze z IGDB okładkę gry, która nie ma okładki na serwerze ani wspólnej grafiki znalezionej przez gracza. Wspólna grafika z iiDB się nie liczy, bo bez klucza nie da się jej pobrać.
+- Plik czyta izolowany `es-imgdec`, a klient dostaje go tą samą drogą co grafiki GOG (`/me/media-plan`).
+- Okładka z IGDB jest najsłabsza: wybór gracza i grafika znaleziona jego kluczem ją zastępują, a komputer z kluczami dalej szuka własnej.
+- Gdy serwer obrazów nie odpowiada, gra wraca po dobie. Gdy IGDB okładki nie ma, po 30 dniach.
+- Strona gry pokazuje podpis „Okładka: IGDB.com”.
+
+Zakres systemowy: ta sama kolejka, dopasowanie i limity co serie i opisy (8-56, 8-59). Dotyczy gier z ROM-ów na wszystkich platformach; gry GOG i Steam mają okładki sklepu. Tła, loga i dema WHDLoad bez zmian.
+
+Poprzednie wersje: `emustart/art_sources.py` (`Igdb.images`, `Sources.find`) z EmustartNXT.
+
+- IGDB dopiero wtedy, gdy wcześniejsze źródła nie mają okładki: przeniesione.
+- Okładka z najlepiej pasującej gry na tej samej platformie: przeniesione, wspólna reguła `libs/catalog`.
+- Zrzut ekranu jako tło: pominięte, ADR 0020 tego zabrania.
+- TheGamesDB po IGDB: pominięte na serwerze, ten klucz należy do gracza.
+
+U innych użytkowników: działa po wpisaniu klucza IGDB na serwerze; bez niego nic się nie zmienia.
+
 ### Plan: 8-59 — opisy z IGDB dla gier bez opisu
 
 - Serwer przy rozpoznawaniu gier pobiera z IGDB streszczenie i fabułę dla gier, które nie mają opisu z GOG ani LaunchBox. Jedno dodatkowe zapytanie na paczkę.

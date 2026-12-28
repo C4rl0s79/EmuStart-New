@@ -26,7 +26,8 @@
 
 namespace es::cli::app {
 
-// Logo gier GOG: znalezione u dostawcy zastępuje logo sklepu (decyzja użytkownika 2026-12-23).
+// Logo gier GOG: znalezione u dostawcy zastępuje logo sklepu (decyzja użytkownika 2026-12-23). Okładka ROM-u
+// z serwera (IGDB, 8-60) jest zapasowa: ustępuje każdej znalezionej.
 [[nodiscard]] bool replaces_store(std::string_view target, api::MediaKind kind);
 
 class ArtSync {
