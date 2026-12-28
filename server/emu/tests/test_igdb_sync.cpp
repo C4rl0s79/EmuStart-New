@@ -1,4 +1,5 @@
 // 8-56: serwer rozpoznaje serie i daty swoich gier w IGDB (odpowiedzi testowe, bez sieci i kluczy).
+#include "es/srv/emu/description_match.hpp"
 #include "es/srv/emu/igdb_sync.hpp"
 #include "es/srv/infra/job_store.hpp"
 #include "es/srv/infra/media_store.hpp"
@@ -243,6 +244,21 @@ TEST_CASE("8-59: opis z IGDB tylko dla gry bez opisu", "[fast][igdb]") {
     CHECK(f.step(1000 + (30 * kDay)).outcome == app::JobOutcome::more);
     CHECK(f.asked.contains("Znana"));
     CHECK_FALSE(f.asked.contains("Alfa Japan"));
+}
+
+TEST_CASE("8-70: poprawka w trakcie zapytania do IGDB", "[fast][igdb]") {
+    Igdb f;
+    f.run("DELETE FROM descriptions WHERE game_id = 1");
+    f.during = [&f] {
+        REQUIRE(emu::set_description_match(f.db, "emu:snes:000000000000000a", {"Nieznana", {}}, "device:1", 1)
+                    .has_value());
+    };
+    const auto count = [&](es::db::Sql sql) { return f.db.query_text(sql).value().value_or(""); };
+    CHECK(f.step(1000).outcome == app::JobOutcome::more);
+    CHECK(count("SELECT count(*) FROM descriptions WHERE source = 'igdb'") == "0");
+    CHECK(count("SELECT count(*) FROM igdb_search") == "0");  // nic nie zapamiętane: pyta jeszcze raz
+    CHECK(f.step(2000).outcome == app::JobOutcome::more);
+    CHECK(count("SELECT count(*) FROM descriptions WHERE source = 'igdb' AND game_id = 1") == "0");
 }
 
 TEST_CASE("8-60: okladka z IGDB tylko dla gry bez okladki", "[fast][igdb]") {

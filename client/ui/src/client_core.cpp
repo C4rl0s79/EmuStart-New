@@ -889,6 +889,7 @@ void ClientCore::opened(const app::ClientResult<std::int64_t>& synced) {
     pump_->start();
     hourly_->start();
     admin_ = true;  // nowe urządzenie może należeć do administratora
+    emit adminKnown(false);
     pending_->start();
     catch_up_ = !synced;
     if (synced) {
@@ -1838,8 +1839,8 @@ void ClientCore::findDescription(const QString& gameId, const QString& query) {
         [game = utf8(gameId), query = utf8(query.simplified().left(256))](Link& l) {
             return app::DeviceApprovals(*l.session).find_description(game, query);
         },
-        [this, gameId](const app::ClientResult<api::DescriptionCandidates>& found) {
-            QVariantMap out;
+        [this, gameId, query](const app::ClientResult<api::DescriptionCandidates>& found) {
+            QVariantMap out{{QStringLiteral("query"), query}};
             if (!found) {
                 out.insert(QStringLiteral("error"), describe(found.error()));
                 emit descriptionFound(gameId, out);

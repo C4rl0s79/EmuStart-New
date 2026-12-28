@@ -7,6 +7,7 @@
 #include "es/crypto/hex.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/domain/description.hpp"
+#include "es/srv/emu/description_match.hpp"
 #include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/settings_store.hpp"
@@ -275,8 +276,7 @@ std::expected<Matched, std::string> match(const fs::path& xml, const Library& li
                 const bool no_overview = !e.contains("<Overview>");
                 std::string name = xml_child(e, "Name");
                 std::string key = launchbox_key(name);
-                Known one{std::move(platform), no_overview, display(std::move(name), 256).value_or(""),
-                          read_entry(e).year};
+                Known one{std::move(platform), no_overview, api::clean_text(name), read_entry(e).year};
                 list(*id, one, key);
                 offer(one.platform, std::move(key), {false, no_overview, *id});
                 known.insert_or_assign(*id, std::move(one));
@@ -417,11 +417,11 @@ bool save_names(db::Database& db, std::vector<NameRow>& names) {
         if (!tx || !drop || !drop->bind_text(1, at->platform) || !drop->step()) {
             return false;
         }
+        auto s = db.prepare(
+            "INSERT OR IGNORE INTO launchbox_names(platform, key, id, name, year) VALUES(?1, ?2, ?3, ?4, "
+            "?5)");
         for (; at != end; ++at) {
-            auto s = db.prepare(
-                "INSERT OR IGNORE INTO launchbox_names(platform, key, id, name, year) VALUES(?1, ?2, ?3, ?4, "
-                "?5)");
-            if (!s || !s->bind_text(1, at->platform) || !s->bind_text(2, at->key) ||
+            if (!s || !s->reset() || !s->bind_text(1, at->platform) || !s->bind_text(2, at->key) ||
                 !s->bind_int(3, at->id) || !s->bind_text(4, at->name) ||
                 !(at->year ? s->bind_int(5, *at->year) : s->bind_null(5)) || !s->step()) {
                 return false;
@@ -528,6 +528,10 @@ std::expected<LaunchboxImport, std::string> import_launchbox(
     if (!library) {
         return std::unexpected(library.error());
     }
+    const auto rev = description_match_rev(db);
+    if (!rev) {
+        return db_fail();
+    }
     auto matched = app::DbLock::unlocked([&] { return match(xml, *library); });
     if (!matched) {
         return std::unexpected(matched.error());
@@ -553,8 +557,12 @@ std::expected<LaunchboxImport, std::string> import_launchbox(
     for (std::size_t from = 0; from < library->ids.size(); from += kBatch) {
         const std::size_t to = std::min(from + kBatch, library->ids.size());
         auto tx = db.begin();
-        if (!tx) {
+        const auto rev_now = description_match_rev(db);
+        if (!tx || !rev_now) {
             return db_fail();
+        }
+        if (*rev_now != *rev) {
+            return out;  // poprawka administratora w trakcie: `launchbox_step` zaczyna od nowa
         }
         for (std::size_t i = from; i < to; ++i) {
             const auto it = entries->find(library->ids[i]);
@@ -651,11 +659,12 @@ app::JobStep launchbox_step(app::JobContext& c, db::Database& db, const EmuNet& 
     }
     const auto library = read_library(db);
     const auto done = settings.text(kDoneKey);
-    if (!library || !done) {
+    const auto rev = description_match_rev(db);
+    if (!library || !done || !rev) {
         return retry("opisy LaunchBox: baza");
     }
     const std::string state =
-        etag->value_or("") + "|" + library->fingerprint + "|" + std::to_string(kImportRev);
+        etag->value_or("") + "|" + library->fingerprint + "|" + std::to_string(kImportRev) + "|" + *rev;
     if (*done == state) {
         return {};
     }
@@ -684,8 +693,12 @@ app::JobStep launchbox_step(app::JobContext& c, db::Database& db, const EmuNet& 
         }
         return retry("opisy LaunchBox: " + r.error());
     }
-    if (!settings.set_text(kDoneKey, state)) {
+    const auto rev_now = description_match_rev(db);
+    if (!rev_now || !settings.set_text(kDoneKey, state)) {
         return retry("opisy LaunchBox: baza");
+    }
+    if (*rev_now != *rev) {
+        return {app::JobOutcome::more};
     }
     std::cerr << "es-server: opisy LaunchBox: " << r->matched << " z " << r->games << " gier, zmienione "
               << r->changed << '\n';

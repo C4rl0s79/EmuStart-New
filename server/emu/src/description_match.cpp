@@ -71,6 +71,14 @@ std::vector<std::string> words_of(std::string_view text) {
 
 }  // namespace
 
+db::DbResult<std::string> description_match_rev(db::Database& db) {
+    auto rev = db.query_text("SELECT value FROM settings WHERE key = 'description.match_rev'");
+    if (!rev) {
+        return std::unexpected(std::move(rev.error()));
+    }
+    return std::move(*rev).value_or("0");
+}
+
 std::expected<api::DescriptionCandidates, ErrorCode> find_description(db::Database& db,
                                                                       std::string_view game_key,
                                                                       const std::string& query) {
@@ -170,12 +178,16 @@ std::expected<void, ErrorCode> set_description_match(db::Database& db, std::stri
         saved = s && s->bind_int(1, game->id) && s->bind_text(2, title) &&
                 (match.id ? s->bind_int(3, *match.id) : s->bind_null(3)) && s->step();
     }
+    const std::string changed = std::string(game_key) + " " + title;
     if (!saved ||
+        !db.execute(
+            "INSERT INTO settings(key, value) VALUES('description.match_rev', '1') ON CONFLICT(key) DO "
+            "UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)") ||
         !run(db::Sql("DELETE FROM descriptions WHERE game_id = ?1 AND source IN ('launchbox', 'igdb')")) ||
         !run(db::Sql("DELETE FROM igdb_search WHERE game IN (SELECT 'emu:' || ext_id FROM game_ext_ids WHERE "
                      "game_id = ?1 AND source = 'emu')")) ||
         !infra::AuditStore(db).record(
-            infra::AuditEntry{now_ms, actor, "description.match", std::nullopt, std::nullopt, game_key}) ||
+            infra::AuditEntry{now_ms, actor, "description.match", std::nullopt, std::nullopt, changed}) ||
         !tx->commit()) {
         return std::unexpected(ErrorCode::internal);
     }
