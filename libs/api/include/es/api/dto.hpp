@@ -575,6 +575,33 @@ struct GameSeriesPage {
 
     friend bool operator==(const GameSeriesPage&, const GameSeriesPage&) = default;
 };
+// Poprawianie dopasowania opisu przez administratora (8-70).
+inline constexpr std::size_t kMaxDescriptionCandidates = 50;
+struct DescriptionQuery {
+    std::string query;  // pusta = tytuł, po którym serwer szuka teraz
+
+    friend bool operator==(const DescriptionQuery&, const DescriptionQuery&) = default;
+};
+struct DescriptionCandidate {
+    std::int64_t id = 0;
+    std::string title;
+    std::optional<int> year;
+
+    friend bool operator==(const DescriptionCandidate&, const DescriptionCandidate&) = default;
+};
+struct DescriptionCandidates {
+    std::string title;  // nazwa, po której serwer szuka teraz
+    bool manual = false;
+    std::vector<DescriptionCandidate> items;
+
+    friend bool operator==(const DescriptionCandidates&, const DescriptionCandidates&) = default;
+};
+struct DescriptionMatch {
+    std::string title;               // pusta = dopasowanie automatyczne
+    std::optional<std::int64_t> id;  // pozycja z listy; brak = sama nazwa
+
+    friend bool operator==(const DescriptionMatch&, const DescriptionMatch&) = default;
+};
 // Gry, których serwer nie ma w bibliotece (Steam, 8-58): numer w sklepie i tytuł wystarczą do rozpoznania.
 struct SeriesLookup {
     struct Game {
@@ -1399,6 +1426,12 @@ struct Problem {
 [[nodiscard]] ParseResult<GameSeriesReport> parse_game_series_report(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const GameSeriesPage& v);
 [[nodiscard]] std::string to_json(const GameSeriesReport& v);
+[[nodiscard]] ParseResult<DescriptionQuery> parse_description_query(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const DescriptionQuery& v);
+[[nodiscard]] ParseResult<DescriptionCandidates> parse_description_candidates(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const DescriptionCandidates& v);
+[[nodiscard]] ParseResult<DescriptionMatch> parse_description_match(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const DescriptionMatch& v);
 [[nodiscard]] ParseResult<SeriesLookup> parse_series_lookup(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const SeriesLookup& v);
 [[nodiscard]] ParseResult<SaveList> parse_save_list(std::string_view body) noexcept;

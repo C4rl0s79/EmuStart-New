@@ -1803,9 +1803,11 @@ void ClientCore::pollPending() {
             }
             if (!*list) {
                 admin_ = false;  // 403: nie admin albo strefa publiczna
+                emit adminKnown(false);
                 pending_->stop();
                 return;
             }
+            emit adminKnown(true);
             QVariantList out;
             for (const api::EnrollRequestInfo& r : **list) {
                 QVariantMap m;
@@ -1827,6 +1829,51 @@ void ClientCore::decideDevice(qint64 requestId, bool allow) {
                 emit jobFinished(false, describe(r.error()));
             }
             pollPending();
+        });
+}
+
+void ClientCore::findDescription(const QString& gameId, const QString& query) {
+    ask(
+        player_net_,
+        [game = utf8(gameId), query = utf8(query.simplified().left(256))](Link& l) {
+            return app::DeviceApprovals(*l.session).find_description(game, query);
+        },
+        [this, gameId](const app::ClientResult<api::DescriptionCandidates>& found) {
+            QVariantMap out;
+            if (!found) {
+                out.insert(QStringLiteral("error"), describe(found.error()));
+                emit descriptionFound(gameId, out);
+                return;
+            }
+            QVariantList items;
+            for (const api::DescriptionCandidate& c : found->items) {
+                items.push_back(QVariantMap{{QStringLiteral("id"), QVariant::fromValue<qint64>(c.id)},
+                                            {QStringLiteral("title"), qs(c.title)},
+                                            {QStringLiteral("year"), c.year.value_or(0)}});
+            }
+            out.insert(QStringLiteral("title"), qs(found->title));
+            out.insert(QStringLiteral("manual"), found->manual);
+            out.insert(QStringLiteral("items"), items);
+            emit descriptionFound(gameId, out);
+        });
+}
+
+void ClientCore::setDescription(const QString& gameId, const QString& title, qint64 id) {
+    api::DescriptionMatch match{utf8(title.simplified().left(256)), std::nullopt};
+    if (id > 0) {
+        match.id = id;
+    }
+    ask(
+        player_net_,
+        [game = utf8(gameId), match = std::move(match)](Link& l) {
+            return app::DeviceApprovals(*l.session).set_description(game, match);
+        },
+        [this, gameId](const app::ClientResult<void>& r) {
+            if (!r) {
+                emit jobFinished(false, describe(r.error()));
+            } else if (shown_game_ == gameId) {
+                openGame(gameId);
+            }
         });
 }
 

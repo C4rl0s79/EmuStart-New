@@ -158,6 +158,9 @@ public slots:
     void connectNow();  // nie czeka na termin następnej próby
     void installProgram(const QStringList& args);
     void decideDevice(qint64 requestId, bool allow);
+    // 8-70: tylko administrator; `query` pusta = obecna nazwa, `title` pusty = automatycznie.
+    void findDescription(const QString& gameId, const QString& query);
+    void setDescription(const QString& gameId, const QString& title, qint64 id);
 
 signals:
     // Baza otwarta, polecenia przyjmowane (nowa wersja programu potwierdza tym swój start).
@@ -217,6 +220,8 @@ signals:
     // state (unknown, off, waiting, on, locked, missing, conflict, suspicious), busy, code, conflicts
     // ({name, label}), message, failed.
     void vaultLoaded(const QVariantMap& state);
+    void adminKnown(bool admin);
+    void descriptionFound(const QString& gameId, const QVariantMap& found);
     void artMatchesLoaded(const es::cli::app::ArtSync::Matches& matches);
     void achievementsLoaded(const QVariantMap& state);
     // Wynik sprawdzenia aktualizacji w zdaniu dla gracza.

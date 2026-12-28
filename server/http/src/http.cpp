@@ -4,6 +4,7 @@
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/srv/app/db_lock.hpp"
+#include "es/srv/emu/description_match.hpp"
 #include "es/srv/emu/runtime_service.hpp"
 #include "es/srv/http/admin.hpp"
 #include "es/srv/http/web_portal.hpp"
@@ -793,6 +794,38 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
                 return problem(api::make_problem(page.error()));
             }
             return json_response(bhttp::status::ok, api::to_json(*page));
+        }
+        case api::RouteId::findDescription:
+        case api::RouteId::setDescriptionMatch: {
+            const auto key = m->param("id");
+            if (!key || !api::valid_game_key(*key)) {
+                return problem(ErrorCode::validation_failed, "id");
+            }
+            if (emu_db_ == nullptr) {
+                return problem(ErrorCode::not_found);
+            }
+            if (m->id == api::RouteId::findDescription) {
+                const auto ask = api::parse_description_query(req.body());
+                if (!ask) {
+                    return from_parse(ask);
+                }
+                const auto found = emu::find_description(*emu_db_, *key, ask->query);
+                return found ? json_response(bhttp::status::ok, api::to_json(*found))
+                             : problem(found.error());
+            }
+            const auto match = api::parse_description_match(req.body());
+            if (!match) {
+                return from_parse(match);
+            }
+            if (auto r = emu::set_description_match(*emu_db_, *key, *match,
+                                                    "device:" + std::to_string(principal->device.id), now_());
+                !r) {
+                return problem(r.error());
+            }
+            if (refresh_descriptions_ && !refresh_descriptions_()) {
+                return problem(ErrorCode::internal);
+            }
+            return no_content();
         }
         case api::RouteId::getGame: {
             const auto key = m->param("id");

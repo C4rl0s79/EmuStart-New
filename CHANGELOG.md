@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-70 — Poprawianie opisu gry
+
+Administrator wskazuje na stronie gry właściwą grę w bazie opisów. Poprawka działa u wszystkich graczy.
+
+- „Popraw opis” pokazuje pasujące gry z tego systemu, z rokiem wydania. Można wpisać inną nazwę.
+- Zły opis znika od razu, a nowy pobierają te same zadania serwera co dotąd, z LaunchBoxa albo IGDB.
+- Można też podać samą nazwę albo wrócić do dopasowania automatycznego.
+- Zwykły gracz tej pozycji nie widzi, a serwer odrzuca jego żądanie.
+
+Zakres systemowy: jedna nazwa zastępuje tytuł w obu źródłach opisów, więc poprawia też rok, gatunki, producenta i brakującą okładkę z IGDB. Dotyczy wszystkich gier z ROM-ów.
+
+Poprzednie wersje: `renderer/src/components/LbTitle.tsx` i `renderer/src/components/Details.tsx` z Lumena.
+
+- Nazwa ustawiana przez administratora dla wszystkich urządzeń i powrót do nazwy z biblioteki: przeniesione.
+- Pokazanie, do czego gra jest teraz dopasowana: przeniesione.
+- Puste pole nigdy nie kasuje nazwy: przeniesione.
+- Informacja dla zwykłego gracza, kto ustala nazwy: pominięte, pozycji po prostu nie ma.
+- Gry ze sklepów: pominięte, ich opisy przychodzą ze sklepu po numerze gry, a nie po nazwie.
+- Nowe: lista gier do wyboru zamiast wpisywania dokładnej nazwy.
+
+U innych użytkowników: działa bez kluczy. Lista pojawia się, gdy serwer pierwszy raz przeczyta bazę LaunchBox.
+
 ### Plan: 8-69 — „Zapisz i wyjdź” w Dolphinie
 
 Menu gry na Wii i GameCube dostaje pozycję „Zapisz i wyjdź”. Następne uruchomienie zaczyna się od zapisanego miejsca.

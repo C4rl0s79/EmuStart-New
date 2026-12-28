@@ -41,4 +41,11 @@ TEST_CASE("DeviceApprovals: admin zatwierdza zgloszenie z klienta, zwykle konto 
     };
     CHECK(app::enroll(target, {"alice", kHaslo, "Telewizor"}, o).has_value());
     CHECK(approvals.decide(999, true).error().code == app::ClientErrc::expired);
+
+    // 8-70: poprawka opisu tylko dla administratora; gra spoza biblioteki = błąd.
+    const std::string game = "emu:snes:0123456789abcdef";
+    CHECK(app::DeviceApprovals(user).find_description(game, "").error().message.contains("403"));
+    CHECK(app::DeviceApprovals(user).set_description(game, {"Gra", {}}).error().message.contains("403"));
+    CHECK(approvals.find_description(game, "").error().message.contains("404"));
+    CHECK(approvals.set_description(game, {"Gra", {}}).error().message.contains("404"));
 }

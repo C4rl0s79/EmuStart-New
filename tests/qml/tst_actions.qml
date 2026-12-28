@@ -609,6 +609,34 @@ Item {
                                      versions: [v.versions[0]]}, false), "version"))
         }
 
+        // 8-70: tylko administrator, tylko gra z ROM-u; wybór z listy, inna nazwa i powrót do automatu.
+        function test_admin_corrects_description() {
+            var v = {gameId: "emu:snes:1", package: "rom:7", state: "none", description: "Zły opis"}
+            verify(!hasMore(details(v, false), "description"))
+            AppState.setAdmin(true)
+            verify(!hasMore(details({gameId: "gog:5", package: "gog:5", state: "none", description: ""}, false), "description"))
+            var page = details(v, false)
+            page.game = {gameId: "emu:snes:1", title: "Gra", system: "SNES"}
+            more(page, "description")
+            var m = null
+            tryVerify(function () { m = findChild(page, "describeMenu"); return m && m.activeFocus })
+            compare(m.note, "Szukam…")
+            AppState.descriptionFound("emu:snes:2", {title: "Inna", manual: false, items: []})
+            compare(m.note, "Szukam…")  // odpowiedź dla innej gry
+            AppState.descriptionFound("emu:snes:1", {title: "Gra", manual: false, items: [{id: 7, title: "Gra", year: 1991}, {id: 8, title: "Gra 2", year: 0}]})
+            compare(m.items.map(function (i) { return i.label + "|" + i.value }), ["Gra|1991", "Gra 2|"])
+            if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/popraw_opis.png") }
+            m.typed("Druga")
+            compare(m.note, "Szukam…")
+            compare(m.items.length, 0)
+            AppState.descriptionFound("emu:snes:1", {title: "Gra", manual: true, items: []})
+            compare(m.items.map(function (i) { return i.key }), ["typed", "auto"])
+            verify(m.activeFocus)
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(page, "describeMenu") === null })
+            AppState.setAdmin(false)
+        }
+
         // 7-34: pole tekstowe w TV: A otwiera klawiaturę, B niczego nie zmienia, „Gotowe” zatwierdza jak Enter.
         function test_text_field_opens_screen_keyboard() {
             AppState.tv = true

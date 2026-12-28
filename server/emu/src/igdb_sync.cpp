@@ -39,7 +39,9 @@ constexpr std::int64_t kSearchAgain = 30 * kDay;  // „brak serii” wygasa: se
 // bez klucza gracza nie widać, się nie liczą. `due` = brakuje serii, opisu albo okładki, a gra jest nowa albo
 // minął jej termin. ?2 = serwer pobiera okładki.
 #define ES_IGDB_GAMES                                                                                        \
-    "WITH g AS (SELECT id, title, coalesce(system_id, '') AS system, source, (SELECT x.source || ':' || "    \
+    "WITH g AS (SELECT id, coalesce((SELECT m.title FROM description_match m WHERE m.game_id = x.id), "      \
+    "title) "                                                                                                \
+    "AS title, coalesce(system_id, '') AS system, source, (SELECT x.source || ':' || "                       \
     "e.ext_id FROM game_ext_ids e WHERE e.game_id = x.id AND e.source = x.source) AS key, x.id NOT IN ("     \
     "SELECT game_id FROM descriptions WHERE blocks_json <> '[]') AS bare, ?2 AND x.source = 'emu' AND x.id " \
     "NOT IN (SELECT "                                                                                        \
@@ -104,8 +106,10 @@ db::DbResult<Queue> next_games(db::Database& db, std::int64_t now_ms, bool cover
     }
     std::size_t titles = 0;
     for (std::size_t i = 0; i < ids.size(); ++i) {
-        auto other =
-            db.prepare("SELECT DISTINCT title FROM games WHERE main_id = ?1 AND deleted = 0 ORDER BY title");
+        auto other = db.prepare(
+            "SELECT DISTINCT title FROM games WHERE main_id = ?1 AND deleted = 0 AND ?1 NOT IN (SELECT "
+            "game_id "
+            "FROM description_match) ORDER BY title");
         ES_TRY(other);
         ES_TRY(other->bind_int(1, ids[i]));
         for (;;) {

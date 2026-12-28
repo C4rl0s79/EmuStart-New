@@ -115,6 +115,10 @@ public:
     void set_portal(WebPortal* portal) noexcept { portal_ = portal; }
     // Katalog wydań klienta (8-1); pusty = brak wydań.
     void set_clients_dir(std::filesystem::path dir) { clients_dir_ = std::move(dir); }
+    // Pobranie opisów po poprawce administratora (8-70); false = nie udało się zlecić.
+    void set_description_refresh(std::function<bool()> refresh) {
+        refresh_descriptions_ = std::move(refresh);
+    }
     void set_series_art(infra::SeriesArt* art) { series_art_ = art; }
     void set_saves(infra::SaveStore* saves) { saves_ = saves; }  // bez niego trasy zapisów dają 404
     [[nodiscard]] const WebPortal* portal() const noexcept { return portal_; }
@@ -124,6 +128,7 @@ public:
     }
 
 private:
+    std::function<bool()> refresh_descriptions_;
     [[nodiscard]] Response saves_route(const RouteMatch& m, const Request& req, const app::Principal& who,
                                        std::optional<FileSlice>* stream);
     [[nodiscard]] std::optional<Response> check_host_and_origin(const Request& request) const;

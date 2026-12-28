@@ -48,4 +48,38 @@ ClientResult<void> DeviceApprovals::decide(std::int64_t request_id, bool allow) 
     return {};
 }
 
+ClientResult<api::DescriptionCandidates> DeviceApprovals::find_description(const std::string& game,
+                                                                           const std::string& query) {
+    auto res = session_->send(net::Request{boost::beast::http::verb::post,
+                                           "/api/v1/games/" + game + "/description/search",
+                                           api::to_json(api::DescriptionQuery{query}), std::nullopt});
+    if (!res) {
+        return std::unexpected(std::move(res.error()));
+    }
+    if (res->result_int() != 200) {
+        return fail(ClientErrc::protocol,
+                    "wyszukiwanie opisu: serwer odpowiedział " + std::to_string(res->result_int()));
+    }
+    auto found = api::parse_description_candidates(res->body());
+    if (!found) {
+        return fail(ClientErrc::protocol, "wyszukiwanie opisu: odpowiedź spoza kontraktu");
+    }
+    return std::move(*found);
+}
+
+ClientResult<void> DeviceApprovals::set_description(const std::string& game,
+                                                    const api::DescriptionMatch& match) {
+    auto res =
+        session_->send(net::Request{boost::beast::http::verb::put, "/api/v1/games/" + game + "/description",
+                                    api::to_json(match), std::nullopt});
+    if (!res) {
+        return std::unexpected(std::move(res.error()));
+    }
+    if (res->result_int() != 204) {
+        return fail(ClientErrc::protocol,
+                    "poprawka opisu: serwer odpowiedział " + std::to_string(res->result_int()));
+    }
+    return {};
+}
+
 }  // namespace es::cli::app
