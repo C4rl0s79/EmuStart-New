@@ -363,7 +363,7 @@ TEST_CASE("7-44: automat pomija logo innym alfabetem", "[fast][client][media]") 
                 .has_value());
     REQUIRE(db.execute("DROP TABLE setting_pending").has_value());
     for (const auto sql : {es::db::Sql("DROP VIEW local_bindings"), es::db::Sql("DROP TABLE rom_origins"),
-                           es::db::Sql("DROP TABLE runtime_intent"),
+                           es::db::Sql("DROP TABLE runtime_intent"), es::db::Sql("DROP TABLE steam_store"),
                            es::db::Sql("ALTER TABLE art_choice DROP COLUMN displayed_sha256"),
                            es::db::Sql("ALTER TABLE library DROP COLUMN developer"),
                            es::db::Sql("ALTER TABLE library DROP COLUMN regions_json"),

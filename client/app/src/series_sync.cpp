@@ -265,7 +265,8 @@ ClientResult<bool> SeriesSync::begin() {
     }
     // Bez dem WHDLoad: tytuł dema bywa taki sam jak tytuł gry na Amigę.
     auto s = db_->prepare(
-        "SELECT l.game_id, l.title, coalesce(l.system_id, ''), s.game IS NULL OR s.retry_at <= ?1 FROM "
+        "SELECT l.game_id, l.title, coalesce(l.system_id, ''), s.game IS NULL OR (s.retry_at <= ?1 AND "
+        "(s.retry_at >= 0 OR ?2 = 1 OR -s.retry_at <= ?1)) FROM "
         "library l LEFT JOIN series_search s "
         "ON s.game = l.game_id WHERE "
         "coalesce(l.system_id, '') <> 'amigawhddemos' AND (?2 = 1 OR l.game_id LIKE 'steam:%') "
@@ -333,7 +334,9 @@ ClientResult<void> SeriesSync::save(const SeriesFound& found) {
         }
         if (r) {
             const bool none = !igdb_ || empty;
-            const std::int64_t again = found.partial ? now_() + kDay : none ? now_() + kSearchAgain : 0;
+            // Ujemny = szukane bez klucza IGDB: gdy klucz się pojawi, pytanie idzie od razu.
+            const std::int64_t at = found.partial ? now_() + kDay : none ? now_() + kSearchAgain : 0;
+            const std::int64_t again = igdb_ ? at : -at;
             r = detail::write_row(
                 *db_,
                 db::Sql("INSERT OR REPLACE INTO series_search(game, retry_at) VALUES(?1, nullif(?2, 0))"),

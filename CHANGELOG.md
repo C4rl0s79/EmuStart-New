@@ -5,6 +5,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-52 — opisy i daty gier Steam
+
+Zgłoszenie użytkownika: gry Steam nie mają opisów ani szczegółów. Decyzja: klient może pobrać je wprost ze sklepu Steam.
+
+- Po otwarciu strony gry Steam klient pyta sklep o opis, studio, wydawcę, gatunki i datę wydania. Wysyła tylko numer gry.
+- Odpowiedź zostaje w bazie klienta na 14 dni, więc opis jest też bez internetu. Gdy sklep nie odpowie, strona wygląda jak dotąd.
+- Rok wydania trafia do biblioteki, więc gra staje w serii na swoim miejscu zamiast na końcu.
+- Gry Steam rozpoznane, zanim gracz podał klucz IGDB, miały serię bez daty i czekały 30 dni na następną próbę. Teraz pytanie do IGDB idzie od razu, gdy klucz jest. Remake dostaje wtedy datę oryginału i staje w serii przed grami wydanymi po oryginale.
+- Czyszczenie HTML przeniesione z serwera do wspólnej biblioteki `es_api`, bez zmian w działaniu.
+- Małe zapytania klienta do internetu (klucze grafik, logowanie do RetroAchievements, logo platform) mają limit 30 s na całą odpowiedź.
+
+Zakres systemowy: jedyne miejsce, w którym strona gry nie pochodzi z serwera, to gry Steam (`ClientCore::viewOf`). Gry GOG i ROM-y bez zmian.
+
+Poprzednie wersje: `lumen/src/main/steam/storeMeta.ts` z EmustartNXT.
+
+- Opis, studio, wydawca, gatunki, data: przeniesione.
+- Pobieranie po otwarciu strony, pamięć 14 dni, stary opis przy braku sieci, przerwa po przekroczeniu limitu: przeniesione.
+- Kolejność w serii według daty oryginału (`pylinks/services/series.py`, `deck/series_order.py`): była już przeniesiona, teraz obejmuje też gry Steam.
+- Ręczne przesuwanie gry w serii (`move_in_series`): nieprzeniesione, czeka na decyzję.
+- Oceny graczy ze Steama i SteamSpy, ocena krytyków, wiek, tryby gry, strona gry: pominięte, strona gry ich nie pokazuje.
+- Pobieranie z wyprzedzeniem dla całej listy: pominięte, zgoda dotyczy otwartej gry.
+
+U innych użytkowników: bez konta i klucza. Bez Steama na komputerze nic się nie zmienia.
+
 ### Plan: 8-51 — kafelki serii bez powtórzeń
 
 Zgłoszenie użytkownika: gry „Tales of” powinny stać razem. Decyzja: kafelek, który cały stoi już wewnątrz większego, nie pojawia się drugi raz na górze listy.

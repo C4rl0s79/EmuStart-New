@@ -1,6 +1,7 @@
 es_add_library(es_api
   ALIAS es::api
   SOURCES
+    src/description_html.cpp
     src/dto.cpp
     src/errors.cpp
     src/job_text.cpp

@@ -49,7 +49,7 @@ series(target TEXT, manual, series TEXT NULL, grps TEXT, released INTEGER, pendi
                                                        -- kopia /me/series; target = klucz gry albo series:<nazwa>; listy JSON (7-7c)
 collections(name TEXT, game TEXT, member, pending, PK(name, game)) WITHOUT ROWID
                                                        -- kopia /me/collections; pending = 1 czeka na wysłanie (7-7b)
-series_search(game TEXT PK, retry_at) WITHOUT ROWID    -- gry sprawdzone; NULL = rozpoznana, inaczej ponów po retry_at (ms)
+series_search(game TEXT PK, retry_at) WITHOUT ROWID    -- gry sprawdzone; NULL = rozpoznana, inaczej ponów po retry_at (ms); ujemny = szukana bez klucza IGDB, ponów od razu, gdy jest klucz
 packages_installed(package_id TEXT PK, kind TEXT,      -- PackageKind
                    game_id NULL, rel_dir TEXT,         -- względem <root>, np. games/<dir>, emulators/<id>/<kanał>
                    index_sha256 BLOB, install_manifest_sha256 BLOB, selection_json TEXT,
@@ -107,6 +107,9 @@ update_schedule(id INTEGER PK CHECK(id=1), next_check_at INTEGER, last_result TE
 client_update(id INTEGER PK CHECK(id=1), installed_version TEXT, pending_version TEXT NULL,
               state TEXT, backup_rel TEXT NULL, updated_at)            -- ADR 0015
 ```
+
+Zmiany w rewizji 2026-12-28 (8-52, migracja 19 `opisy gier Steam`): `steam_store(game_id TEXT PK, fetched_at INTEGER, year INTEGER NULL,
+details_json TEXT)`, odpowiedź sklepu Steam jako `GameDetails`; pusty `details_json` = sklep nie zna gry. Daje też `library.year` grom Steam. Terminy gier Steam w `series_search` zmieniają znak.
 
 Zmiany w rewizji 2026-12-25 (8-26, migracja 16 `ponowne szukanie serii`): usunięte wpisy `series_search` gier nieznalezionych w IGDB.
 

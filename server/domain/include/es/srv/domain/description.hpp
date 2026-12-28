@@ -1,12 +1,9 @@
 #pragma once
 
-// Opisy gier (ADR 0012, THREAT-MODEL T-63, R3-16). Sanityzator czyta HTML tokenizerem (nie wyrażeniami
-// regularnymi) i buduje strukturę bloków: akapit, nagłówek, element listy; w spanach tylko pogrubienie i
-// kursywa. Wynik nie zawiera znaczników, atrybutów ani adresów: linki i obrazy znikają, zostaje ich tekst.
-// Zawartość elementów wykonywalnych i niewidocznych (`script`, `style`, `template`, `svg`, `math`...) jest
-// usuwana w całości. Limity kontraktu (span ≤ 4096 znaków, ≤ 64 spany w bloku, ≤ 512 bloków) są spełniane
-// podziałem, a nadmiar bloków jest obcinany: sanityzator nigdy nie zwraca błędu.
+// Opisy gier po stronie serwera (ADR 0012): klucze GOG i kolejność źródeł. Czyszczenie HTML:
+// `es/api/description_html.hpp`.
 
+#include "es/api/description_html.hpp"
 #include "es/api/dto.hpp"
 #include "es/api/enums.hpp"
 
@@ -18,10 +15,8 @@
 
 namespace es::srv::domain {
 
-// Dalsza część wejścia jest pomijana.
-inline constexpr std::size_t kMaxDescriptionInput = std::size_t{1} << 20U;
-
-[[nodiscard]] std::vector<api::DescriptionBlock> sanitize_description(std::string_view html);
+using api::kMaxDescriptionInput;
+using api::sanitize_description;
 
 // Klucz opisu GOG `product_description_N` / `product_feature_N` (ADR 0012): zaślepka zamiast tekstu albo
 // odwołanie do opisu produktu N. Rozwiązanie (API GOG): `es_srv_gog`.

@@ -971,6 +971,7 @@ void ClientCore::setArtKey(const QString& provider, const QString& key) {
         net::PublicHttpsOptions o;
         o.allowed_hosts = app::art_key_hosts();
         o.timeout = std::chrono::seconds(10);
+        o.total_timeout = std::chrono::seconds(30);
         o.max_response_bytes = std::size_t{1} << 20U;
         o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
         net::PublicHttpsClient http(std::move(o));
@@ -1047,6 +1048,7 @@ void ClientCore::raLogin(const QString& user, const QString& password) {
         net::PublicHttpsOptions o;
         o.allowed_hosts = {std::string(app::kRaHost)};
         o.timeout = std::chrono::seconds(10);
+        o.total_timeout = std::chrono::seconds(30);
         o.max_response_bytes = std::size_t{1} << 20U;
         o.max_redirects = 0;  // hasło nie idzie za przekierowaniem
         net::PublicHttpsClient http(std::move(o));
@@ -1557,6 +1559,7 @@ void ClientCore::logoSlice() {
             net::PublicHttpsOptions o;
             o.allowed_hosts = {std::string(app::kSystemLogoHost)};
             o.timeout = std::chrono::seconds(10);
+            o.total_timeout = std::chrono::seconds(30);
             o.max_response_bytes = std::size_t{1} << 20U;
             o.keep_alive = true;
             logo_http_ = std::make_unique<net::PublicHttpsClient>(std::move(o));
@@ -2569,7 +2572,60 @@ app::ClientResult<app::GameView> ClientCore::viewOf(db::Database& db, Services& 
     v.details.title = (*found)->title;
     v.package = (*found)->id;
     v.state = app::PackageState::installed;
+    if (auto store = app::steam_store_entry(db, game); store && store->details) {
+        store->details->title = v.details.title;
+        v.details = std::move(*store->details);
+        if (v.details.description) {
+            v.description = app::plain_description(*v.details.description);
+        }
+    }
     return v;
+}
+
+void ClientCore::askSteamStore(const QString& gameId) {
+    using Got = std::expected<bool, app::ArtFail>;  // true = nowe dane
+    const int turn = page_;
+    ask(
+        back_net_,
+        [this, turn, game = utf8(gameId)](Link& l) -> Got {
+            const std::int64_t now = QDateTime::currentMSecsSinceEpoch();
+            const auto known = app::steam_store_entry(l.back_db, game);
+            const auto item = infra::LibraryCache(l.back_db).find(game);
+            if (turn != page_ || !item || !*item ||
+                (known && now - known->fetched_at < app::kSteamStoreFresh)) {
+                return false;
+            }
+            net::PublicHttpsOptions o;
+            o.allowed_hosts = {std::string(app::kSteamStoreHost)};
+            o.timeout = std::chrono::seconds(10);
+            o.total_timeout = std::chrono::seconds(30);
+            o.max_response_bytes = std::size_t{2} << 20U;
+            net::PublicHttpsClient http(std::move(o));
+            auto found = app::fetch_steam_details(game, (*item)->title,
+                                                  [&](const net::PublicRequest& q) { return http.send(q); });
+            if (!found) {
+                return std::unexpected(found.error());
+            }
+            if (!*found && known) {
+                *found = known->details;  // gra znikła ze sklepu: stary opis zostaje
+            }
+            return app::save_steam_store(l.back_db, game, {now, std::move(*found)});
+        },
+        [this, turn, gameId](const Got& got) {
+            if (!got) {
+                if (got.error().why == app::ArtFail::Why::limited) {
+                    steam_store_rest_ = QDateTime::currentMSecsSinceEpoch() +
+                                        std::chrono::milliseconds(got.error().retry_after).count();
+                }
+                return;  // strona zostaje, jaka była; następna próba po ponownym otwarciu
+            }
+            if (*got) {
+                publishLibrary(true);  // rok wydania ustawia grę w serii
+                if (turn == page_) {
+                    openGame(gameId);
+                }
+            }
+        });
 }
 
 void ClientCore::openGame(const QString& gameId) {
@@ -2605,6 +2661,10 @@ void ClientCore::openGame(const QString& gameId) {
                 return;
             }
             publishGame(gameId, *p->view, p->saves);
+            if (gameId.startsWith(QStringLiteral("steam:")) &&
+                QDateTime::currentMSecsSinceEpoch() >= steam_store_rest_) {
+                askSteamStore(gameId);
+            }
         });
 }
 
