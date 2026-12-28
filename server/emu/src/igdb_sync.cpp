@@ -1,11 +1,14 @@
 #include "es/srv/emu/igdb_sync.hpp"
 
 #include "es/srv/app/db_lock.hpp"
+#include "es/srv/domain/description.hpp"
+#include "es/srv/infra/game_store.hpp"
 #include "es/srv/infra/media_store.hpp"
 
 #include <boost/json.hpp>
 
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -30,19 +33,22 @@ constexpr std::size_t kTitles = 40;
 constexpr std::int64_t kSearchAgain = 30 * kDay;  // „brak serii” wygasa: serwisom przybywa danych
 
 // Gry z listy biblioteki (bez wersji innych gier i dem WHDLoad, których tytuł bywa taki sam jak tytuł gry) i
-// gry ze Steama, o które pytali klienci. `due` = bez znanej serii, nowa albo z minionym terminem.
+// gry ze Steama, o które pytali klienci. `bare` = gra biblioteki bez opisu z innego źródła (`NOT IN` jest tu
+// 6 razy szybsze niż `NOT EXISTS`). `due` = bez znanej serii albo bez opisu, nowa albo z minionym terminem.
 #define ES_IGDB_GAMES                                                                                     \
     "WITH g AS (SELECT id, title, coalesce(system_id, '') AS system, source, (SELECT x.source || ':' || " \
-    "e.ext_id FROM game_ext_ids e WHERE e.game_id = x.id AND e.source = x.source) AS key FROM games x "   \
+    "e.ext_id FROM game_ext_ids e WHERE e.game_id = x.id AND e.source = x.source) AS key, x.id NOT IN ("  \
+    "SELECT game_id FROM descriptions WHERE blocks_json <> '[]') AS bare FROM games x "                   \
     "WHERE deleted = 0 AND main_id IS NULL AND coalesce(system_id, '') <> 'amigawhddemos' "               \
-    "UNION ALL SELECT 0, title, '', 'steam', game FROM igdb_titles), "                                    \
-    "q AS (SELECT g.*, s.retry_at, (s.game IS NULL OR coalesce(s.retry_at <= ?1, 0)) AND NOT EXISTS("     \
-    "SELECT 1 FROM game_series r WHERE r.target = g.key AND r.user_id = 0 AND (r.series <> '[]' OR "      \
-    "r.grps <> '[]')) AS due FROM g LEFT JOIN igdb_search s ON s.game = g.key WHERE g.key IS NOT NULL) "
+    "UNION ALL SELECT 0, title, '', 'steam', game, 0 FROM igdb_titles), "                                 \
+    "q AS (SELECT g.*, s.retry_at, (s.game IS NULL OR coalesce(s.retry_at <= ?1, 0)) AND (bare OR NOT "   \
+    "EXISTS(SELECT 1 FROM game_series r WHERE r.target = g.key AND r.user_id = 0 AND (r.series <> '[]' "  \
+    "OR r.grps <> '[]'))) AS due FROM g LEFT JOIN igdb_search s ON s.game = g.key WHERE g.key IS NOT NULL) "
 // NOLINTEND(cppcoreguidelines-macro-usage)
 
 struct Queue {
     std::vector<catalog::SeriesGame> games;
+    std::map<std::string, std::int64_t> bare;  // klucz → numer gry bez opisu
     std::int64_t due = 0;
     std::int64_t total = 0;
 };
@@ -61,10 +67,11 @@ db::DbResult<Queue> next_games(db::Database& db, std::int64_t now_ms) {
     }
     // Najpierw nowe: na przemian Steam (gracz właśnie pyta) i biblioteka, z niej GOG; paczka, która się nie
     // udała, wraca na koniec.
-    auto s = db.prepare(ES_IGDB_GAMES
-                        "SELECT id, key, title, system FROM q WHERE due ORDER BY coalesce(retry_at, 0), "
-                        "row_number() OVER (PARTITION BY coalesce(retry_at, 0), source = 'steam' ORDER BY "
-                        "source = 'emu', id, key), source <> 'steam' LIMIT 40");
+    auto s =
+        db.prepare(ES_IGDB_GAMES
+                   "SELECT id, key, title, system, bare FROM q WHERE due ORDER BY coalesce(retry_at, 0), "
+                   "row_number() OVER (PARTITION BY coalesce(retry_at, 0), source = 'steam' ORDER BY "
+                   "source = 'emu', id, key), source <> 'steam' LIMIT 40");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, now_ms));
     for (;;) {
@@ -75,6 +82,9 @@ db::DbResult<Queue> next_games(db::Database& db, std::int64_t now_ms) {
         }
         ids.push_back(s->column_int(0));
         out.games.push_back({s->column_text(1), s->column_text(2), s->column_text(3), {}});
+        if (s->column_int(4) != 0) {
+            out.bare.emplace(s->column_text(1), ids.back());
+        }
     }
     std::size_t titles = 0;
     for (std::size_t i = 0; i < ids.size(); ++i) {
@@ -146,7 +156,19 @@ db::DbResult<catalog::SeriesParents> known_parents(db::Database& db) {
     }
 }
 
-db::DbResult<void> save(db::Database& db, const catalog::SeriesFound& found, std::int64_t now_ms) {
+using Texts = std::map<std::string, std::string>;  // `slug` → opis
+
+// Opis edycji, a gdy go nie ma, gry bazowej.
+const std::string* text_of(const catalog::SeriesInfo& g, const Texts& texts) {
+    auto it = texts.find(g.slug);
+    if (it == texts.end()) {
+        it = texts.find(g.base_slug);
+    }
+    return it == texts.end() ? nullptr : &it->second;
+}
+
+db::DbResult<void> save(db::Database& db, const Queue& queue, const catalog::SeriesFound& found,
+                        const Texts& texts, std::int64_t now_ms) {
     api::GameSeriesReport report;
     for (const catalog::SeriesInfo& g : found.games) {
         // Komputer gracza mógł zapisać wynik w czasie zapytań: znana seria zostaje, a data nie znika.
@@ -172,7 +194,24 @@ db::DbResult<void> save(db::Database& db, const catalog::SeriesFound& found, std
     auto tx = db.begin();
     ES_TRY(tx);
     for (const catalog::SeriesInfo& g : found.games) {
-        const bool none = g.series.empty() && g.groups.empty();
+        bool none = g.series.empty() && g.groups.empty();
+        if (const auto game = queue.bare.find(g.id); game != queue.bare.end()) {
+            const std::string* text = text_of(g, texts);
+            const auto blocks = text == nullptr ? std::vector<api::DescriptionBlock>{}
+                                                : domain::sanitize_description(domain::text_as_html(*text));
+            if (blocks.empty()) {
+                none = true;  // opis może się w IGDB pojawić
+            } else {
+                infra::DescriptionRow row;
+                row.source = api::DescriptionSource::igdb;
+                row.lang = "en";
+                row.text_raw = *text;
+                row.blocks_json = api::to_json(blocks);
+                row.fetched_at = now_ms;
+                row.checked_at = now_ms;
+                ES_TRY(infra::GameStore(db).save_description(game->second, row));
+            }
+        }
         ES_TRY(remember(db, g.id, none ? now_ms + kSearchAgain : 0));
     }
     return tx->commit();
@@ -193,8 +232,26 @@ app::JobStep igdb_step(app::JobContext& c, db::Database& db, const catalog::Igdb
     if (queue->games.empty()) {
         return {};
     }
-    const auto found =
-        app::DbLock::unlocked([&] { return catalog::recognise_series(query, send, queue->games); });
+    Texts texts;
+    const auto found = app::DbLock::unlocked([&]() -> catalog::SeriesResult {
+        auto series = catalog::recognise_series(query, send, queue->games);
+        if (!series || series->partial) {
+            return series;
+        }
+        std::vector<std::string> slugs;
+        for (const catalog::SeriesInfo& g : series->games) {
+            if (queue->bare.contains(g.id)) {
+                slugs.push_back(g.slug);
+                slugs.push_back(g.base_slug);
+            }
+        }
+        auto answer = catalog::igdb_texts(query, slugs);
+        if (!answer) {
+            return std::unexpected(answer.error());
+        }
+        texts = std::move(*answer);
+        return series;
+    });
     if (!found) {
         using Why = catalog::ArtFail::Why;
         for (const catalog::SeriesGame& g : queue->games) {  // błąd to nie „brak serii”
@@ -215,7 +272,7 @@ app::JobStep igdb_step(app::JobContext& c, db::Database& db, const catalog::Igdb
                 return db_retry();
             }
         }
-    } else if (!save(db, *found, now_ms)) {
+    } else if (!save(db, *queue, *found, texts, now_ms)) {
         return db_retry();
     }
     // Termin o chwilę później: inne czekające zadania wchodzą między paczki.

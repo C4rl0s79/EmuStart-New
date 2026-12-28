@@ -37,6 +37,9 @@ struct DescriptionKey {
 [[nodiscard]] std::optional<DescriptionRef> find_reference(std::string_view text);
 [[nodiscard]] std::optional<DescriptionRef> find_reference(const std::vector<api::DescriptionBlock>& blocks);
 
+// Zwykły tekst → HTML dla `sanitize_description`: każda linia osobno (listy cech bez znaczników).
+[[nodiscard]] std::string text_as_html(std::string_view text);
+
 // Kolejność automatycznego wyboru źródła: ręczny > GOG > Steam > LaunchBox > IGDB > plik lokalny (mniejsze =
 // lepsze).
 [[nodiscard]] int source_rank(api::DescriptionSource source) noexcept;

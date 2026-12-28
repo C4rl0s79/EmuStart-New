@@ -73,6 +73,29 @@ std::optional<DescriptionRef> find_reference(const std::vector<api::DescriptionB
     return std::nullopt;
 }
 
+std::string text_as_html(std::string_view text) {
+    std::string out;
+    for (const char c : text) {
+        switch (c) {
+            case '&':
+                out += "&amp;";
+                break;
+            case '<':
+                out += "&lt;";
+                break;
+            case '>':
+                out += "&gt;";
+                break;
+            case '\n':
+                out += "<br>";
+                break;
+            default:
+                out.push_back(c);
+        }
+    }
+    return out;
+}
+
 int source_rank(api::DescriptionSource source) noexcept {
     switch (source) {
         case api::DescriptionSource::manual:

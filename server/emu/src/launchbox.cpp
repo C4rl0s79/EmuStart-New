@@ -114,30 +114,6 @@ std::optional<std::string> date_of(const std::string& s) {
     return day;
 }
 
-// Zwykły tekst → HTML dla `sanitize_description`: każda linia osobno (listy cech bez znaczników).
-std::string as_html(std::string_view text) {
-    std::string out;
-    for (const char c : text) {
-        switch (c) {
-            case '&':
-                out += "&amp;";
-                break;
-            case '<':
-                out += "&lt;";
-                break;
-            case '>':
-                out += "&gt;";
-                break;
-            case '\n':
-                out += "<br>";
-                break;
-            default:
-                out.push_back(c);
-        }
-    }
-    return out;
-}
-
 struct Entry {
     std::int64_t id = 0;  // numer pozycji w bazie, 0 = nie znaleziona
     std::string overview;
@@ -342,7 +318,7 @@ db::DbResult<bool> save(infra::GameStore& games, infra::LibraryStore& library, d
         old->column_is_null(2) ? std::nullopt : std::optional(static_cast<int>(old->column_int(2)));
     if (had != e.overview) {
         changed = true;
-        const auto blocks = domain::sanitize_description(as_html(e.overview));
+        const auto blocks = domain::sanitize_description(domain::text_as_html(e.overview));
         if (blocks.empty()) {
             auto del = db.prepare("DELETE FROM descriptions WHERE game_id = ?1 AND source = 'launchbox'");
             if (!del) {
