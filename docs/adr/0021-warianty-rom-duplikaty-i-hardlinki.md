@@ -34,7 +34,7 @@
   4. kolekcja tłumaczeń (koncepcja `is_pool`): plik z kolekcji `… [T-En]` trafia do gry o tym samym tytule bazowym jako wariant `translation`.
 - **Ta sama zawartość w kilku miejscach – reguła:**
   - **ten sam system** (np. ten sam plik w dwóch podkatalogach systemu albo w kolekcji): **jeden wariant jednej gry**; dodatkowe ścieżki to aliasy (odpowiednik „wygrywa pierwszy folder” ze `scanner.py:248–252`, ale po zawartości, nie po nazwie);
-  - **różne systemy** (np. zestaw w folderze MAME i FBNeo): **osobne gry w osobnych systemach**, każda z własnym wariantem i własnym pakietem `rom:`, dzielące tę samą zawartość (te same chunki i `sha256`); system decyduje o emulatorze, BIOS-ach i zapisach, więc nie łączymy ich w jedną grę;
+  - **różne systemy** (np. zestaw w folderze MAME i FBNeo): **osobne gry w osobnych systemach**, każda z własnym wariantem i własnym pakietem `rom:`, dzielące tę samą zawartość (te same chunki i `sha256`); system wersji decyduje o emulatorze, BIOS-ach i zapisach. Wyjątek od 8-76: MAME i FBNeo stoją na liście jako jedna gra;
   - różne pliki o tej samej treści (kopie, nie hardlinki): to samo co wyżej, deduplikacja po `sha256`.
 - **Domyślny wariant (per konto):** spośród wariantów nieukrytych (bez tagów beta, demo, pirate, unlicensed, program, bad_dump – koncepcja `HIDE_GROUPS`): pierwszy region z `rom_regions` konta (domyślnie `USA`/`World`/`Europe`/`Japan`), potem wariant zweryfikowany w DAT, potem najnowsza rewizja; tłumaczenie fanowskie na pierwszy język z `rom_languages` wygrywa tylko przy `prefer_translation = true`; inaczej tłumaczenia są widoczne, ale nie domyślne (koncepcja „chowa się pod oryginałem”). Zmiana wersji domyślnej na serwerze nie rusza zainstalowanej gry: klient zostaje przy swojej wersji, dopóki konto nie wybierze innej (6b-13).
 - **Wybór per konto:** `PUT /me/games/{id}/variant` (`user_variant_choice`), preferencje `PUT /me/preferences`. `GET /games/{id}/runtime?variant=` pozwala zainstalować inny wariant bez zmiany wyboru.
@@ -73,4 +73,4 @@ Kolekcja ma kilka TB, więc policzenie sum wszystkich plików trwałoby dni. Pak
 
 ## Historia zmian
 - 2026-11-25: pierwsza wersja.
-- 2026-12-28 (8-75): wydania pod różnymi tytułami łączy lista `releases.json` razem z bazą LaunchBox. Ręczna korekta dotyczy całego wydania (`release_fix`) i robi się ją na stronie gry w kliencie, nie w panelu.
+- 2026-12-28 (8-75): wydania pod różnymi tytułami łączy lista `releases.json` razem z bazą LaunchBox. (8-76, decyzja użytkownika) Ten sam zestaw główny w MAME i FBNeo to odtąd jeden kafelek, a nie dwie gry: domyślna jest wersja z FBNeo, wersję z MAME się wybiera. Każda wersja zachowuje własny pakiet, emulator, BIOS-y i zapisy. Ręczna korekta dotyczy całego wydania (`release_fix`) i robi się ją na stronie gry w kliencie, nie w panelu.

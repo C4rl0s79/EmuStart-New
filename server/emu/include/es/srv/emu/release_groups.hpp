@@ -1,7 +1,7 @@
 #pragma once
 // Wydania jednej gry pod różnymi tytułami (8-20, 8-75). Łączy je `releases.json` i pozycja w bazie LaunchBox,
-// a poprawka administratora ma pierwszeństwo przed oboma. Zmienia się tylko `games.main_id`; dane graczy i
-// klucze gier zostają, więc korekta rozdziela gry sama.
+// automaty z MAME i FBNeo ten sam zestaw główny (8-76), a poprawka administratora ma pierwszeństwo. Zmienia
+// się tylko `games.main_id`; dane graczy i klucze gier zostają, więc korekta rozdziela gry sama.
 
 #include "es/api/dto.hpp"
 #include "es/db/sqlite.hpp"

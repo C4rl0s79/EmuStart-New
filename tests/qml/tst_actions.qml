@@ -655,6 +655,9 @@ Item {
                 return m
             }
             var m = open()
+            AppState.releasesFound("emu:snes:1", {query: "", releases: [], items: []})
+            compare(m.note, "Tej gry nie ma już na liście.")
+            m.found = null
             AppState.releasesFound("emu:snes:9", {query: "", releases: both, items: []})
             compare(m.note, "Szukam…")  // odpowiedź dla innej gry
             AppState.releasesFound("emu:snes:1", {query: "", releases: both, items: []})

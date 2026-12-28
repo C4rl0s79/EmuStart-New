@@ -116,7 +116,8 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
     auto st = db.prepare(
         "SELECT id, COALESCE(regions_json, '[]'), COALESCE(languages_json, '[]'), COALESCE(tags, 0), "
         "COALESCE(trans_lang, ''), COALESCE(name, ''), COALESCE(discs, 1), COALESCE(size, 0), "
-        "COALESCE(verified, 0) FROM rom_variants WHERE game_id IN "
+        "COALESCE(verified, 0), system_id, (SELECT system_id FROM games WHERE id = ?1) "
+        "FROM rom_variants WHERE game_id IN "
         "(SELECT id FROM games WHERE id = ?1 OR main_id = ?1) ORDER BY id ASC");
     if (!st || !st->bind_int(1, game_id)) {
         return std::unexpected("wersje gry: baza");
@@ -126,7 +127,7 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
         api::mask_bit(api::RomVariantTag::pirate) | api::mask_bit(api::RomVariantTag::unlicensed) |
         api::mask_bit(api::RomVariantTag::program) | api::mask_bit(api::RomVariantTag::bad_dump);
     constexpr std::size_t kNone = (std::numeric_limits<std::size_t>::max)();
-    using Score = std::tuple<int, int, int, std::size_t, std::size_t, bool, int, std::int64_t>;
+    using Score = std::tuple<int, bool, int, int, std::size_t, std::size_t, bool, int, std::int64_t>;
     std::vector<std::pair<Score, api::RomVariant>> scored;
     while (true) {
         const auto r = st->step();
@@ -147,6 +148,10 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
             if ((tags & api::mask_bit(tag)) != 0U) {
                 v.tags.push_back(tag);
             }
+        }
+        const std::string system = st->column_text(9);
+        if (system != st->column_text(10)) {
+            v.system_id = system;
         }
         const std::string tlang = st->column_text(4);
         v.name = st->column_text(5);
@@ -179,8 +184,9 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
         const int odd_pen = (tags & kOddMask) != 0U ? 1 : 0;
         // Klon z automatu dopiero za zestawem głównym (NXT: domyślny jest rodzic).
         const int alt_pen = (tags & api::mask_bit(api::RomVariantTag::alternate)) != 0U ? 1 : 0;
-        const Score score{
-            odd_pen, trans_pen, alt_pen, region, language, is_reissue(v.name), -revision_of(v.name), v.id};
+        const Score score{odd_pen, system == "mame", trans_pen,          alt_pen,
+                          region,  language,         is_reissue(v.name), -revision_of(v.name),
+                          v.id};
         scored.emplace_back(score, std::move(v));
     }
     std::ranges::sort(scored, {}, &std::pair<Score, api::RomVariant>::first);
@@ -545,7 +551,8 @@ std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
 
     auto vq = db.prepare(
         "SELECT v.system_id, COALESCE(v.scan_key, ''), COALESCE(v.discs, 1), s.family = 'arcade', "
-        "COALESCE(s.exts, ''), s.family = 'computer' "
+        "COALESCE(s.exts, ''), s.family = 'computer', "
+        "CASE WHEN v.system_id = (SELECT system_id FROM games WHERE id = ?2) THEN ?2 ELSE v.game_id END "
         "FROM rom_variants v JOIN systems s ON s.id = v.system_id WHERE v.id = ?1 AND v.game_id IN "
         "(SELECT id FROM games WHERE id = ?2 OR main_id = ?2)");
     if (!vq || !vq->bind_int(1, *chosen) || !vq->bind_int(2, game_id)) {
@@ -604,8 +611,9 @@ std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
         }
     }
 
-    auto key = saved_choice(db, "SELECT choice_key FROM user_game_choice WHERE user_id = ?1 AND game_id = ?2",
-                            user_id, [&](db::Statement& s) { return s.bind_int(2, game_id).has_value(); });
+    auto key =
+        saved_choice(db, "SELECT choice_key FROM user_game_choice WHERE user_id = ?1 AND game_id = ?2",
+                     user_id, [&](db::Statement& s) { return s.bind_int(2, vq->column_int(6)).has_value(); });
     out.choice_source = api::RuntimeChoiceSource::game;
     if (key && key->empty()) {
         key = saved_choice(
@@ -696,8 +704,23 @@ std::expected<api::RuntimeResolution, ServiceError> resolve_game_runtime(
 std::expected<void, ServiceError> set_game_emulator_choice(db::Database& db, std::int64_t user_id,
                                                            std::int64_t game_id,
                                                            const std::optional<api::EmulatorChoice>& choice) {
-    auto game = db.prepare("SELECT system_id FROM games WHERE id = ?1 AND source = 'emu' AND deleted = 0");
-    if (!game || !game->bind_int(1, game_id)) {
+    // Wersja z drugiej kolekcji automatów ma własne emulatory, więc i własny wybór (8-76).
+    auto variant = account_choice(db, user_id, game_id);
+    if (!variant) {
+        const auto ranked = ranked_variants(db, user_id, game_id);
+        if (!ranked) {
+            return db_error("wersje gry");
+        }
+        if (!ranked->empty()) {
+            variant = ranked->front().id;
+        }
+    }
+    auto game = db.prepare(
+        "SELECT COALESCE(v.system_id, g.system_id), CASE WHEN COALESCE(v.system_id, g.system_id) = "
+        "g.system_id "
+        "THEN g.id ELSE v.game_id END FROM games g LEFT JOIN rom_variants v ON v.id = ?2 "
+        "WHERE g.id = ?1 AND g.source = 'emu' AND g.deleted = 0");
+    if (!game || !game->bind_int(1, game_id) || !game->bind_int(2, variant.value_or(0))) {
         return db_error("gra");
     }
     const auto row = game->step();
@@ -714,7 +737,7 @@ std::expected<void, ServiceError> set_game_emulator_choice(db::Database& db, std
                            "INSERT INTO user_game_choice(user_id, game_id, choice_key) VALUES(?1, ?2, ?3) "
                            "ON CONFLICT(user_id, game_id) DO UPDATE SET choice_key = excluded.choice_key")
                      : db.prepare("DELETE FROM user_game_choice WHERE user_id = ?1 AND game_id = ?2");
-    if (!st || !st->bind_int(1, user_id) || !st->bind_int(2, game_id) ||
+    if (!st || !st->bind_int(1, user_id) || !st->bind_int(2, game->column_int(1)) ||
         (choice && !st->bind_text(3, choice_key(*choice))) || !st->step()) {
         return db_error("zapis wyboru emulatora");
     }

@@ -252,8 +252,8 @@ ClientResult<ExportPlan> plan_export(Session& session, const std::vector<std::st
             return game->variant_choice && v.id == *game->variant_choice;
         });
         const api::RomVariant& v = chosen != game->variants.end() ? *chosen : game->variants.front();
-        plan.games.push_back({game->title, game->system_id.value_or(""), v.package,
-                              static_cast<std::uint64_t>(std::max<std::int64_t>(v.size, 0))});
+        plan.games.push_back({game->title, v.system_id ? *v.system_id : game->system_id.value_or(""),
+                              v.package, static_cast<std::uint64_t>(std::max<std::int64_t>(v.size, 0))});
     }
     return plan;
 }

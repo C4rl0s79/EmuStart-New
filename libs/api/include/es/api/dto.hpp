@@ -319,6 +319,7 @@ struct RomVariant {
     std::vector<std::string> languages;           // ≤ 32
     std::vector<RomVariantTag> tags;              // unikalne
     std::optional<std::string> translation_lang;  // tłumaczenie fanowskie; `und` = język nieznany
+    std::optional<std::string> system_id;         // tylko gdy inna platforma niż gry (MAME obok FBNeo)
     int discs = 1;                                // 1..16
     std::int64_t size = 0;
     bool verified = false;

@@ -32,6 +32,7 @@ struct Release {
     std::int64_t entry = 0;    // pozycja w bazie LaunchBox, 0 = brak albo automat
     bool fixed = false;        // miejsce ustalił administrator
     std::int64_t target = 0;   // gra wskazana przez administratora, 0 = osobno
+    std::string arcade;        // zestaw główny z MAME i FBNeo; puste na innych platformach
     std::vector<int> numbers;  // liczby z tytułu
     std::set<std::string> regions;
 };
@@ -73,13 +74,19 @@ bool other_part(const Release& a, const Release& b) {
            (std::ranges::includes(a.regions, b.regions) || std::ranges::includes(b.regions, a.regions));
 }
 
+// Automaty mają dwa emulatory i dwie kolekcje tych samych gier (8-76).
+bool same_shelf(std::string_view a, std::string_view b) {
+    const auto either = [](std::string_view system) { return system == "mame" || system == "fbneo"; };
+    return a == b || (either(a) && either(b));
+}
+
 // Na liście stoi tytuł USA, potem europejski, potem japoński; beta i pirackie wydanie na końcu. Wydanie
-// dołączone ręcznie nie zajmuje miejsca gry, do której je dołączono.
+// dołączone ręcznie nie zajmuje miejsca gry, do której je dołączono, a gra z MAME miejsca tej z FBNeo.
 auto rank(const Release& r) {
     static constexpr std::array<std::string_view, 3> kOrder{"USA", "Europe", "Japan"};
     const auto at = std::ranges::find_if(
         kOrder, [&](std::string_view region) { return r.regions.contains(std::string(region)); });
-    return std::tuple{r.target != 0, r.flags != 0, at - kOrder.begin(), r.id};
+    return std::tuple{r.target != 0, r.flags != 0, r.system == "mame", at - kOrder.begin(), r.id};
 }
 
 std::optional<std::vector<Release>> read(db::Database& db, const SystemsCatalog& systems) {
@@ -87,9 +94,12 @@ std::optional<std::vector<Release>> read(db::Database& db, const SystemsCatalog&
     auto st = db.prepare(
         "SELECT g.id, g.title, g.flags, COALESCE(g.main_id, 0), g.system_id, "
         "CASE WHEN s.family = 'arcade' THEN 0 ELSE COALESCE(g.launchbox_id, 0) END, "
-        "f.game_id IS NOT NULL, COALESCE(f.target_id, 0), COALESCE(v.regions_json, '[]') FROM games g "
+        "f.game_id IS NOT NULL, COALESCE(f.target_id, 0), COALESCE(v.regions_json, '[]'), "
+        "COALESCE(v.base_title, '') FROM games g "
         "JOIN systems s ON s.id = g.system_id JOIN rom_variants v ON v.game_id = g.id "
-        "LEFT JOIN release_fix f ON f.game_id = g.id "
+        // Poprawka czeka, dopóki gra, do której dołączono wydanie, jest usunięta z dysku.
+        "LEFT JOIN release_fix f ON f.game_id = g.id AND (f.target_id IS NULL OR EXISTS "
+        "(SELECT 1 FROM games t WHERE t.id = f.target_id AND t.deleted = 0)) "
         "WHERE g.source = 'emu' AND g.deleted = 0 ORDER BY g.id");
     std::vector<Release> out;
     while (st) {
@@ -109,6 +119,9 @@ std::optional<std::vector<Release>> read(db::Database& db, const SystemsCatalog&
             r.entry = st->column_int(5);
             r.fixed = st->column_int(6) != 0;
             r.target = st->column_int(7);
+            if (same_shelf(r.system, "mame")) {
+                r.arcade = st->column_text(9);
+            }
             const std::string title = st->column_text(1);
             r.numbers = numbers_of(title);
             if (const auto titles = systems.releases.find(r.system); titles != systems.releases.end()) {
@@ -192,11 +205,15 @@ void join_by_launchbox(const std::vector<Release>& all, Groups& groups) {
 Groups group(const std::vector<Release>& all) {
     Groups groups(all.size());
     std::map<std::pair<std::string, int>, std::size_t> listed;
+    std::map<std::string, std::size_t> arcade;
     std::map<std::int64_t, std::size_t> at;
     for (std::size_t i = 0; i < all.size(); ++i) {
         at.emplace(all[i].id, i);
         if (all[i].listed != 0 && !all[i].fixed) {
             groups.join(listed.try_emplace({all[i].system, all[i].listed}, i).first->second, i);
+        }
+        if (!all[i].arcade.empty() && !all[i].fixed) {
+            groups.join(arcade.try_emplace(all[i].arcade, i).first->second, i);
         }
     }
     join_by_launchbox(all, groups);
@@ -279,7 +296,7 @@ std::expected<void, ErrorCode> set_release_fix(db::Database& db, infra::LibraryS
         if (!main) {
             return std::unexpected(main.error());
         }
-        if (main->id == game->id || main->system != game->system) {
+        if (main->id == game->id || !same_shelf(main->system, game->system)) {
             return std::unexpected(ErrorCode::validation_failed);
         }
         target = main->id;
@@ -289,13 +306,15 @@ std::expected<void, ErrorCode> set_release_fix(db::Database& db, infra::LibraryS
                            : db.prepare(
                                  "INSERT OR REPLACE INTO release_fix(game_id, target_id) "
                                  "VALUES(?1, NULLIF(?2, 0))");
-    // Wcześniejsza poprawka w drugą stronę traci ważność, inaczej o grze głównej decydowałby region.
-    auto reverse = db.prepare("DELETE FROM release_fix WHERE game_id = ?1 AND target_id = ?2");
+    // Poprawka w drugą stronę traci ważność (o grze głównej decydowałby region), a od gry „osobno” odchodzą
+    // wszystkie dołączone do niej wydania.
+    const std::int64_t alone = !fix.automatic && target == 0 ? 1 : 0;
+    auto reverse = db.prepare("DELETE FROM release_fix WHERE target_id = ?2 AND (game_id = ?1 OR ?3 = 1)");
     const std::string detail =
         std::string(game_key) + (fix.automatic ? " auto" : " -> " + fix.main.value_or("osobno"));
     if (!tx || !reverse || !reverse->bind_int(1, target) || !reverse->bind_int(2, game->id) ||
-        !reverse->step() || !s || !s->bind_int(1, game->id) || (!fix.automatic && !s->bind_int(2, target)) ||
-        !s->step() || !group_releases(db, library, systems) ||
+        !reverse->bind_int(3, alone) || !reverse->step() || !s || !s->bind_int(1, game->id) ||
+        (!fix.automatic && !s->bind_int(2, target)) || !s->step() || !group_releases(db, library, systems) ||
         !infra::AuditStore(db).record(
             infra::AuditEntry{now_ms, actor, "release.fix", std::nullopt, std::nullopt, detail}) ||
         !tx->commit()) {

@@ -2842,7 +2842,7 @@ bool valid_rom_package(std::string_view s) noexcept {
 RomVariant read_rom_variant(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr,
             {"id", "package", "name", "regions", "languages", "revision", "tags", "translation", "serial",
-             "discs", "size", "verified", "hidden", "is_default"});
+             "discs", "size", "verified", "hidden", "is_default", "system_id"});
     RomVariant out;
     out.id = o->id("id");
     out.package = o->str("package", valid_rom_package, "id pakietu");
@@ -2869,6 +2869,7 @@ RomVariant read_rom_variant(const json::value& v, const std::string& ptr) {
     out.verified = o->find("verified") != nullptr && o->boolean_value("verified");
     out.hidden = o->boolean("hidden");
     out.is_default = o->boolean("is_default");
+    out.system_id = o->str_opt("system_id", valid_system_id, "system_id");
     o.done();
     return out;
 }
@@ -2893,6 +2894,9 @@ json::array variants_value(const std::vector<RomVariant>& items) {
                        {"is_default", v.is_default}};
         if (v.translation_lang) {
             o["translation"] = json::object{{"lang", *v.translation_lang}};
+        }
+        if (v.system_id) {
+            o["system_id"] = *v.system_id;
         }
         out.push_back(std::move(o));
     }
