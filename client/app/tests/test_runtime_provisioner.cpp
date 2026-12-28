@@ -100,13 +100,30 @@ TEST_CASE("Direct ROM: resume ranges without server package", "[fast][client]") 
     REQUIRE_OK(bad);
     CHECK(bad->empty());
 
-    // Plik podmieniony po skanie: odmowa z powodem zamiast mieszanki dwóch wersji.
+    // 8-63: program zniknął między zapisem fragmentu a potwierdzeniem; dłuższy plik nie kasuje postępu.
     REQUIRE_OK(c.installer.uninstall(package));
+    received = 0;
+    options.pause = [&] { return received != 0; };
+    REQUIRE_FALSE(c.installer.install(package, "roms/resume", {}, options));
+    int parts = 0;
+    for (const auto& e : fs::recursive_directory_iterator(f.dir.path / "klient")) {
+        if (e.path().extension() == ".es-part") {
+            std::ofstream(e.path(), std::ios::binary | std::ios::app) << "smieci";
+            ++parts;
+        }
+    }
+    REQUIRE(parts == 1);
+    options.pause = {};
+    REQUIRE_OK(c.installer.install(package, "roms/resume", {}, options));
+    CHECK(received == bytes.size());
+    CHECK(read_file(f.dir.path / "klient/roms/resume/Gra (Europe).sfc") == bytes);
+
+    // 8-63: plik podmieniony po skanie pobiera się w nowej wersji, bez czekania na skan.
+    REQUIRE_OK(c.installer.uninstall(package));
+    fs::remove(source);
     std::ofstream(source, std::ios::binary) << bytes << "nowe";
-    const auto changed = c.installer.install(package, "roms/resume", {}, {});
-    REQUIRE_FALSE(changed);
-    CHECK(changed.error().message.contains("skanowanie gier"));
-    CHECK_FALSE(fs::exists(f.dir.path / "klient/roms/resume/Gra (Europe).sfc"));
+    REQUIRE_OK(c.installer.install(package, "roms/resume", {}, {}));
+    CHECK(read_file(f.dir.path / "klient/roms/resume/Gra (Europe).sfc") == bytes + "nowe");
 }
 
 TEST_CASE("Direct ROM: finished files of a multi-file game are not downloaded twice", "[fast][client]") {
@@ -190,7 +207,9 @@ TEST_CASE("8-62: jeden plik systemowy to jedna kopia dla wszystkich emulatorow",
              {"fbneo/a.zip", {"rom"}},
              {"inny.rom", {"cos"}},
              {"pcsx2/bios/a.nvm", {"pamiec"}},
-             {"pcsx2/bios/b.nvm", {"pamiec"}}},
+             {"pcsx2/bios/b.nvm", {"pamiec"}},
+             {"firmware.bin", {"rom"}},
+             {"nvram/gra.bin", {"rom"}}},
             "b1", 60'000, "bios:all", "bios");
     publish(f, {{"mcpx.bin", {"rom"}}}, "x1", 60'000, "bios:xemu", "bios xemu");
     Client c(f);
@@ -200,6 +219,8 @@ TEST_CASE("8-62: jeden plik systemowy to jedna kopia dla wszystkich emulatorow",
     CHECK(fs::equivalent(bios / "all/coleco.rom", bios / "all/fbneo/a.zip"));
     CHECK(fs::equivalent(bios / "all/coleco.rom", bios / "xemu/mcpx.bin"));
     CHECK(fs::hard_link_count(bios / "all/inny.rom") == 1);
+    CHECK(fs::hard_link_count(bios / "all/firmware.bin") == 1);
+    CHECK(fs::hard_link_count(bios / "all/nvram/gra.bin") == 1);
     CHECK_FALSE(fs::equivalent(bios / "all/pcsx2/bios/a.nvm", bios / "all/pcsx2/bios/b.nvm"));
 
     // Nowa wersja jednej nazwy nie zmienia pozostałych.

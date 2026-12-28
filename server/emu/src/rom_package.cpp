@@ -9,6 +9,8 @@
 #include "es/srv/emu/rom_indexer.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <charconv>
 #include <cstring>
 #include <filesystem>
@@ -34,7 +36,10 @@ bool RomFile::unchanged() const {
 }
 
 std::string RomFile::version() const {
-    const auto identity = std::format("{}:{}:{}:{}:{}", volume, object_id, size, mtime_ns, pkg_path);
+    // Numer pliku: podmiana na inny plik o tym samym rozmiarze i dacie to też nowa wersja.
+    const auto id = std::bit_cast<std::array<std::uint64_t, 2>>(file_id);
+    const auto identity =
+        std::format("{}:{}:{}:{}:{}:{}:{}", volume, id[0], id[1], object_id, size, mtime_ns, pkg_path);
     return std::format("{:016x}", object_id) + crypto::to_hex(crypto::sha256(identity));
 }
 
@@ -85,9 +90,51 @@ std::expected<std::vector<RomFile>, std::string> rom_files(db::Database& db, std
         }
         f.size = static_cast<std::uint64_t>(std::max<std::int64_t>(0, st->column_int(3)));
         if (!st->column_is_null(4)) {
-            f.path = common::path_of(st->column_text(4)) / common::path_of(st->column_text(5));
+            f.root = common::path_of(st->column_text(4));
+            f.path = f.root / common::path_of(st->column_text(5));
         }
         out.push_back(std::move(f));
+    }
+}
+
+void refresh_rom_files(db::Database& db, std::vector<RomFile>& files, std::int64_t now_ms) {
+    // Skan nie wchodzi w dowiązania, więc odświeżenie też nie przyjmuje pliku spoza folderu biblioteki.
+    const auto linked = [](const RomFile& f) {
+        for (fs::path dir = f.path.parent_path(); dir != f.root; dir = dir.parent_path()) {
+            const auto meta = inspect_ntfs_file(dir);
+            if (!meta || meta->is_reparse || dir == dir.parent_path()) {
+                return true;
+            }
+        }
+        return false;
+    };
+    std::vector<std::pair<RomFile*, NtfsFileMeta>> changed;
+    app::DbLock::unlocked([&] {
+        for (RomFile& f : files) {
+            if (f.path.empty() || f.unchanged()) {
+                continue;
+            }
+            if (auto meta = inspect_ntfs_file(f.path); meta && !meta->is_reparse && !linked(f)) {
+                changed.emplace_back(&f, *meta);
+            }
+        }
+    });
+    for (const auto& [f, meta] : changed) {
+        // Zajęty numer pliku (drugi rekord) rozstrzyga skan.
+        auto st = db.prepare(
+            "UPDATE OR IGNORE file_objects SET size=?1, mtime_ns=?2, vol_serial=?3, file_id=?4, sha256=NULL, "
+            "crc32=NULL, sha1=NULL, state='changed', indexed_at=?5 WHERE id=?6");
+        if (!st || !st->bind_int(1, static_cast<std::int64_t>(meta.size)) ||
+            !st->bind_int(2, meta.mtime_ns) || !st->bind_int(3, static_cast<std::int64_t>(meta.vol_serial)) ||
+            !st->bind_blob(4, meta.file_id) || !st->bind_int(5, now_ms) || !st->bind_int(6, f->object_id) ||
+            !st->step() || db.changes() == 0) {
+            continue;
+        }
+        f->size = meta.size;
+        f->mtime_ns = meta.mtime_ns;
+        f->volume = meta.vol_serial;
+        f->file_id = meta.file_id;
+        f->sha256.reset();
     }
 }
 
@@ -268,7 +315,7 @@ std::expected<RomStep, std::string> RomPackager::checksum_step(std::int64_t now_
         "UPDATE file_objects SET sha256=?1, indexed_at=?2, state='ok' "
         "WHERE id=?3 AND size=?4 AND mtime_ns=?5 AND state='changed' AND file_id=?6 AND vol_serial=?7");
     if (!update || !update->bind_blob(1, std::as_bytes(std::span(b.hashed.front().sha256))) ||
-        !update->bind_int(2, now_ms) || !update->bind_int(3, cursor_) ||
+        !update->bind_int(2, now_ms) || !update->bind_int(3, file.object_id) ||
         !update->bind_int(4, static_cast<std::int64_t>(file.size)) || !update->bind_int(5, file.mtime_ns) ||
         !update->bind_blob(6, file.file_id) || !update->bind_int(7, static_cast<std::int64_t>(file.volume)) ||
         !update->step()) {

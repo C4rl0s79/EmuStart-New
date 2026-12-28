@@ -135,7 +135,10 @@ ClientResult<void> MediaSync::reconcile() {
             }
         }
     }
-    // Sprawdzenie katalogu po zamknięciu kursora. Niedostępny wolumen nie oznacza utraty plików.
+    // Sprawdzenie katalogu po zamknięciu kursora. Usunięty folder wraca pusty, a niedostępny wolumen nie
+    // oznacza utraty plików.
+    std::error_code made;
+    std::filesystem::create_directory(dir_, made);
     bool repair = *report != report_owner(*session_) + std::to_string(files.size());
     for (const auto& sha : files) {
         std::error_code ec;

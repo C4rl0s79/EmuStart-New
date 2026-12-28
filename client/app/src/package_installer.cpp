@@ -508,10 +508,12 @@ ClientResult<void> download_rom(Session& session, const std::string& package, co
     std::uint64_t offset = 0;
     if (resume.bitmap.size() == checkpoint.size() && fs::exists(tmp, ec)) {
         const std::uint64_t size = infra::size_of(tmp).value_or(UINT64_MAX);
-        if (size <= file.size && (size == file.size || size % window == 0)) {
+        if (size <= file.size) {
+            // Plik bywa dłuższy od potwierdzonej części: program mógł zniknąć między zapisem a
+            // potwierdzeniem.
             std::ifstream prior(tmp, std::ios::binary);
             std::string data(window, char{});
-            while (offset < size) {
+            while (offset < size && !std::ranges::equal(checkpoint, resume.bitmap)) {
                 if (auto state = interrupted(); !state) {
                     return state;
                 }
@@ -522,7 +524,7 @@ ClientResult<void> download_rom(Session& session, const std::string& package, co
                 absorb(std::string_view(data.data(), n));
                 offset += n;
             }
-            if (offset != size || !std::ranges::equal(checkpoint, resume.bitmap)) {
+            if (!std::ranges::equal(checkpoint, resume.bitmap)) {
                 offset = 0;
                 whole = crypto::Sha256{};
                 checkpoint = {};
@@ -842,7 +844,8 @@ void share_system_files(infra::PackageStore& store, const infra::ClientRoot& roo
         return;
     }
     // Do tych plików emulator pisze: wspólna kopia mieszałaby dane różnych konsol.
-    constexpr std::array<std::string_view, 3> kWritten{".nvm", ".ini", ".cfg"};
+    constexpr std::array<std::string_view, 10> kWritten{".nvm",  ".ini",   ".cfg",  ".mec",  "firmware",
+                                                        "flash", "eeprom", "nvram", "nvmem", "nand"};
     std::map<crypto::Sha256Digest, fs::path> first;
     const auto packages = store.installed();
     if (!packages) {
@@ -859,10 +862,11 @@ void share_system_files(infra::PackageStore& store, const infra::ClientRoot& roo
         const fs::path dir = root.root / common::path_of(pkg->first.rel_dir).make_preferred();
         for (const mf::File& f : pkg->second.files) {
             const fs::path file = file_in(dir, f.path);
-            std::string ext = common::utf8_of(file.extension());
-            std::ranges::transform(ext, ext.begin(),
+            std::string name = f.path;  // także folder, np. `nvram/`
+            std::ranges::transform(name, name.begin(),
                                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (f.size == 0 || std::ranges::contains(kWritten, ext)) {
+            const auto written = [&](std::string_view part) { return name.contains(part); };
+            if (f.size == 0 || std::ranges::any_of(kWritten, written) || !no_reparse(dir, file)) {
                 continue;
             }
             if (const auto [it, fresh] = first.emplace(f.sha256, file); !fresh) {

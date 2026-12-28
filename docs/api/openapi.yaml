@@ -3899,7 +3899,7 @@ components:
         kind: {$ref: '#/components/schemas/ServerJobKind'}
         target: {anyOf: [{type: string, maxLength: 128}, {type: 'null'}]}
         state: {$ref: '#/components/schemas/ServerJobState'}
-        priority: {type: integer, minimum: 0, maximum: 100}
+        priority: {type: integer, minimum: -1, maximum: 100}
         attempts: {type: integer, minimum: 0, maximum: 1000}
         next_run_at: {anyOf: [{$ref: '#/components/schemas/UnixMs'}, {type: 'null'}]}
         progress:

@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-63 — poprawki po przeglądzie przed wydaniem
+
+Przegląd całości od wersji 0.1.904 znalazł sześć usterek:
+
+- Panel: lista zadań przestawała się ładować po skanie ROM-ów, bo liczenie sum ma priorytet -1, a panel przyjmował od 0.
+- Serwer: suma dużego pliku przepadała, gdy w trakcie liczenia skończył się skan. Zapis używa teraz numeru liczonego pliku.
+- Serwer: gra z plikiem zmienionym po skanie nie dawała się pobrać do następnego skanu. Spis plików gry odświeża rozmiar, datę i numer zmienionego pliku, a klient sam ponawia pobranie.
+- Klient: po usunięciu folderu grafik okładki nie wracały. Folder powstaje od nowa, a pliki pobierają się ponownie. Folder na niedostępnym dysku nadal nie kasuje spisu.
+- Klient: nagłe zamknięcie programu w trakcie pobierania mogło skasować postęp dużego pliku. Pobieranie wraca do ostatniego potwierdzonego miejsca.
+- Klient: pliki `firmware`, `flash`, `eeprom`, `nvram`, `nand` i karty pamięci, do których emulator może pisać, nie są łączone w jedną kopię (8-62).
+
+Zakres systemowy: naprawy są we wspólnych funkcjach, więc obejmują wszystkie systemy, gry i rodzaje grafik.
+
+Poprzednie wersje: `server/emu/src/rom_package.cpp` z 0.1.904.
+
+- Odświeżanie rozmiaru i daty zmienionego pliku przy pobieraniu: przeniesione.
+
+U innych użytkowników: działa samo, bez ustawień.
+
 ### Plan: 8-62 — jedna kopia każdego pliku systemowego
 
 Decyzja użytkownika: gdy kilka emulatorów albo rdzeni potrzebuje tego samego pliku systemowego, na dysku jest jedna kopia dostępna dla wszystkich.

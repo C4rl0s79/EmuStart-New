@@ -984,7 +984,7 @@ Job read_job(const json::value& v, const std::string& ptr) {
     o->require_present("target");
     out.target = o->str_opt("target", valid_stored_job_target, "target");
     out.state = o->enum_of<ServerJobState>("state");
-    out.priority = o->small_int("priority", 0, 100);
+    out.priority = o->small_int("priority", -1, 100);
     out.attempts = o->small_int("attempts", 0, 1000);
     out.next_run_at = o->unix_ms_opt("next_run_at");
     {

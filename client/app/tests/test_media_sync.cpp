@@ -140,8 +140,10 @@ TEST_CASE("MediaSync 5c-20: serwer mysli, ze urzadzenie ma grafike, a pliku nie 
     CHECK(sync.plan().value().empty());
     const auto detached = f.dir.path / "odlaczony";
     std::filesystem::rename(dir, detached);
+    std::ofstream(dir) << "plik zamiast katalogu";
     CHECK_FALSE(sync.reconcile().has_value());
     CHECK(sync.plan().value().empty());
+    std::filesystem::remove(dir);
     std::filesystem::rename(detached, dir);
     REQUIRE(cdb.execute("DELETE FROM images WHERE game_id='gog:7'").has_value());
     REQUIRE(sync.reconcile().has_value());
@@ -149,6 +151,11 @@ TEST_CASE("MediaSync 5c-20: serwer mysli, ze urzadzenie ma grafike, a pliku nie 
     CHECK(sync.sync().value() == 0);
     REQUIRE(sync.remember_report().has_value());
     std::filesystem::remove(dir / items.front().sha256);
+    REQUIRE(sync.reconcile().has_value());
+    CHECK(sync.sync().value() == 1);
+    // 8-63: usunięty cały folder grafik.
+    REQUIRE(sync.remember_report().has_value());
+    std::filesystem::remove_all(dir);
     REQUIRE(sync.reconcile().has_value());
     CHECK(sync.sync().value() == 1);
 }
