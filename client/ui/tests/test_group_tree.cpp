@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 
 using es::ui::GroupTree;
@@ -238,7 +239,7 @@ TEST_CASE("Serie: petla w danych i wiele swiatow nie wieszaja programu", "[fast]
                                           {"series:A", Names{"B"}, {}, 0, false},
                                           {"series:B", Names{"A"}, {}, 0, false}};
     t.build_series(games(2), loop);
-    CHECK(tiles(t.level({}, kAll)) == std::vector<Path>{{"B", "A"}});
+    CHECK(tiles(t.level({}, kAll)) == std::vector<Path>{{"A"}});  // 8-51: B nie ma własnych gier
 
     std::vector<es::api::GameSeries> wide{game(0, {"0"}), game(1, {"0"})};
     for (int layer = 0; layer < 30; ++layer) {  // 4^30 dróg do góry
@@ -305,6 +306,55 @@ TEST_CASE("Kolekcje: wielkosc liter, usuniete wpisy i jedna gra", "[fast][client
     const auto top = t.level({}, kAll);
     CHECK(tiles(top) == std::vector<Path>{{"Jedna"}, {"RPG"}});
     CHECK(top.tiles[1].games == std::vector{0, 1});
+}
+
+TEST_CASE("Serie: 8-51 kafel powtorzony wewnatrz innego nie stoi drugi raz na gorze", "[fast][client]") {
+    auto items = games(10);
+    const char* const titles[] = {"Zamek", "Wieza",  "Most", "Lochy", "Las",
+                                  "Rzeka", "Statek", "Port", "Morze", "Burza"};
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        items[i].title = titles[i];
+    }
+    GroupTree t;
+    t.build_series(items, {game(0, {"Marka"}, {"Seria od"}),
+                           game(1, {"Marka"}, {"Seria od"}),
+                           game(2, {"Marka"}, {"Seria od"}),
+                           game(3, {"Marka"}),
+                           game(4, {"Marka"}),
+                           game(5, {"Marka"}),
+                           game(6, {"Marka"}),
+                           game(7, {"Inna"}, {"Seria poza"}),
+                           game(8, {"Inna"}, {"Seria poza"}),
+                           game(9, {}, {"Seria poza"}),
+                           {"series:Inna", Names{"Marka"}, {}, 0, false}});
+    const auto top = tiles(t.level({}, kAll));
+    CHECK(std::ranges::none_of(top, [](const Path& p) { return p.back() == "Seria od"; }));
+    CHECK(t.has({"Marka", "Seria od"}));
+    CHECK(t.games({"Marka"}).size() >= 7);
+    // Ma grę, której w większym nie ma: zostaje na górze.
+    CHECK(t.has({"Seria poza"}));
+}
+
+TEST_CASE("Serie: 8-51 inna pisownia nie wklada marki pod mniejsza serie", "[fast][client]") {
+    GroupTree t;
+    auto items = games(8);
+    const char* const titles[] = {"Zamek", "Wieza", "Most", "Lochy", "Las", "Rzeka", "Statek", "Port"};
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        items[i].title = titles[i];
+    }
+    t.build_series(items, {game(0, {"Marvel"}),
+                           game(1, {"Marvel"}),
+                           game(2, {}, {"Marvel"}),
+                           game(3, {}, {"Marvel"}),
+                           game(4, {"Punisher"}, {"Marvel"}),
+                           game(5, {"Punisher"}, {"Marvel"}),
+                           game(6, {"P"}),
+                           game(7, {"P"}),
+                           {"series:marvel", Names{"Punisher"}, {}, 0, false},
+                           {"series:P", Names{"P RPG"}, {}, 0, false},
+                           {"series:P RPG", Names{"P video games"}, {}, 0, false}});
+    CHECK(tiles(t.level({}, kAll)) == std::vector<Path>{{"Marvel"}, {"P"}});
+    CHECK(t.has({"Marvel", "Punisher"}));
 }
 
 TEST_CASE("Serie: 40 tys. gier", "[fast][client]") {
