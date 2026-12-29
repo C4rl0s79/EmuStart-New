@@ -132,6 +132,18 @@ TEST_CASE("JobStore: po restarcie running wraca do kolejki z punktami kontrolnym
     CHECK_FALSE(store.checkpoint(id, "cursor").value().has_value());
 }
 
+TEST_CASE("JobStore: faza spoza kontraktu nie jest zapisywana, wersja programu tak", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id id = store.enqueue(ServerJobKind::client_release_check, "", 0, 0, 0).value();
+    REQUIRE(store.claim_due(0).value());
+    REQUIRE(store.set_progress(id, 1, 2, "wersja 0.1.956", 5).has_value());
+    CHECK(store.find(id).value()->progress_phase == "wersja 0.1.956");
+    REQUIRE(store.set_progress(id, 2, 2, "Zła faza!", 6).has_value());
+    CHECK(store.find(id).value()->progress_phase.empty());
+    CHECK(store.find(id).value()->progress_done == 2);
+}
+
 TEST_CASE("JobStore: blad przejsciowy czeka z wykladniczym opoznieniem az do failed", "[fast][jobs]") {
     Database db = migrated();
     JobStore store(db);

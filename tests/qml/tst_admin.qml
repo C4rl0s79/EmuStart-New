@@ -43,6 +43,20 @@ TestCase {
         verify(win.question === null)
     }
 
+    Component { id: gone; Item { focus: true } }
+
+    // 8-94: odświeżona tabela usuwa przycisk, z którego padło pytanie; klawiatura wraca wtedy do menu.
+    function test_answer_after_asking_item_is_gone() {
+        var from = gone.createObject(win.contentItem)
+        from.forceActiveFocus()
+        win.ask({title: "Pytanie?", button: "TAK", note: "", run: function () {}})
+        from.destroy()
+        wait(0)
+        win.answer(false)
+        verify(win.question === null)
+        verify(win.activeFocusItem !== null && win.activeFocusItem !== win.contentItem)
+    }
+
     function test_confirmation_is_safe() {
         AdminState.setSection("devices", [{id: 3, login: "ola", name: "Laptop", state: "active", stateText: "ma dostęp", lastSeen: ""}])
         win.open("devices")
