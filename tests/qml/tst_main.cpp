@@ -316,6 +316,10 @@ public slots:
             if (full != QSize(400, 200) || img.size() != QSize(100, 50)) {
                 qFatal("EsImageProvider: sama szerokość daje zły rozmiar");
             }
+            if (provider.requestImage(id, nullptr, QSize(0, 50)).size() != QSize(100, 50) ||
+                provider.requestImage(id, nullptr, QSize(0, 900)).size() != QSize(400, 200)) {
+                qFatal("EsImageProvider: sama wysokość daje zły rozmiar");
+            }
         }
         // Logo platformy (SVG) rysowane w rozmiarze ekranu, nie w swoim małym.
         {

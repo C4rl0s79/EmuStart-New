@@ -105,6 +105,9 @@ constexpr qint64 kGogGamesLiveMs = 10'000;
 constexpr int kJobsFlushMs = 250;
 constexpr int kActivityLines = 3;
 
+// Połączenie zerwane w trakcie czynności: komunikat zostaje do następnej udanej, także po powrocie serwera.
+constexpr QStringView kUnsure = u"Nie wiadomo, czy zmiana się zapisała. Sprawdź ją na liście. ";
+
 }  // namespace
 
 // Obiekt na wątku roboczym: jedno połączenie pipe, wywołania po kolei, wyniki sygnałami.
@@ -584,6 +587,8 @@ public:
     void act(const AdminResult<T>& r, std::initializer_list<const char*> sections) {
         if (report(r)) {
             emit failed(QString(), false);  // czyści komunikat
+        } else if (r.error().status == 0) {
+            emit failed(kUnsure.toString() + qs(r.error().message), true);
         }
         for (const char* s : sections) {
             refresh(QString::fromLatin1(s));
@@ -1389,7 +1394,9 @@ void AdminState::start(std::wstring pipe, std::filesystem::path server_image) {
     connect(core_, &AdminWorker::connected, this, [this] {
         connection_ = QStringLiteral("ready");
         emit connectionChanged();
-        setMessage({});
+        if (!message_.startsWith(kUnsure)) {
+            setMessage({});
+        }
         if (!events_.joinable()) {
             std::packaged_task<void()> loop([this] { eventsLoop(); });
             events_end_ = loop.get_future();
@@ -1397,7 +1404,9 @@ void AdminState::start(std::wstring pipe, std::filesystem::path server_image) {
         }
     });
     connect(core_, &AdminWorker::failed, this, [this](const QString& m, bool offline) {
-        setMessage(m);
+        if (!offline || m.startsWith(kUnsure) || !message_.startsWith(kUnsure)) {
+            setMessage(m);
+        }
         if (offline) {
             connection_ = QStringLiteral("offline");
             emit connectionChanged();

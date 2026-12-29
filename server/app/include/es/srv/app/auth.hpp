@@ -97,6 +97,8 @@ public:
     // których blokada i okno minęły dawniej niż `max(fail_window_ms, max_block_ms)` (eskalacja blokad zostaje
     // na ten czas).
     [[nodiscard]] AuthResult<void> purge_expired();
+    // Po (prze)ładowaniu konfiguracji; tylko gdy żaden `TlsServer` nie działa.
+    void set_allow_public_enroll(bool allow) noexcept { config_.allow_public_enroll = allow; }
 
     // -------------------------------------------------------- zatwierdzanie (admin w kliencie albo panel)
     [[nodiscard]] AuthResult<std::vector<api::EnrollRequestInfo>> list_pending();
