@@ -280,14 +280,14 @@ void ClientCore::start(const QString& root, const QString& mode) {
     auto opened = infra::ClientRoot::open(root_);
     if (!opened) {
         emit phaseChanged(
-            QStringLiteral("offline"),
+            QStringLiteral("failed"),
             QStringLiteral("Katalog programu nie nadaje się na dane klienta: ") + qs(opened.error().message));
         return;
     }
     client_root_ = std::make_unique<infra::ClientRoot>(std::move(*opened));
     auto db = infra::open_client_db(client_root_->data() / "client.sqlite");
     if (!db) {
-        emit phaseChanged(QStringLiteral("offline"),
+        emit phaseChanged(QStringLiteral("failed"),
                           QStringLiteral("Nie da się otworzyć bazy klienta: ") + qs(db.error().message));
         return;
     }
@@ -297,7 +297,7 @@ void ClientCore::start(const QString& root, const QString& mode) {
     const auto players = accounts_->list();
     const auto last = accounts_->active();
     if (!players || !last) {
-        emit phaseChanged(QStringLiteral("offline"),
+        emit phaseChanged(QStringLiteral("failed"),
                           QStringLiteral("Nie da się odczytać listy graczy: ") +
                               qs((players ? last.error() : players.error()).message));
         return;
@@ -457,7 +457,7 @@ void ClientCore::removePlayer(qint64 id) {
 void ClientCore::openAccount() {
     const auto id = accounts_->active();
     if (!id) {
-        emit phaseChanged(QStringLiteral("offline"),
+        emit phaseChanged(QStringLiteral("failed"),
                           QStringLiteral("Nie da się odczytać danych gracza: ") + qs(id.error().message));
         return;
     }
@@ -659,7 +659,7 @@ void ClientCore::openSession() {
         return;
     }
     if (const auto scoped = cache_->server(id->server_id, mixedServers(id->server_id)); !scoped) {
-        emit phaseChanged(QStringLiteral("offline"), qs(scoped.error().message));
+        emit phaseChanged(QStringLiteral("failed"), qs(scoped.error().message));
         return;
     }
     const auto open = [this] { return infra::open_client_db(client_root_->data() / "client.sqlite"); };
@@ -668,7 +668,7 @@ void ClientCore::openSession() {
     auto job_db = open();
     if (!player_db || !back_db || !job_db) {
         const auto& e = !player_db ? player_db.error() : !back_db ? back_db.error() : job_db.error();
-        emit phaseChanged(QStringLiteral("offline"),
+        emit phaseChanged(QStringLiteral("failed"),
                           QStringLiteral("Nie da się otworzyć bazy klienta: ") + qs(e.message));
         return;
     }
@@ -2862,9 +2862,6 @@ void ClientCore::setOnline(bool online) {
     emit phaseChanged(online ? QStringLiteral("ready") : QStringLiteral("offline"),
                       online ? QString() : describe({app::ClientErrc::network, {}}));
     publishLibrary(true);
-    if (online && !catch_up_) {  // inaczej zrobi to `catchUp`
-        syncSaves();
-    }
 }
 
 void ClientCore::pumpEvents() {
@@ -2906,6 +2903,7 @@ ClientCore::Pumped ClientCore::pump(Link& l) {
         if (!r) {
             l.events.reset();  // ponowne połączenie za `reconnect_base_`; `hello` dogoni bibliotekę
             p.lost = true;
+            p.broken = r.error().code != app::ClientErrc::token_expired;
             p.revoked = r.error().code == app::ClientErrc::rejected;
             if (r.error().code == app::ClientErrc::token_expired) {
                 // 4001 (docs/api/events.md): nowy token; dopiero 401 z `/auth/token` znaczy unieważnienie.
@@ -2928,6 +2926,7 @@ void ClientCore::pumped(const Pumped& p) {
         next_connect_ = std::chrono::steady_clock::now() + reconnect_;
         reconnect_ = std::min<std::chrono::milliseconds>(reconnect_ * 2, kReconnectMax);
         if (p.unreachable) {
+            catch_up_ = true;
             setOnline(false);
         }
         return;
@@ -2937,13 +2936,14 @@ void ClientCore::pumped(const Pumped& p) {
         reconnect_ = reconnect_base_;
         next_connect_ = std::chrono::steady_clock::now() + reconnect_base_;
         setOnline(true);
-        if (catch_up_) {
+        if (catch_up_ && online_) {
             catchUp();
         }
         return;
     }
     if (p.lost) {
         connected_ = false;
+        catch_up_ = catch_up_ || p.broken;  // to, co trwało, mogło się przerwać
     }
     if (p.revoked) {
         endSession(kRevoked);

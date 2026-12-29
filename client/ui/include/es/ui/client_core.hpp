@@ -175,7 +175,8 @@ public slots:
 signals:
     // Baza otwarta, polecenia przyjmowane (nowa wersja programu potwierdza tym swój start).
     void started();
-    // Gracze do wyboru: id, name, pin (czy pyta), last; faza "accounts".
+    // Faza "failed": brak folderu programu albo bazy, `message` = powód; nic poza ponownym startem nie
+    // działa. Gracze do wyboru: id, name, pin (czy pyta), last; faza "accounts".
     void playersLoaded(const QVariantList& players, const QString& message);
     // Wybrany gracz: name, pin, others (ilu jest poza nim); `folder` = miejsce jego kluczy.
     void playerOpened(const QVariantMap& player, const QString& folder);
@@ -395,6 +396,7 @@ private:
         bool connected = false;
         bool unreachable = false;
         bool lost = false;
+        bool broken = false;  // `lost` przez sieć, a nie przez wygasły token
         bool revoked = false;
     };
     [[nodiscard]] static Pumped pump(Link& l);
@@ -530,7 +532,7 @@ private:
     std::chrono::steady_clock::time_point next_connect_{};
     std::chrono::milliseconds reconnect_base_;
     std::chrono::milliseconds reconnect_;  // rośnie po nieudanych próbach
-    bool catch_up_ = false;                // start bez serwera: zaległości po połączeniu
+    bool catch_up_ = false;                // była przerwa: zaległości po połączeniu
     QTimer* pump_ = nullptr;
     std::atomic<bool> cancel_{false};
     std::atomic<bool> yield_game_{false};  // trwające zadanie gry ma się wstrzymać

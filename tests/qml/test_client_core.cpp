@@ -213,6 +213,11 @@ TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala bibliote
     f.server.reset();
     REQUIRE(wait_for([&] { return phase == QStringLiteral("offline"); }));
     CHECK(games == local);
+    // 8-104: ustawienie zmienione w czasie przerwy idzie na serwer po jego powrocie.
+    core.setSetting("library.hidden_series", "[\"Seria\"]");
+    auto watch = infra::open_client_db(root / "data" / "client.sqlite").value();
+    const auto waiting = [&] { return watch.query_text("SELECT count(*) FROM setting_pending").value(); };
+    CHECK(waiting() == std::optional<std::string>("1"));
 
     es::srv::main::ServerConfig cfg;
     cfg.data_dir = f.dir.path / "server";
@@ -228,6 +233,24 @@ TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala bibliote
     REQUIRE(again.has_value());
     REQUIRE(wait_for([&] { return phase == QStringLiteral("ready"); }));
     CHECK(games == all);
+    CHECK(wait_for([&] { return waiting() == std::optional<std::string>("0"); }));
+}
+
+TEST_CASE("8-104: program w niedozwolonym folderze mowi dlaczego", "[fast][client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
+    QString phase;
+    QString why;
+    QObject::connect(&core, &es::ui::ClientCore::phaseChanged, [&](const QString& p, const QString& m) {
+        phase = p;
+        why = m;
+    });
+    core.start(QStringLiteral("wzgledny"));
+    CHECK(phase == QStringLiteral("failed"));
+    CHECK_FALSE(why.isEmpty());
 }
 
 TEST_CASE("8-43: zainstalowane gry widac, zanim serwer potwierdzi gracza", "[fast][client]") {

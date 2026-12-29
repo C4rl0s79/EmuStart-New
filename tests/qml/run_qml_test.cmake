@@ -1,6 +1,6 @@
 # Keep the Qt Quick Test exit code and print its log even on Windows.
 file(REMOVE "${TEST_LOG}")
-execute_process(COMMAND "${TEST_EXE}" -o "${TEST_LOG},txt"
+execute_process(COMMAND "${TEST_EXE}" -input "${TEST_INPUT}" -o "${TEST_LOG},txt"
   RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if(NOT "${out}" STREQUAL "")
   message("${out}")

@@ -372,8 +372,21 @@ db::DbResult<void> LibraryCache::server(const std::string& id, bool mixed) {
     return tx->commit();
 }
 
+// Pakiet gry GOG ma ten sam klucz co gra, gra z ROM-u wskazuje swój pakiet w `runtime_bindings`.
+#define ES_INSTALLED_GAME                                                                            \
+    "(l.source = 'steam' OR EXISTS (SELECT 1 FROM packages_installed p WHERE p.state = 'installed' " \
+    "AND (p.package_id = l.game_id OR p.package_id = "                                               \
+    "(SELECT b.rom_pkg FROM local_bindings b WHERE b.game_id = l.game_id) OR p.package_id IN "       \
+    "(SELECT b.rom_pkg FROM releases r JOIN local_bindings b ON b.game_id = r.game_id "              \
+    "WHERE r.main_id = l.game_id))))"
+
 db::DbResult<void> LibraryCache::clear() {
-    if (auto r = db_->execute("DELETE FROM library WHERE source <> 'steam'"); !r) {
+    // Zainstalowane gry zostają do ostatniej strony (`rev` -1 = jeszcze niepotwierdzona): przerwana migawka
+    // nie zabiera ich z listy bez połączenia.
+    if (auto r = db_->execute("DELETE FROM library AS l WHERE NOT " ES_INSTALLED_GAME); !r) {
+        return r;
+    }
+    if (auto r = db_->execute("UPDATE library SET rev = -1 WHERE source <> 'steam'"); !r) {
         return r;
     }
     // Serwer zaczyna numerację od nowa (np. baza przywrócona z kopii): pozostałe strumienie też od zera.
@@ -386,14 +399,6 @@ db::DbResult<void> LibraryCache::clear() {
     return db_->execute(
         "DELETE FROM meta WHERE key IN ('library_rev', 'art_rev', 'series_rev', 'collections_rev')");
 }
-
-// Pakiet gry GOG ma ten sam klucz co gra, gra z ROM-u wskazuje swój pakiet w `runtime_bindings`.
-#define ES_INSTALLED_GAME                                                                            \
-    "(l.source = 'steam' OR EXISTS (SELECT 1 FROM packages_installed p WHERE p.state = 'installed' " \
-    "AND (p.package_id = l.game_id OR p.package_id = "                                               \
-    "(SELECT b.rom_pkg FROM local_bindings b WHERE b.game_id = l.game_id) OR p.package_id IN "       \
-    "(SELECT b.rom_pkg FROM releases r JOIN local_bindings b ON b.game_id = r.game_id "              \
-    "WHERE r.main_id = l.game_id))))"
 
 db::DbResult<void> LibraryCache::forget() {
     auto tx = db_->begin();
@@ -561,6 +566,9 @@ db::DbResult<void> LibraryCache::apply(const api::LibraryPage& page, bool clear_
         }
     }
     if (!page.next_cursor) {
+        if (auto r = db_->execute("DELETE FROM library WHERE rev = -1 AND source <> 'steam'"); !r) {
+            return r;  // nie ma ich w pełnej migawce
+        }
         auto s = db_->prepare(
             "INSERT INTO meta(key, value) VALUES('library_rev', ?1) ON CONFLICT(key) DO UPDATE SET value = "
             "excluded.value");

@@ -304,3 +304,30 @@ TEST_CASE("8-32: dane filtrow w bazie klienta i czas gry", "[fast][client]") {
     CHECK(played.at("gog:1") == Played{210, 60});
     CHECK(played.at("gog:2") == Played{290, 0});
 }
+
+TEST_CASE("8-104: przerwana migawka nie zabiera zainstalowanych gier", "[fast][client]") {
+    const Dir dir;
+    auto db = open_client_db(dir.path / "client.sqlite").value();
+    LibraryCache cache(db);
+    REQUIRE(cache
+                .apply({5,
+                        5,
+                        false,
+                        {game(1, "Jest", 5), game(2, "Zniknie", 5), game(3, "Brak", 5)},
+                        {},
+                        std::nullopt},
+                       true)
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO packages_installed(package_id, state) "
+                       "SELECT game_id, 'installed' FROM library WHERE title <> 'Brak'")
+                .has_value());
+    // Pierwsza strona nowej migawki i koniec połączenia.
+    REQUIRE(cache.apply({9, 9, false, {game(4, "Nowa", 9)}, {}, std::string("dalej")}, true).has_value());
+    CHECK(cache.all(true).value().size() == 2);
+    CHECK_FALSE(cache.rev().value().has_value());
+    // Pełna migawka: gra, której serwer już nie ma, znika.
+    REQUIRE(cache.apply({9, 9, false, {game(4, "Nowa", 9)}, {}, std::string("dalej")}, true).has_value());
+    REQUIRE(cache.apply({9, 9, false, {game(1, "Jest", 9)}, {}, std::nullopt}, false).has_value());
+    CHECK(cache.all().value().size() == 2);
+    CHECK(cache.all(true).value().size() == 1);
+}

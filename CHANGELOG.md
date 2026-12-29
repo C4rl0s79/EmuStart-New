@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-104 — Klient po powrocie serwera i przy nieudanym starcie
+
+- Po każdym powrocie połączenia klient nadrabia wszystko: okładki, ustawienia, zapisy, wybory grafik. Wcześniej po krótkiej przerwie wysyłał same zapisy, a okładki i ustawienia czekały do ponownego uruchomienia.
+- Gdy program nie może użyć swojego folderu albo bazy danych, pokazuje powód oraz przyciski „SPRÓBUJ PONOWNIE” i „ZAMKNIJ PROGRAM”. Wcześniej pokazywał pustą bibliotekę, a wejście w osiągnięcia zamykało program.
+- Zainstalowane gry zostają na liście także wtedy, gdy połączenie zerwie się w połowie pobierania całej biblioteki. Gry usunięte z serwera znikają dopiero po pobraniu całości.
+- Bez zmian: praca bez serwera, odstępy między próbami połączenia, sprawdzanie nowych wersji raz na dobę.
+- Testy okien idą osobno dla każdego pliku, bo razem przekraczały limit czasu.
+
+Zakres systemowy: jedna ścieżka nadrabiania dla startu i każdego powrotu połączenia; wszystkie błędy, po których program nie ma na czym działać (folder, baza, lista graczy, dane gracza); pełna lista gier przy zmianie serwera i po przywróceniu jego bazy.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/libsync.py` z EmustartNXT.
+- przeniesione: usuwanie z listy dopiero po pobraniu całości
+- pominięte: pobieranie biblioteki osobno dla każdej platformy
+
+U innych użytkowników: działa tak samo na każdym komputerze; nowa instalacja w niedozwolonym folderze od razu mówi dlaczego.
+
 ### Plan: 8-103 — Zadania serwera nie stają i nie dublują się
 
 - „Uruchom teraz” i „Skanuj” wznawiają także wstrzymane zadanie. Wcześniej panel pokazywał sukces, a nic się nie działo.
