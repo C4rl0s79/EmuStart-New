@@ -6,6 +6,7 @@
 #include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/storage/atomic_file.hpp"
 
 #include <boost/beast/http/verb.hpp>
 #include <windows.h>
@@ -83,19 +84,6 @@ api::ParseResult<api::SaveFiles> server_files(std::string_view body) {
 bool linked(const fs::path& path) {
     const DWORD a = GetFileAttributesW(path.c_str());
     return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-}
-
-// Treść na nośniku, zanim plik zastąpi poprzedni albo stanie się jego jedyną kopią (zanik prądu).
-// Pliku tylko do odczytu nie da się tak otworzyć; zostaje wtedy zwykły zapis systemu.
-bool flushed(const fs::path& file) {
-    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
-        return GetLastError() == ERROR_ACCESS_DENIED;
-    }
-    const bool ok = FlushFileBuffers(h) != 0;
-    CloseHandle(h);
-    return ok;
 }
 
 // Nazwy, które Windows zapisze jako osobne pliki tej paczki: bez urządzeń (`NUL`) i bez różnic samą
@@ -248,7 +236,7 @@ std::vector<SavePick> merge_states(const Files& base, const Files& mine, const F
 }
 
 bool flush_file(const fs::path& file) {
-    return flushed(file);
+    return storage::flush_file(file);
 }
 
 bool copy_mtime(const fs::path& from, const fs::path& to) {
@@ -487,7 +475,7 @@ ClientResult<void> SaveSync::apply(const Bundle& b, const std::vector<SavePick>&
                 return disk("zapis pobranego pliku");
             }
         }
-        if (!flushed(part) || !set_mtime(part, f.mtime)) {
+        if (!storage::flush_file(part) || !set_mtime(part, f.mtime)) {
             return disk("zapis pobranego pliku");
         }
         ready.emplace_back(part, f.name);
@@ -511,7 +499,7 @@ ClientResult<void> SaveSync::apply(const Bundle& b, const std::vector<SavePick>&
             if (!ec) {
                 fs::copy_file(b.dir / common::path_of(f.name), to, fs::copy_options::overwrite_existing, ec);
             }
-            if (ec || !flushed(to)) {
+            if (ec || !storage::flush_file(to)) {
                 return disk("kopia zapisów gry");
             }
         }
@@ -825,8 +813,10 @@ ClientResult<void> SaveSync::store_slot(const std::string& account, const std::s
                                         const api::SaveSlot& slot, bool pending) {
     const auto r = detail::write_row(
         *db_,
-        "INSERT OR REPLACE INTO save_slot(account, game, slot, at, pending) "
-        "VALUES(?1, ?2, ?3, ?4, ?5)",
+        // Odpowiedź serwera na starszy wybór nie zastępuje nowszego, jeszcze niewysłanego.
+        "INSERT INTO save_slot(account, game, slot, at, pending) VALUES(?1, ?2, ?3, ?4, ?5) "
+        "ON CONFLICT(account, game) DO UPDATE SET slot = excluded.slot, at = excluded.at, "
+        "pending = excluded.pending WHERE save_slot.pending = 0 OR save_slot.at <= excluded.at",
         [&](detail::Bind& s) { s.text(account).text(key).num(slot.slot).num(slot.at).num(pending); });
     return r ? ClientResult<void>{}
              : fail(ClientErrc::storage, "wybrane miejsce na zapisy: " + r.error().message);

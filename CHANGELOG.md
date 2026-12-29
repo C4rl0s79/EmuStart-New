@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-116 — Cztery rzadkie błędy klienta
+
+- Kopia gry przerwana zanikiem prądu nie udaje gotowego pliku. Dotyczy eksportu do Batocery i pozostałych kopii gier.
+- Miejsce na zapisy wybrane w chwili, gdy przychodzi odpowiedź serwera na poprzedni wybór, nie ginie.
+- Gdy połączenie z serwerem skończy się przed startem gry z Decka, Deck przyjmuje następne gry.
+- Zmiana listy gier zauważona w trakcie innego odświeżenia dalej pobiera nowe opisy i grafiki.
+- Bez zmian: wygląd, istniejące eksporty i zapisy.
+
+Zakres systemowy: jedna funkcja kopiująca pliki gier; jedno miejsce zapisujące wybór miejsca na zapisy; jedno miejsce publikujące listę gier.
+
+Poprzednie wersje: przeczytany `lumen/engine/emustart/partial.py` z EmustartNXT.
+- przeniesione: plik gry dostaje docelową nazwę dopiero, gdy jest cały
+- pominięte: nic
+
+U innych użytkowników: działa od razu, bez ustawień.
+
 ### Plan: 8-115 — Dokumentacja serwera zgodna z tym, co serwer obsługuje
 
 - Opisy funkcji, których serwer jeszcze nie ma (ulubione na koncie, pliki DAT, przenoszenie wersji gry i podobne), zostają i dostają oznaczenie `x-es-planned: true`.

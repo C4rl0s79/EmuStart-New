@@ -54,4 +54,15 @@ AtomicWrite write_file_atomic(const std::filesystem::path& file, std::span<const
     return AtomicWrite::ok;
 }
 
+bool flush_file(const std::filesystem::path& file) {
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    }
+    const bool ok = FlushFileBuffers(h) != 0;
+    CloseHandle(h);
+    return ok;
+}
+
 }  // namespace es::storage
