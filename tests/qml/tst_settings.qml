@@ -18,6 +18,8 @@ Item {
     Component { id: approvalC; DeviceApproval { anchors.fill: parent } }
     SignalSpy { id: spy }
 
+    Component { id: pickerC; SeriesPicker { anchors.fill: parent; size: 24 } }
+
     TestCase {
         name: "Settings"
         when: windowShown
@@ -31,6 +33,7 @@ Item {
             AppState.setSetting("library.hidden", "")
             AppState.setSetting("library.hide", "")
             AppState.setSetting("library.hidden_series", "")
+            AppState.setSetting("library.series_saved", "")
             Samples.showGroups(false)
             AppState.tv = false
         }
@@ -169,44 +172,116 @@ Item {
             while (page.option.key !== "series") keyClick(Qt.Key_Down)
             compare(page.option.value, "wszystkie")
             keyClick(Qt.Key_Return)
-            var menu = findChild(page, "seriesMenu")
-            compare(menu.items.length, 5)          // dwa polecenia i trzy serie
-            keyClick(Qt.Key_Plus)                // pierwsza litera
-            compare(menu.current, 2)
-            keyClick(Qt.Key_Plus)
-            compare(menu.current, 3)
+            var menu = findChild(page, "seriesPanel").parent
+            var grid = findChild(menu, "seriesGrid")
+            var search = findChild(menu, "seriesSearch")
+            tryVerify(function () { return grid.activeFocus })
+            compare(menu.found, ["Gra SNES", "Kraina", "Saga"])
+            compare(findChild(menu, "seriesCount").text, "Widoczne: 3 z 3")
+            keyClick(Qt.Key_Plus)                  // następna litera
+            compare(grid.currentIndex, 1)
             keyClick(Qt.Key_Minus)
-            compare(menu.current, 2)
+            compare(grid.currentIndex, 0)
+            keyClick(Qt.Key_Return)                // ukrywa jedną, zaznaczenie zostaje
+            compare(menu.shownCount, 2)
+            compare(grid.currentIndex, 0)
+
+            keyClick(Qt.Key_Up)                    // szukanie; Enter wraca na listę
+            verify(search.activeFocus)
+            for (var c of "KRA") keyClick(c)
+            compare(menu.found, ["Kraina"])
+            keyClick(Qt.Key_Escape)                // czyści, nie zamyka
+            compare(search.text, "")
+            compare(menu.found.length, 3)
+            search.text = "nie ma"
+            compare(menu.found.length, 0)
+            compare(findChild(menu, "seriesFound").text, "Nie ma takiej serii.")
+            keyClick(Qt.Key_Down)
+            verify(search.activeFocus)             // pusta lista nie zabiera klawiatury
+            search.text = ""
             keyClick(Qt.Key_Return)
-            compare(menu.items[2].value, "ukryta")
-            compare(menu.current, 2)               // zaznaczenie zostaje
+            verify(grid.activeFocus)
             if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/ust_serie.png") }
+
+            // Zapamiętanie, potem „ukryj wszystkie”: dwa pytania, na start zaznaczone „Anuluj”.
+            var ask = findChild(menu, "seriesAsk")
+            findChild(menu, "seriesSave").activated()
+            verify(ask.item === null)              // nie ma czego zastąpić, więc bez pytania
+            findChild(menu, "seriesNone").activated()
+            wait(0)
+            keyClick(Qt.Key_Return)                // Enter od razu = Anuluj
+            compare(menu.asking, "")
+            compare(menu.shownCount, 2)
+            findChild(menu, "seriesNone").activated()
+            wait(0)
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Return)
+            verify(menu.again)
+            compare(menu.shownCount, 2)            // po pierwszym pytaniu nic się nie zmieniło
+            if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/ust_serie_pytanie.png") }
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Return)
+            compare(menu.asking, "")
+            compare(menu.shownCount, 0)
+            verify(grid.activeFocus)
             keyClick(Qt.Key_Escape)
             verify(page.activeFocus)
-            compare(AppState.settings.hiddenSeries, '["Gra SNES"]')
-            compare(page.option.value, "ukryte: 1")
-            compare(AppState.library.count, 2)
-
-            keyClick(Qt.Key_Return)
-            keyClick(Qt.Key_Down)
-            keyClick(Qt.Key_Return)                // ukryj wszystkie
-            keyClick(Qt.Key_Escape)
             compare(AppState.settings.hiddenSeries, "*")
             compare(page.option.value, "żadna")
             compare(AppState.sources.rowOf("grp:series"), -1)
             compare(AppState.library.filter, "grp:series")  // menu stoi w miejscu (8-93)
             compare(AppState.library.count, 0)
 
-            keyClick(Qt.Key_Return)                // odkrycie jednej, reszta dalej ukryta
-            keyClick(Qt.Key_Plus)
+            // Po ponownym otwarciu: „pokaż wszystkie” nie zastępuje zapamiętanej listy, cofnięcie ją przywraca.
+            keyClick(Qt.Key_Return)
+            menu = findChild(page, "seriesPanel").parent
+            menu.press("all"); menu.confirm()
+            compare(menu.shownCount, 0)
+            menu.confirm()
+            compare(menu.shownCount, 3)
+            verify(findChild(menu, "seriesUndo").visible)
+            menu.press("before"); menu.confirm()
+            compare(menu.pack(), '["Gra SNES"]')
+            menu.press("all"); menu.confirm(); menu.confirm()
+            menu.press("saved"); menu.confirm()
+            compare(menu.pack(), '["Gra SNES"]')
+            keyClick(Qt.Key_Escape)
+            compare(AppState.settings.hiddenSeries, '["Gra SNES"]')
+            compare(page.option.value, "ukryte: 1")
+            compare(AppState.library.count, 2)
+
+            // Odkrycie jednej przy ukrytych wszystkich: reszta dalej ukryta.
+            AppState.setSetting("library.hidden_series", "*")
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { return findChild(page, "seriesGrid").activeFocus })
             keyClick(Qt.Key_Return)
             keyClick(Qt.Key_Escape)
             compare(AppState.settings.hiddenSeries, '["Kraina","Saga"]')
-            keyClick(Qt.Key_Return)
-            keyClick(Qt.Key_Return)                // pokaż wszystkie
-            keyClick(Qt.Key_Escape)
-            compare(AppState.settings.hiddenSeries, "")
-            verify(AppState.sources.rowOf("grp:series") > 0)
+        }
+
+        // 8-95: te same przyciski padem w telewizorze; długa lista ma kilka kolumn i mieści się w oknie.
+        function test_series_picker_tv() {
+            AppState.tv = true
+            var menu = createTemporaryObject(pickerC, host)
+            var many = []
+            for (var i = 0; i < 2000; ++i) many.push("Seria " + (i + 1))
+            menu.names = many
+            var grid = findChild(menu, "seriesGrid")
+            verify(grid.columns >= 2)
+            menu.toGrid()
+            keyClick(Qt.Key_PageDown)
+            verify(grid.currentIndex > grid.columns)
+            keyClick(Qt.Key_F2)                    // X: szukanie
+            verify(findChild(menu, "seriesSearch").activeFocus)
+            keyClick(Qt.Key_Up)
+            var buttons = ["seriesClose", "seriesSave", "seriesAll", "seriesNone"].map(function (n) { return findChild(menu, n) })
+            verify(buttons[0].activeFocus)
+            keyClick(Qt.Key_Right)
+            verify(buttons[1].activeFocus)
+            var panel = findChild(menu, "seriesPanel")
+            buttons.forEach(function (b) { verify(b.mapToItem(panel, b.width, 0).x <= panel.width) })
+            verify(grid.height > panel.height * 0.45)
+            if (Samples.shotDir() !== "") { menu.toGrid(); wait(300); grabImage(host).save(Samples.shotDir() + "/ust_serie_tv.png") }
         }
 
         function test_change_values_with_keys_and_close() {

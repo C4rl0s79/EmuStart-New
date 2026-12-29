@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-95 — Wybór widocznych serii: szukanie, więcej miejsca i odzyskiwanie wyboru
+
+Lista serii była wąską kolumną bez szukania, a „Pokaż wszystkie” i „Ukryj wszystkie” kasowały cały wybór bez pytania i bez powrotu.
+
+- Okno wyboru serii zajmuje prawie cały ekran i ma kilka kolumn, licznik widocznych i pole szukania. Na telewizorze szukanie otwiera klawiaturę ekranową.
+- „Pokaż wszystkie” i „Ukryj wszystkie” pytają dwa razy; na start zaznaczone jest „Anuluj”.
+- „Zapamiętaj ten wybór” i „Przywróć zapamiętany”. Program sam zapamiętuje też wybór sprzed zmiany wszystkich serii i pozwala ją cofnąć.
+- Zapamiętany wybór jest ustawieniem gracza, więc działa na wszystkich jego komputerach i wchodzi do kopii serwera.
+- Odpowiedź na `--version` w kliencie i panelu jest zapisywana od razu: czasem ginęła przy zamykaniu programu, co zatrzymywało przygotowanie wydania.
+- Bez zmian: co robi ukrycie serii, pozostałe okna wyboru, serie i kolekcje gier.
+
+Zakres systemowy: jedyne miejsce, które zmienia cały wybór serii, to to okno; każda taka zmiana idzie przez jedną funkcję, która najpierw zapamiętuje poprzedni wybór.
+
+Poprzednie wersje: przeczytane `lumen/src/renderer/src/screens/Settings.tsx` z EmustartNXT.
+
+- Wybór widocznych serii: nie było, stary program przypinał grupy i pokazywał stan serii z IGDB.
+- Szukanie na liście: brak odpowiednika.
+
+U innych użytkowników: działa od razu, bez ustawień; dotychczasowy wybór zostaje.
+
 ### Plan: 8-94 — Lista zadań w panelu nie zamiera po sprawdzeniu wersji
 
 Serwer wpisuje do zadania pobieraną wersję („wersja 0.1.956”), a kontrakt fazy dopuszczał tylko małe litery, cyfry i podkreślnik. Panel odrzucał wtedy całą listę zadań: pokazywał stary stan, a przycisk instalacji nowej wersji pojawiał się dopiero po ponownym otwarciu panelu.

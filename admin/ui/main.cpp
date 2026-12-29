@@ -89,7 +89,7 @@ int wmain(int argc, wchar_t** argv) {
         for (int i = 1; i < argc; ++i) {
             const std::wstring a = argv[i];
             if (a == L"--version") {
-                std::cout << "es-admin " << es::common::kVersion << '\n';
+                std::cout << "es-admin " << es::common::kVersion << '\n' << std::flush;
                 return 0;
             }
             if (a == L"--pipe" && i + 1 < argc) {
