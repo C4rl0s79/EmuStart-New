@@ -301,6 +301,10 @@ TEST_CASE("Ukryte serie: wybrane, wszystkie i zadne", "[fast][client]") {
     CHECK(m.count() == 0);
     CHECK(m.groupCount("grp:series") == 0);
     CHECK(m.seriesNames() == all);
+    m.setHiddenSeries(R"(*["Zamek"])");  // tylko wybrane: seria, której nie ma na liście (nowa), jest ukryta
+    CHECK(m.count() == 1);
+    CHECK(m.groupCount("grp:series") == 1);
+    m.setHiddenSeries("*");
     m.setFilter("");
     CHECK(m.count() == 8);  // gry zostają
 

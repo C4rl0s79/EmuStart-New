@@ -177,7 +177,7 @@ Item {
             var search = findChild(menu, "seriesSearch")
             tryVerify(function () { return grid.activeFocus })
             compare(menu.found, ["Gra SNES", "Kraina", "Saga"])
-            compare(findChild(menu, "seriesCount").text, "Widoczne: 3 z 3")
+            compare(findChild(menu, "seriesCount").text, "Widoczne: 3 z 3  ·  nowe serie będą widoczne")
             keyClick(Qt.Key_Plus)                  // następna litera
             compare(grid.currentIndex, 1)
             keyClick(Qt.Key_Minus)
@@ -256,7 +256,9 @@ Item {
             tryVerify(function () { return findChild(page, "seriesGrid").activeFocus })
             keyClick(Qt.Key_Return)
             keyClick(Qt.Key_Escape)
-            compare(AppState.settings.hiddenSeries, '["Kraina","Saga"]')
+            compare(AppState.settings.hiddenSeries, '*["Gra SNES"]')  // nowe serie dalej ukryte
+            compare(page.option.value, "widoczne: 1")
+            compare(AppState.library.count, 1)
         }
 
         // 8-95: te same przyciski padem w telewizorze; długa lista ma kilka kolumn i mieści się w oknie.

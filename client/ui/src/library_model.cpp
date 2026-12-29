@@ -481,13 +481,12 @@ QString LibraryModel::movedInSeries(const QString& name, const QStringList& show
 
 // Kafel bywa podgrupą, gdy reszta jego świata odpadła przez filtry: liczy się każda nazwa na ścieżce.
 bool LibraryModel::seriesHidden(const GroupTree::Tile& tile) const {
-    return hide_all_series_ ||
-           (!hidden_series_.isEmpty() &&
-            std::ranges::any_of(tile.path, [this](const auto& n) { return hidden_series_.contains(qs(n)); }));
+    return hide_all_series_ !=
+           std::ranges::any_of(tile.path, [this](const auto& n) { return marked_series_.contains(qs(n)); });
 }
 
 int LibraryModel::groupCount(const QString& key) const {
-    if (key == kSeriesKey && hide_all_series_) {
+    if (key == kSeriesKey && hide_all_series_ && marked_series_.isEmpty()) {
         return 0;
     }
     const auto tiles = topTiles(key);
@@ -561,14 +560,14 @@ QStringList LibraryModel::seriesNames() const {
 }
 
 void LibraryModel::setHiddenSeries(const QString& value) {
-    const bool all = value == QStringLiteral("*");
+    const bool all = value.startsWith(QLatin1Char('*'));
     QSet<QString> names;
-    for (const auto v : QJsonDocument::fromJson(value.toUtf8()).array()) {
+    for (const auto v : QJsonDocument::fromJson(value.mid(all ? 1 : 0).toUtf8()).array()) {
         names.insert(v.toString());
     }
-    if (all != hide_all_series_ || names != hidden_series_) {
+    if (all != hide_all_series_ || names != marked_series_) {
         hide_all_series_ = all;
-        hidden_series_ = std::move(names);
+        marked_series_ = std::move(names);
         rebuild(true);
         emit catalogChanged();
     }

@@ -12,6 +12,7 @@ Lista serii była wąską kolumną bez szukania, a „Pokaż wszystkie” i „U
 - Okno wyboru serii zajmuje prawie cały ekran i ma kilka kolumn, licznik widocznych i pole szukania. Na telewizorze szukanie otwiera klawiaturę ekranową.
 - „Pokaż wszystkie” i „Ukryj wszystkie” pytają dwa razy; na start zaznaczone jest „Anuluj”.
 - „Zapamiętaj ten wybór” i „Przywróć zapamiętany”. Program sam zapamiętuje też wybór sprzed zmiany wszystkich serii i pozwala ją cofnąć.
+- Po „Ukryj wszystkie” i zaznaczeniu wybranych serii nowe serie zostają ukryte. Dotąd zaznaczenie jednej wyłączało tę zasadę, więc każda seria, która doszła później, sama się pokazywała. Okno mówi, co się stanie z nowymi seriami.
 - Zapamiętany wybór jest ustawieniem gracza, więc działa na wszystkich jego komputerach i wchodzi do kopii serwera.
 - Odpowiedź na `--version` w kliencie i panelu jest zapisywana od razu: czasem ginęła przy zamykaniu programu, co zatrzymywało przygotowanie wydania.
 - Bez zmian: co robi ukrycie serii, pozostałe okna wyboru, serie i kolekcje gier.
