@@ -1,7 +1,7 @@
 import QtQuick
 import EmuStart
 
-// Nowe wersje gier GOG, w układzie z GogGui: wyraźnie oddziela sprawdzanie wersji
+// Gry z konta GOG i ich nowe wersje, w układzie z GogGui: wyraźnie oddziela sprawdzanie wersji
 // od uruchamiania pobierania/aktualizacji, z przesunięciem okresowego harmonogramu przy ręcznym sprawdzeniu.
 FocusScope {
     id: page
@@ -10,6 +10,12 @@ FocusScope {
 
     // Filtry: all | update | download | failed | uptodate
     property string filter: "all"
+
+    // Wyszukiwanie po tytule: bez wielkości liter i polskich znaków; każde słowo w dowolnym miejscu tytułu.
+    property string query: ""
+    function fold(t) {
+        return t.toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    }
 
     readonly property var gog: AdminState.gog
     readonly property int autoDownload: page.gog.autoDownload === undefined ? 2 : Number(page.gog.autoDownload)
@@ -34,7 +40,7 @@ FocusScope {
                        : st === "ingesting" ? "aktualizacja w toku"
                        : st === "queued" ? "w kolejce"
                        : st === "failed" ? String(g.stateText || "błąd")
-                       : st === "excluded" ? "pominięta"
+                       : st === "excluded" ? "usunięta z serwera"
                        : "jeszcze niepobrana"
         var canDownload = st === "update_available" || st === "failed" || st === "not_ingested"
         var dlText = g.downloadBytes && g.downloadBytes !== "—" ? String(g.downloadBytes)
@@ -59,7 +65,10 @@ FocusScope {
             canDownload: canDownload
         }
     }) : []
+    readonly property var words: fold(query).split(/\s+/).filter(function (w) { return w.length > 0 })
     readonly property var filteredRows: planRows.filter(function (r) {
+        var t = words.length > 0 ? fold(r.title) : ""
+        if (!words.every(function (w) { return t.indexOf(w) >= 0 })) return false
         if (filter === "update") return r.state === "update_available"
         if (filter === "download") return r.state === "not_ingested"
         if (filter === "failed") return r.state === "failed"
@@ -128,6 +137,26 @@ FocusScope {
             }
         }
 
+        Rectangle {
+            width: Math.min(parent.width, 420); height: 40; radius: 6; color: Theme.surface
+            border.color: search.activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
+            TextInput {
+                id: search
+                objectName: "gameSearch"
+                anchors.fill: parent; anchors.margins: 10
+                verticalAlignment: TextInput.AlignVCenter
+                clip: true
+                color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15
+                activeFocusOnTab: true
+                Accessible.name: "Szukaj tytułu"
+                onTextChanged: { page.query = text; planTable.resetScroll() }
+                Keys.onDownPressed: planTable.forceActiveFocus()
+                Keys.onReturnPressed: planTable.forceActiveFocus()
+                Keys.onEscapePressed: if (text !== "") text = ""; else page.leave()
+                Text { visible: parent.text.length === 0; text: "Szukaj tytułu…"; color: Theme.textMuted; font: parent.font }
+            }
+        }
+
         ButtonRow {
             id: filtersRow
             spacing: 8
@@ -181,26 +210,40 @@ FocusScope {
         anchors.bottomMargin: 12
         rows: page.filteredRows
         columns: [
-            {key: "title", label: "Gra", width: 260},
-            {key: "planState", label: "Stan", width: 210},
-            {key: "build", label: "Wersja", width: 160},
-            {key: "toDownload", label: "Do pobrania", width: 170, sortBy: "toDownloadRaw"},
-            {key: "reused", label: "Na dysku", width: 125, sortBy: "reusedRaw"},
-            {key: "size", label: "Rozmiar", width: 100, sortBy: "sizeRaw"}
+            {key: "title", label: "Gra", width: 180},
+            {key: "planState", label: "Stan", width: 158},
+            {key: "build", label: "Wersja", width: 100},
+            {key: "toDownload", label: "Do pobrania", width: 126, sortBy: "toDownloadRaw"},
+            {key: "reused", label: "Na dysku", width: 94, sortBy: "reusedRaw"},
+            {key: "size", label: "Rozmiar", width: 84, sortBy: "sizeRaw"},
+            {key: "productId", label: "Numer", width: 90}
         ]
         actionsOnCurrentRow: true
-        emptyText: "Brak pozycji w tym widoku. Użyj SPRAWDŹ NOWE WERSJE."
+        emptyText: page.query.trim() !== "" ? "Brak gier o takim tytule."
+                   : page.planRows.length === 0 ? "Brak gier GOG. Zaloguj konto w zakładce „Konto” i użyj SPRAWDŹ NOWE WERSJE."
+                   : "Brak gier w tym widoku."
         actions: function (row) {
             var a = []
-            if (row.canDownload) {
-                a.push({label: row.state === "update_available" ? "AKTUALIZUJ" : "POBIERZ", primary: true,
+            var busy = row.state === "queued" || row.state === "ingesting"
+            if (!busy && (row.canDownload || !row.downloaded))
+                a.push({label: row.state === "update_available" ? "POBIERZ NOWĄ WERSJĘ" : "POBIERZ GRĘ", primary: true,
                         run: function () { AdminState.gogGameAction(row.productId, "download") }})
+            if (row.downloaded && !busy) {
+                a.push({label: "SPRAWDŹ I NAPRAW PLIKI", primary: false, run: function () { AdminState.gogGameAction(row.productId, "repair") }})
+                a.push({label: "USUŃ Z SERWERA", danger: true, run: function () {
+                    Window.window.ask({title: "Usunąć z serwera grę " + row.title + "?", button: "USUŃ Z SERWERA",
+                        note: "Gracze nie pobiorą tej gry, a serwer nie pobierze jej sam. Zostaje na koncie GOG i można ją pobrać ponownie.",
+                        run: function () { AdminState.gogGameAction(row.productId, "delete") }})
+                }})
             }
             return a
         }
         Keys.onPressed: (event) => {
             if (Input.action(event) === "back" || (event.key === Qt.Key_Left && currentAction === 0)) {
                 page.leave()
+                event.accepted = true
+            } else if (Input.action(event) === "up" && currentRow === 0) {
+                search.forceActiveFocus()
                 event.accepted = true
             }
         }
@@ -216,7 +259,7 @@ FocusScope {
         Text {
             objectName: "updatesAuto"
             text: "Sprawdzanie niczego nie pobiera. Serwer sam pobiera: " + AdminState.autoDownloadText(page.autoDownload)
-                  + ". Zmienisz to w dziale „Konto GOG”."
+                  + ". Zmienisz to w zakładce „Konto”."
             color: Theme.textMuted
             font.family: Theme.bodyFont
             font.pixelSize: 13

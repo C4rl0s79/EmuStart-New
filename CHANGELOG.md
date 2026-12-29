@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-92 — Panel serwera: osiem działów z zakładkami
+
+Menu panelu miało siedemnaście pozycji, a jedna sprawa bywała w kilku miejscach.
+
+- Menu ma osiem działów: Gracze i urządzenia, Foldery z grami, GOG, Emulatory, Serie i daty gier, Co robi serwer, Kopie zapasowe, Ustawienia.
+- Dział z kilkoma stronami ma zakładki u góry. Liczbę próśb o dostęp widać w menu i na zakładce.
+- „Gry GOG” i „Nowe wersje GOG” są jedną listą. Ma wyszukiwanie, filtry, pobieranie, naprawę plików i usuwanie z serwera.
+- „Ustawienia serwera” są podzielone na trzy zakładki: Serwer, Logowanie Google, Jak często sprawdzać.
+- Zakładki działają myszą, klawiszem Tab i strzałkami.
+
+Zmiana nie dotyczy tego, co robią przyciski, ani API serwera.
+
+Zakres systemowy: przejrzane wszystkie strony panelu i wszystkie teksty, które odsyłają do działu po nazwie.
+
+Poprzednie wersje: przeczytany dotychczasowy panel (`admin/ui/qml/AdminMain.qml`, `admin/ui/qml/UpdatesPage.qml`).
+
+- Wszystkie strony i przyciski: przeniesione.
+- Osobna tabela gier GOG: pominięta, jej funkcje są na wspólnej liście.
+
+U innych użytkowników: działa od razu, bez ustawień.
+
 ### Plan: 8-91 — Wydanie bez serii bierze ją z gry podstawowej
 
 Wydania rocznicowe, dodatki i dema często nie mają serii w danych serwisu. Program szukał jej tylko po pełnym tytule albo po samym jego początku.

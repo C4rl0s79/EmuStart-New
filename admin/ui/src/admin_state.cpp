@@ -629,6 +629,10 @@ void AdminState::showSection(const QString& section) {
     if (section == QStringLiteral("igdb")) {  // strona pokazuje stan klucza i zadania
         refresh(QStringLiteral("secrets"));
         shown_ = QStringLiteral("jobs");
+    } else if (section == QStringLiteral("google")) {
+        shown_ = QStringLiteral("secrets");
+    } else if (section == QStringLiteral("intervals")) {
+        shown_ = QStringLiteral("settings");
     }
     refresh(shown_);
     shown_tick_.start();
@@ -674,7 +678,7 @@ QString AdminState::jobNoteText(const QString& detail) {
     };
     static constexpr std::array<Rule, 14> kRules{{
         {"GOG niedostępny", "GOG nie odpowiada albo odmówił pobrania pliku"},
-        {"konto GOG wymaga logowania", "konto GOG wymaga ponownego logowania (dział „Konto GOG”)"},
+        {"konto GOG wymaga logowania", "konto GOG wymaga ponownego logowania (dział GOG, zakładka „Konto”)"},
         {"baza", "błąd bazy danych serwera"},
         {"zapis", "nie udało się zapisać na dysku serwera"},
         {"magazyn", "nie udało się zapisać na dysku serwera"},
@@ -1370,7 +1374,8 @@ void AdminState::eventsLoop() {
                     QMetaObject::invokeMethod(
                         this,
                         [this] {
-                            setMessage(QStringLiteral("GOG wymaga ponownego logowania (dział „Konto GOG”)"));
+                            setMessage(QStringLiteral(
+                                "GOG wymaga ponownego logowania (dział GOG, zakładka „Konto”)"));
                             refresh(QStringLiteral("gog"));
                         },
                         Qt::QueuedConnection);
