@@ -120,6 +120,9 @@ public:
     [[nodiscard]] AdminResult<void> scan_platform(const std::string& system_id);
 
     // Kopie zapasowe bazy serwera (6b-17).
+    // Nieużywane pliki (8-102): lista i zgoda na usuwanie (rusza zadanie `gc`).
+    [[nodiscard]] AdminResult<api::AdminUnused> unused();
+    [[nodiscard]] AdminResult<void> delete_unused();
     [[nodiscard]] AdminResult<api::AdminBackup> backup();
     [[nodiscard]] AdminResult<void> run_backup();
     [[nodiscard]] AdminResult<void> set_backup_folder(std::optional<std::string> path);

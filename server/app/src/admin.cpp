@@ -666,6 +666,35 @@ AdminResult<void> AdminService::set_gog_extra_decision(std::string_view product_
     return {};
 }
 
+AdminResult<api::AdminUnused> AdminService::unused() {
+    if (content_ == nullptr) {
+        return err(ErrorCode::not_found);
+    }
+    auto out = content_->gc_preview(now_());
+    if (!out) {
+        return err(ErrorCode::internal);
+    }
+    for (api::AdminUnusedItem& x : out->items) {
+        x.title = display_text(x.title);
+        x.label = display_text(x.label);
+    }
+    return std::move(*out);
+}
+
+AdminResult<void> AdminService::delete_unused(std::string_view actor) {
+    if (content_ == nullptr) {
+        return err(ErrorCode::not_found);
+    }
+    if (!content_->gc_allow()) {
+        return err(ErrorCode::internal);
+    }
+    auto job = start_job({api::ServerJobKind::gc, std::nullopt}, actor);
+    if (!job) {
+        return err(job.error());
+    }
+    return {};
+}
+
 AdminResult<api::AdminBackup> AdminService::backup() {
     if (backup_ == nullptr) {
         return err(ErrorCode::not_found);

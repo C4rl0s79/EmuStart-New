@@ -291,20 +291,25 @@ ContentResult<Id> ContentStore::stage_version(std::string_view canonical_index, 
         return fail(ok.error());
     }
     const Digest index_sha = manifest::document_hash(canonical_index);
+    std::optional<Id> retired;
     {
-        auto s = db_->prepare("SELECT id FROM package_versions WHERE index_sha256 = ?1");
-        const auto existing = [&]() -> DbResult<std::optional<Id>> {
+        auto s = db_->prepare(
+            "SELECT id, state = 'retired', revoked_at IS NOT NULL FROM package_versions WHERE index_sha256 = "
+            "?1");
+        const auto found = [&]() -> DbResult<bool> {
             ES_TRY(s);
             ES_TRY(s->bind_blob(1, bytes_of(index_sha)));
-            auto row = first_row(s);
-            ES_TRY(row);
-            return *row ? std::optional<Id>(s->column_int(0)) : std::nullopt;
+            return first_row(s);
         }();
-        if (!existing) {
-            return std::unexpected(from_db(existing.error()));
-        }
-        if (*existing) {
-            return **existing;
+        ES_TRY(found.transform_error(from_db));
+        if (*found) {
+            if (s->column_int(1) == 0) {
+                return s->column_int(0);
+            }
+            if (s->column_int(2) != 0) {
+                return fail(ContentErrc::invalid, "wersja wycofana");
+            }
+            retired = s->column_int(0);  // pliki usunął GC: wersja wraca z treścią zapisaną od nowa
         }
     }
 
@@ -339,6 +344,19 @@ ContentResult<Id> ContentStore::stage_version(std::string_view canonical_index, 
             return std::unexpected(from_db(tx.error()));
         }
         const auto rows = [&]() -> DbResult<Id> {
+            if (retired) {
+                // `created_at` nie wcześniejsze niż początek GC: po nim `gc_delete` poznaje wersję do
+                // ochrony.
+                auto back = db_->prepare(
+                    "UPDATE package_versions SET state = 'staging', retire_after = NULL, committed_at = "
+                    "NULL, "
+                    "created_at = MAX(?2, (SELECT COALESCE(MAX(started_at), 0) FROM gc_runs)) WHERE id = ?1");
+                ES_TRY(back);
+                ES_TRY(back->bind_int(1, *retired));
+                ES_TRY(back->bind_int(2, now));
+                ES_TRY(run(back));
+                return *retired;
+            }
             auto pkg = db_->prepare(
                 "INSERT INTO packages(id, kind, title) VALUES(?1, ?2, ?3) ON CONFLICT(id) DO NOTHING");
             ES_TRY(pkg);
@@ -1362,7 +1380,53 @@ DbResult<void> for_rows(Database& db, Sql sql, std::optional<std::int64_t> bind,
 
 }  // namespace
 
-ContentResult<GcRun> ContentStore::gc_freeze(UnixMs now) {
+ContentResult<bool> ContentStore::gc_held() {
+    return db_->query_text("SELECT value FROM settings WHERE key = 'gc.held'")
+        .transform([](const auto& v) { return v.has_value(); })
+        .transform_error(from_db);
+}
+
+ContentResult<void> ContentStore::gc_allow() {
+    return db_->execute("DELETE FROM settings WHERE key = 'gc.held'").transform_error(from_db);
+}
+
+ContentResult<api::AdminUnused> ContentStore::gc_preview(UnixMs now) {
+    constexpr std::size_t kListed = 2000;
+    api::AdminUnused out;
+    auto held = gc_held();
+    ES_TRY(held);
+    out.held = *held;
+    const auto rows = [&]() -> DbResult<void> {
+        auto s = db_->prepare(
+            "SELECT COALESCE(NULLIF(p.title, ''), p.id), p.kind, COALESCE(v.label, ''), "
+            "COALESCE((SELECT SUM(m.size) FROM version_units u JOIN manifests m ON m.sha256 = "
+            "u.manifest_sha256 "
+            "WHERE u.version_id = v.id), 0) AS bytes, p.current_version_id IS NOT NULL "
+            "FROM package_versions v JOIN packages p ON p.id = v.package_id "
+            "WHERE v.state = 'retiring' AND v.retire_after <= ?1 ORDER BY bytes DESC, v.id");
+        ES_TRY(s);
+        ES_TRY(s->bind_int(1, now));
+        for (;;) {
+            auto row = first_row(s);
+            ES_TRY(row);
+            if (!*row) {
+                return {};
+            }
+            ++out.count;
+            out.bytes += s->column_int(3);
+            const auto kind = api::parse<api::PackageKind>(s->column_text(1));
+            if (kind && out.items.size() < kListed) {
+                out.items.push_back(
+                    {s->column_text(0), *kind, s->column_text(2), s->column_int(3), s->column_int(4) != 0});
+            }
+        }
+    }();
+    ES_TRY(rows.transform_error(from_db));
+    return out;
+}
+
+ContentResult<GcRun> ContentStore::gc_freeze(UnixMs now, const std::function<void()>& pause) {
+    constexpr std::size_t kPauseEvery = 50;
     auto expire = db_->prepare(
         "UPDATE package_versions SET state = 'retired' WHERE state = 'retiring' AND retire_after <= ?1");
     const auto step1 = [&]() -> DbResult<void> {
@@ -1383,8 +1447,11 @@ ContentResult<GcRun> ContentStore::gc_freeze(UnixMs now) {
            }).transform_error(from_db));
     // Brak lub uszkodzenie ChunkSetu żywej wersji przerywa GC: lepiej nic nie usunąć niż usunąć żywe chunki.
     std::vector<Digest> live;
-    for (const Id id : live_versions) {
-        auto set = chunk_set(id);
+    for (std::size_t n = 0; n < live_versions.size(); ++n) {
+        if (pause && n % kPauseEvery == kPauseEvery - 1) {
+            pause();
+        }
+        auto set = chunk_set(live_versions[n]);
         ES_TRY(set);
         live.insert(live.end(), set->keys().begin(), set->keys().end());
     }
@@ -1461,11 +1528,14 @@ ContentResult<std::optional<GcRun>> ContentStore::gc_delete(const GcRun& run_sta
     if (!list || list->size() % kGcRecord != 0) {
         return fail(ContentErrc::io_error, "brak albo uszkodzona lista GC");
     }
-    // Treść wersji dodanych po zamrożeniu jest chroniona: tylko nowe wersje mogą dodać odwołanie do wpisu
-    // listy.
+    // Treść wersji dodanych albo przywróconych (`stage_version`) po zamrożeniu jest chroniona: tylko one mogą
+    // dodać odwołanie do wpisu listy.
     std::vector<Digest> protected_chunks;
     std::vector<Id> newer;
-    ES_TRY(for_rows(*db_, "SELECT id FROM package_versions WHERE id > ?1", run_state.max_version_id,
+    ES_TRY(for_rows(*db_,
+                    "SELECT id FROM package_versions WHERE state <> 'retired' AND (id > ?1 OR created_at >= "
+                    "(SELECT MAX(started_at) FROM gc_runs))",
+                    run_state.max_version_id,
                     [&](const Statement& st) { newer.emplace_back(st.column_int(0)); })
                .transform_error(from_db));
     for (const Id id : newer) {
@@ -1476,11 +1546,14 @@ ContentResult<std::optional<GcRun>> ContentStore::gc_delete(const GcRun& run_sta
     std::ranges::sort(protected_chunks);
     ES_TRY(add_sfc_parts(protected_chunks).transform_error(from_db));
     std::vector<Digest> protected_manifests;
-    ES_TRY(
-        for_rows(*db_, "SELECT manifest_sha256 FROM version_units WHERE version_id > ?1",
-                 run_state.max_version_id,
-                 [&](const Statement& st) { protected_manifests.emplace_back(digest_of(st.column_blob(0))); })
-            .transform_error(from_db));
+    ES_TRY(for_rows(
+               *db_,
+               "SELECT u.manifest_sha256 FROM version_units u JOIN package_versions v ON v.id = u.version_id "
+               "WHERE v.state <> 'retired' AND (v.id > ?1 OR v.created_at >= (SELECT MAX(started_at) FROM "
+               "gc_runs))",
+               run_state.max_version_id,
+               [&](const Statement& st) { protected_manifests.emplace_back(digest_of(st.column_blob(0))); })
+               .transform_error(from_db));
     std::ranges::sort(protected_manifests);
 
     const std::uint64_t count = list->size() / kGcRecord;

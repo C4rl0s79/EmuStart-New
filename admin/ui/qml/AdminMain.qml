@@ -24,7 +24,7 @@ Window {
         {label: "GOG", pages: ["gog", "updates", "gogextras"]},
         {label: "Emulatory", pages: ["platforms", "emulators", "bios"]},
         {label: "Serie i daty gier", pages: ["igdb"]},
-        {label: "Co robi serwer", pages: ["jobs"]},
+        {label: "Co robi serwer", pages: ["jobs", "unused"]},
         {label: "Kopie zapasowe", pages: ["backup"]},
         {label: "Ustawienia", pages: ["settings", "google", "intervals"]}]
     readonly property int group: groups.findIndex(function (g) { return g.pages.indexOf(sections[section].key) >= 0 })
@@ -57,8 +57,10 @@ Window {
          about: "Pliki systemowe konsol, bez których część gier się nie uruchomi."},
         {key: "igdb", label: "Serie i daty gier",
          about: "Serwer pyta serwis IGDB, do jakiej serii należy gra i kiedy wyszła."},
-        {key: "jobs", label: "Co robi serwer",
+        {key: "jobs", label: "Zadania",
          about: "Zadania, które trwają, czekają albo się nie udały. Możesz je wstrzymać, uruchomić od razu albo anulować."},
+        {key: "unused", label: "Nieużywane pliki",
+         about: "Stare wersje oraz gry usunięte z serwera, które nadal zajmują jego dysk. Foldery z grami i gry na liście zostają."},
         {key: "backup", label: "Kopie zapasowe",
          about: "Kopie bazy serwera: konta, ustawienia i lista gier. Pliki gier nie są kopiowane."},
         {key: "settings", label: "Serwer", form: true,
@@ -316,13 +318,37 @@ Window {
                     note: "Zadania, które czekają albo są wstrzymane, znikną z kolejki. Trwające dokończy się, a pobrane pliki zostają.",
                     run: function () { AdminState.purgeJobs(true) }})
             }
+        }
+
+        Column {
+            id: unusedBar
+            objectName: "unusedBar"
+            visible: root.sections[root.section].key === "unused"
+            anchors.top: about.bottom
+            anchors.topMargin: 12
+            width: parent.width
+            height: visible ? implicitHeight : 0
+            spacing: 10
+            Text {
+                objectName: "unusedText"
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: (AdminState.unusedInfo.count > 0
+                       ? "Do usunięcia: " + AdminState.unusedInfo.count + ", razem najwyżej " + AdminState.unusedInfo.size + ". "
+                       : "Teraz nie ma nic do usunięcia. ")
+                      + (AdminState.unusedInfo.held === true
+                         ? "Serwer czeka na Twoją zgodę. Po niej będzie usuwać takie pliki sam, raz na dobę."
+                         : "Serwer usuwa takie pliki sam, raz na dobę.")
+                color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15
+                textFormat: Text.PlainText
+            }
             ActionButton {
-                id: tools
-                objectName: "jobsRunGc"
+                objectName: "unusedDelete"
+                visible: AdminState.unusedInfo.count > 0 || AdminState.unusedInfo.held === true
                 text: "USUŃ NIEUŻYWANE PLIKI"; danger: true; size: 13
                 onActivated: root.ask({title: "Usunąć nieużywane pliki?", button: "USUŃ PLIKI",
-                    note: "Serwer skasuje ze swojego dysku pliki, z których nie korzysta żadna gra ani emulator. Gry na liście i foldery z grami zostają.",
-                    run: function () { AdminState.startGc() }})
+                    note: "Serwer skasuje ze swojego dysku wszystko z tej listy oraz resztki przerwanych pobrań, a później będzie to robić sam raz na dobę. Tego nie da się cofnąć. Gry na liście i foldery z grami zostają.",
+                    run: function () { AdminState.deleteUnused() }})
             }
         }
 
@@ -805,6 +831,7 @@ Window {
                               : modelData.key === "bios" ? biosBar
                               : modelData.key === "igdb" ? igdbPanel
                               : modelData.key === "backup" ? backupPanel
+                              : modelData.key === "unused" ? unusedBar
                               : modelData.key === "jobs" ? jobsBar : about).bottom
                 anchors.topMargin: 20
                 anchors.bottom: parent.bottom
@@ -819,6 +846,10 @@ Window {
                             {key: "expires", label: "Działa do", width: 160}, {key: "usedText", label: "Stan", width: 120}],
                     backup: [{key: "when", label: "Kiedy", width: 170}, {key: "size", label: "Rozmiar", width: 110},
                              {key: "place", label: "Gdzie", width: 220}, {key: "file", label: "Plik", width: 360}],
+                    unused: [{key: "title", label: "Nazwa", width: 340}, {key: "kindText", label: "Rodzaj", width: 150},
+                             {key: "version", label: "Wersja", width: 200},
+                             {key: "size", label: "Rozmiar", width: 100, sortBy: "sizeRaw"},
+                             {key: "why", label: "Dlaczego", width: 180}],
                     web: [{key: "email", label: "Adres Google", width: 280}, {key: "login", label: "Konto", width: 180},
                           {key: "stateText", label: "Stan", width: 320}],
                     devices: [{key: "login", label: "Konto", width: 150}, {key: "name", label: "Urządzenie", width: 200},
@@ -853,6 +884,7 @@ Window {
                            : modelData.key === "gogextras" ? "Brak dodatków. Pojawią się po pobraniu gier GOG, gdy w zakładce „Konto” jest wybrany folder na dodatki."
                            : modelData.key === "platforms" ? "Brak platform. Pojawią się po znalezieniu pierwszych gier."
                            : modelData.key === "emulators" ? "Brak emulatorów. Pojawią się, gdy w bibliotece będą gry na konsole."
+                           : modelData.key === "unused" ? "Nie ma nieużywanych plików."
                            : modelData.key === "bios" ? "Lista pojawi się, gdy serwer pobierze emulator RetroArch."
                            : "Brak pozycji."
                 Keys.onPressed: (event) => {

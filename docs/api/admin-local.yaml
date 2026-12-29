@@ -1232,6 +1232,39 @@ paths:
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
+  /admin/unused:
+    get:
+      operationId: adminListUnused
+      tags: [admin-system]
+      summary: Stare i usunięte wersje, które usunie najbliższe zadanie gc
+      x-es-requires: {auth: local}
+      x-es-errors: [unauthorized, forbidden, not_found, rate_limited]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/AdminUnused'}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+  /admin/unused/delete:
+    post:
+      operationId: adminDeleteUnused
+      tags: [admin-system]
+      summary: Zgoda na usuwanie nieużywanych plików i zadanie gc od razu
+      x-es-requires: {auth: local}
+      x-es-max-body: 0
+      x-es-errors: [unauthorized, forbidden, not_found, rate_limited]
+      responses:
+        '204': {description: Zlecono.}
+        '401': {$ref: 'openapi.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: 'openapi.yaml#/components/responses/Forbidden'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
   /admin/backup:
     get:
       operationId: adminGetBackup

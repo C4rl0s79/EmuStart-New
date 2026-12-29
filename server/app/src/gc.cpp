@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <iostream>
 #include <optional>
 #include <span>
 #include <string>
@@ -18,6 +19,7 @@ constexpr std::array kStoreWriters{api::ServerJobKind::gog_ingest, api::ServerJo
 
 constexpr std::string_view kCheckpoint = "gc";
 constexpr std::size_t kStrayBatch = 1000;
+constexpr domain::UnixMs kWaitMs = domain::UnixMs{10} * 60 * 1000;
 
 std::string encode(const infra::GcRun& r) {
     return std::to_string(r.run_id) + " " + std::to_string(r.max_version_id) + " " +
@@ -50,9 +52,10 @@ std::optional<infra::GcRun> decode(std::string_view s) {
 
 JobHandler make_gc_handler(infra::ContentStore& store, infra::JobStore& jobs, std::size_t batch) {
     return [&store, &jobs, batch](JobContext& ctx) -> JobStep {
-        const auto writing = jobs.any_active(kStoreWriters);
+        const auto writing = jobs.any_started(kStoreWriters, ctx.now());
         const auto saved = ctx.checkpoint(kCheckpoint);
-        if (!writing || !saved) {
+        const auto held = store.gc_held();
+        if (!writing || !saved || !held) {
             return {JobOutcome::retry, "baza: stan zadań"};
         }
         std::optional<infra::GcRun> run;
@@ -67,14 +70,19 @@ JobHandler make_gc_handler(infra::ContentStore& store, infra::JobStore& jobs, st
                 if (auto f = store.gc_finish(run->run_id, ctx.now(), "przerwane: zapis magazynu"); !f) {
                     return {JobOutcome::retry, f.error().message};
                 }
+                return {JobOutcome::done, {}};
             }
-            return {JobOutcome::done, {}};
+            return {JobOutcome::more, {}, kWaitMs};  // rusza po zakończeniu zapisu
         }
         if (!run) {
+            if (*held) {
+                std::cerr << "es-server: nieuzywane pliki czekaja na zgode w panelu (Co robi serwer)\n";
+                return {JobOutcome::done, {}};
+            }
             if (auto p = ctx.set_progress(0, 0, "freeze"); !p) {
                 return {JobOutcome::retry, p.error().message};
             }
-            auto frozen = store.gc_freeze(ctx.now());
+            auto frozen = store.gc_freeze(ctx.now(), [] { DbLock::unlocked([] {}); });
             if (!frozen) {
                 return {JobOutcome::retry, frozen.error().message};
             }

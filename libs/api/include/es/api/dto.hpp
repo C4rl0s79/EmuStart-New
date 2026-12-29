@@ -1142,6 +1142,23 @@ struct AdminBios {
     std::vector<AdminBiosItem> items;
     friend bool operator==(const AdminBios&, const AdminBios&) = default;
 };
+// Nieużywane pliki (8-102, `/admin/unused`): stare i usunięte wersje, które serwer skasuje. `held` = czeka na
+// zgodę. `items` od największych, najwyżej 2000; `count` i `bytes` obejmują wszystkie.
+struct AdminUnusedItem {
+    std::string title;
+    PackageKind kind = PackageKind::gog_game;
+    std::string label;
+    std::int64_t size = 0;
+    bool replaced = false;  // jest nowsza wersja; false = usunięte z serwera
+    friend bool operator==(const AdminUnusedItem&, const AdminUnusedItem&) = default;
+};
+struct AdminUnused {
+    bool held = false;
+    std::int64_t count = 0;
+    std::int64_t bytes = 0;
+    std::vector<AdminUnusedItem> items;
+    friend bool operator==(const AdminUnused&, const AdminUnused&) = default;
+};
 // Kopie zapasowe bazy (6b-17, `/admin/backup`).
 struct AdminBackupCopy {
     std::string name;
@@ -1340,6 +1357,7 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<AdminEmulatorList> parse_admin_emulator_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminBios> parse_admin_bios(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminBackup> parse_admin_backup(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<AdminUnused> parse_admin_unused(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ReleaseApprove> parse_release_approve(std::string_view body) noexcept;
 
 [[nodiscard]] std::string to_json(const AdminUser& value);
@@ -1361,6 +1379,7 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const LibraryRootList& value);
 [[nodiscard]] std::string to_json(const LibraryRootCreate& value);
 [[nodiscard]] std::string to_json(const GogVerifyStatus& value);
+[[nodiscard]] std::string to_json(const AdminUnused& value);
 [[nodiscard]] std::string to_json(const GogExtrasFolder& value);
 [[nodiscard]] std::string to_json(const GogGameList& value);
 [[nodiscard]] std::string to_json(const GogExtraList& value);

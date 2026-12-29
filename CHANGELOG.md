@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-102 — Serwer znowu usuwa nieużywane pliki, za pierwszym razem po zgodzie
+
+- Codzienne usuwanie nieużywanych plików działa. Wcześniej zadanie kończyło się bez pracy, bo za trwający zapis uznawało także zadania zaplanowane na jutro.
+- Wstrzymane albo przerwane pobieranie dalej chroni swoje pliki. Usuwanie czeka wtedy na jego koniec.
+- Nowa strona panelu „Nieużywane pliki” (dział „Co robi serwer”): lista starych i usuniętych wersji z rozmiarem oraz przycisk usuwania.
+- Serwer, na którym takie pliki już się zebrały, nie usuwa niczego przed zgodą na tej stronie. Potem robi to sam raz na dobę.
+- Grę usuniętą z serwera można pobrać ponownie także po usunięciu jej plików. Wcześniej kończyło się to błędem.
+- W czasie przygotowywania listy serwer odpowiada klientom.
+- Bez zmian: okres, przez który stara wersja jeszcze zostaje; foldery z grami; gry na liście.
+
+Zakres systemowy: wspólna reguła „trwa zapis” dla usuwania plików i weryfikacji magazynu GOG; wszystkie rodzaje pakietów (gry i dodatki GOG, emulatory, rdzenie, BIOS, ROM-y).
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/emustore.py` z EmustartNXT (zostaje bieżąca i poprzednia wersja, reszta znika od razu).
+- przeniesione: nic nowego
+- pominięte: usuwanie od razu, bo tutaj stara wersja zostaje na czas trwających pobierań
+
+U innych użytkowników: nowy serwer nie pyta o nic i sprząta sam; pytanie widzi tylko serwer, na którym stare wersje już czekały.
+
 ### Plan: 8-101 — Pełna synchronizacja po przywróceniu bazy z kopii
 
 - Po przywróceniu bazy serwera z kopii każdy klient pobiera od nowa listę gier, kolekcje, serie i wybrane grafiki. Wcześniej mógł na stałe pominąć część zmian.

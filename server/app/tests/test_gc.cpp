@@ -120,7 +120,7 @@ TEST_CASE("Zadanie gc: aktywne zadanie piszace wstrzymuje GC i konczy rozpoczety
     const auto gc = jobs.enqueue(ServerJobKind::gc, "", 5, 100, 100).value();
     REQUIRE(exec.run_one(100).value().value().state == ServerJobState::queued);  // jedna paczka usunięta
     // Import zaczyna przesyłać chunki do magazynu.
-    REQUIRE(jobs.enqueue(ServerJobKind::emu_ingest, "retroarch", 0, 1'000'000, 100).has_value());
+    REQUIRE(jobs.enqueue(ServerJobKind::emu_ingest, "retroarch", 0, 100, 100).has_value());
     const auto done = exec.run_one(101).value().value();
     CHECK(done.id == gc);
     CHECK(done.state == ServerJobState::completed);
@@ -139,10 +139,49 @@ TEST_CASE("Zadanie gc: aktywne zadanie piszace wstrzymuje GC i konczy rozpoczety
     CHECK(s->column_text(0) == "done");
     CHECK(s->column_text(1) == "przerwane: zapis magazynu");
 
-    // Nowy przebieg przy trwającym imporcie nie zaczyna się wcale.
+    // Nowy przebieg przy trwającym imporcie nie zaczyna się: czeka na jego koniec.
     REQUIRE(jobs.enqueue(ServerJobKind::gc, "", 5, 200, 200).has_value());
-    CHECK(exec.run_one(200).value().value().state == ServerJobState::completed);
+    const auto waiting = exec.run_one(200).value().value();
+    CHECK(waiting.state == ServerJobState::queued);
+    CHECK(waiting.next_run_at > 200);
     CHECK(left() == 2);
+}
+
+TEST_CASE("8-102: zadania zaplanowane na pozniej nie wstrzymuja GC, wstrzymane po starcie tak",
+          "[fast][jobs][gc]") {
+    const Dir dir;
+    Database db = migrated();
+    ContentStore content(dir.path, db);
+    JobStore jobs(db);
+    JobExecutor exec(jobs);
+    exec.on(ServerJobKind::gc, make_gc_handler(content, jobs, 100));
+    publish(content, {"a1"}, "1", 0);
+    publish(content, {"b1"}, "2", 1);
+    const auto there = [&] { return content.find_chunk(crypto::sha256("a1")).value().has_value(); };
+    // Jak harmonogram dobowy: zawsze jest w kolejce następne sprawdzanie.
+    for (const auto kind : {ServerJobKind::rom_index, ServerJobKind::client_release_check}) {
+        REQUIRE(jobs.enqueue(kind, "", 0, 90'000'000, 100).has_value());
+    }
+    const auto download = jobs.enqueue(ServerJobKind::gog_ingest, "7", 9, 100, 100).value();
+    REQUIRE(jobs.claim_due(100).value().has_value());
+    REQUIRE(jobs.set_checkpoint(download, "phase", "chunks").has_value());
+    REQUIRE(jobs.pause(download, 100).value());
+
+    REQUIRE(jobs.enqueue(ServerJobKind::gc, "", 0, 100, 100).has_value());
+    const auto waiting = exec.run_one(100).value().value();
+    CHECK(waiting.state == ServerJobState::queued);
+    CHECK(there());
+    REQUIRE(jobs.cancel(download, 101).value());
+
+    // Bez zgody nic nie znika.
+    REQUIRE(db.execute("INSERT INTO settings(key, value) VALUES('gc.held', '1')").has_value());
+    CHECK(content.gc_preview(waiting.next_run_at).value().held);
+    REQUIRE(exec.run_one(waiting.next_run_at).value().value().state == ServerJobState::completed);
+    CHECK(there());
+    REQUIRE(content.gc_allow().has_value());
+    REQUIRE(jobs.enqueue(ServerJobKind::gc, "", 0, 200, 200).has_value());
+    REQUIRE(exec.run_one(waiting.next_run_at).value().value().state == ServerJobState::completed);
+    CHECK_FALSE(there());
 }
 
 TEST_CASE("Zadanie gc 8-23: stary plik bez wiersza znika, plik z wierszem zostaje", "[fast][jobs][gc]") {

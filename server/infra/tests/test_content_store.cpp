@@ -491,6 +491,53 @@ TEST_CASE("GC: wygasla retiring znika z plikami, current i staging zostaja", "[f
     CHECK(s->column_int(0) == 1);
 }
 
+TEST_CASE("8-102: wersja usunieta przez GC wraca po ponownym zapisie, takze w trakcie przebiegu",
+          "[fast][content][gc]") {
+    const testing::TempDir dir;
+    Database db = migrated();
+    ContentStore store(dir.path() / "store", db);
+    const TwoVersions t = two_versions(store);
+    const std::string m1 = manifest_bytes({file_of("a.bin", {"alpha", "beta"})});
+    const std::string i1 = index_bytes(m1, "1.0");
+    CHECK(store.gc_preview(1039).value().count == 0);
+    const auto preview = store.gc_preview(1040).value();
+    REQUIRE(preview.items.size() == 1);
+    CHECK(preview.count == 1);
+    CHECK(preview.items[0].label == "1.0");
+    CHECK(preview.items[0].replaced);
+
+    GcRun run = store.gc_freeze(1040).value();
+    REQUIRE(state_of(db, t.v1) == "retired");
+    // Zegar pobierania sprzed początku przebiegu nie odbiera ochrony.
+    for (const char* c : {"alpha", "beta"}) {
+        put_raw(store, c);
+    }
+    REQUIRE(store.put_manifest(m1).has_value());
+    REQUIRE(store.stage_version(i1, "gog:1207664663", "Gra", 5).value() == t.v1);
+    REQUIRE(store.commit_version(t.v1, 1041, 10).has_value());
+    while (auto next = store.gc_delete(run, 1).value()) {
+        run = *next;
+    }
+    REQUIRE(store.gc_finish(run.run_id, 1042).has_value());
+    CHECK(state_of(db, t.v1) == "current");
+    CHECK(chunk_file(dir, "alpha"));
+    CHECK(store.read_manifest(t.m1).has_value());
+
+    gc_all(store, 5000);  // v2 znika w całości i wraca
+    CHECK_FALSE(chunk_file(dir, "gamma"));
+    const std::string i2 = index_bytes(manifest_bytes({file_of("a.bin", {"gamma"})}), "2.0");
+    CHECK(code_of(store.stage_version(i2, "gog:1207664663", "Gra", 5001)) == ContentErrc::missing);
+    put_raw(store, "gamma");
+    REQUIRE(store.put_manifest(manifest_bytes({file_of("a.bin", {"gamma"})})).has_value());
+    REQUIRE(store.stage_version(i2, "gog:1207664663", "Gra", 5002).value() == t.v2);
+    REQUIRE(store.commit_version(t.v2, 5003, 10).has_value());
+    CHECK(store.read_index(t.i2).has_value());
+    CHECK(store.chunk_set(t.v2).has_value());
+
+    REQUIRE(store.revoke_now(t.v2, 5004).has_value());  // wycofana nie wraca
+    CHECK(code_of(store.stage_version(i2, "gog:1207664663", "Gra", 5005)) == ContentErrc::invalid);
+}
+
 TEST_CASE("GC: chunk wspoldzielony z biezaca wersja zostaje", "[fast][content][gc]") {
     const testing::TempDir dir;
     Database db = migrated();

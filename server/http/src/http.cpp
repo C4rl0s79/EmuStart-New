@@ -1733,6 +1733,16 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return id ? reply_void(portal_->unlink(*id, actor))
                   : problem(ErrorCode::validation_failed, "user_id");
     }
+    if (is(bhttp::verb::get, {"unused"})) {
+        return reply(admin_->unused(),
+                     [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });
+    }
+    if (is(bhttp::verb::post, {"unused", "delete"})) {
+        if (auto bad = body_ok(0)) {
+            return std::move(*bad);
+        }
+        return reply_void(admin_->delete_unused(actor));
+    }
     if (is(bhttp::verb::get, {"backup"})) {
         return reply(admin_->backup(),
                      [](const auto& v) { return json_response(bhttp::status::ok, api::to_json(v)); });

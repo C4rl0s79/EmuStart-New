@@ -2170,8 +2170,9 @@ TEST_CASE("GogVerify 5d-7: czeka, gdy trwa pobieranie GOG (ten sam dysk)", "[fas
     f.drain();
     es::srv::gog::GogVerify verify{f.db, f.store, f.jobs, [&f] { return f.clock; }};
     f.executor.on(ServerJobKind::gog_verify, [&](es::srv::app::JobContext& c) { return verify.step(c); });
-    // Pobieranie w kolejce (termin w przyszłości, żeby nie ruszyło w teście).
+    // Pobieranie zaczęte i odłożone (termin w przyszłości, żeby nie ruszyło w teście).
     REQUIRE(f.jobs.enqueue(ServerJobKind::gog_ingest, "999", 0, f.clock + 86'400'000, f.clock).has_value());
+    REQUIRE(f.db.execute("UPDATE jobs SET progress_phase = 'chunks' WHERE target = '999'").has_value());
     const auto id = f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).value();
     f.drain();  // weryfikacja wraca do kolejki z terminem `kWaitMs`
     const JobRecord j = f.job(id);
