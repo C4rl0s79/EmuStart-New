@@ -8,8 +8,11 @@
 #include <QFile>
 #include <QImageReader>
 #include <QPainter>
+#include <QThread>
 
 #include <algorithm>
+#include <atomic>
+#include <functional>
 #include <span>
 #include <utility>
 
@@ -35,14 +38,60 @@ void lighten_greys(QImage& image) {
     }
 }
 
+class Response : public QQuickImageResponse {
+public:
+    [[nodiscard]] QQuickTextureFactory* textureFactory() const override {
+        return QQuickTextureFactory::textureFactoryForImage(image);
+    }
+    [[nodiscard]] QString errorString() const override {
+        return image.isNull() ? QStringLiteral("brak grafiki albo pliku nie da się odczytać") : QString();
+    }
+    void cancel() override { cancelled = true; }
+
+    QImage image;
+    std::atomic<bool> cancelled{false};
+};
+
+constexpr qsizetype kCacheKb = qsizetype{256} * 1024;
+
 }  // namespace
 
 EsImageProvider::EsImageProvider(std::filesystem::path dir, SvgAllowed svg_allowed)
-    : QQuickImageProvider(QQuickImageProvider::Image),
-      dir_(std::move(dir)),
+    : dir_(std::move(dir)),
       svg_allowed_(svg_allowed ? std::move(svg_allowed) : [](const std::string& sha) {
           return std::ranges::contains(cli::app::system_logos(), sha, &cli::app::SystemLogo::sha256);
-      }) {}
+      }),
+      cache_(kCacheKb) {
+    pool_.setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 2, 2, 8));
+}
+
+QQuickImageResponse* EsImageProvider::requestImageResponse(const QString& id, const QSize& requestedSize) {
+    auto* const response = new Response;  // NOLINT(cppcoreguidelines-owning-memory): usuwa go silnik QML
+    pool_.start([this, response, id, requestedSize] {
+        if (!response->cancelled) {
+            const QString key =
+                QStringLiteral("%1 %2x%3").arg(id).arg(requestedSize.width()).arg(requestedSize.height());
+            {
+                const QMutexLocker lock(&cache_mu_);
+                // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): `cache_` to pole, nie wskaźnik
+                if (const QImage* known = cache_.object(key)) {
+                    response->image = *known;
+                }
+            }
+            if (response->image.isNull()) {
+                response->image = requestImage(id, nullptr, requestedSize);
+                if (!response->image.isNull()) {
+                    const QMutexLocker lock(&cache_mu_);
+                    cache_.insert(key, new QImage(response->image), 1 + response->image.sizeInBytes() / 1024);
+                }
+            }
+        }
+        // Przez pętlę wątku odpowiedzi: sygnał wysłany stąd, zanim Qt się podłączy, przepada, a grafika nigdy
+        // się nie pokazuje (qquickpixmapcache.cpp sprawdza flagę, którą ustawia dopiero ta pętla).
+        QMetaObject::invokeMethod(response, &QQuickImageResponse::finished, Qt::QueuedConnection);
+    });
+    return response;
+}
 
 bool EsImageProvider::valid_id(const QString& id) {
     return id.size() == 64 && std::ranges::all_of(id, [](QChar c) {

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cwctype>
 #include <map>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -289,7 +290,19 @@ bool running_under(const std::filesystem::path& dir) {
             continue;  // proces systemu albo innego konta
         }
         auto size = static_cast<DWORD>(image.size());
-        found = QueryFullProcessImageNameW(p, 0, image.data(), &size) != 0 &&
+        const bool known = QueryFullProcessImageNameW(p, 0, image.data(), &size) != 0;
+        // Program uruchomiony przez skróconą nazwę folderu (`NAZWA~1`) tak też się przedstawia.
+        if (known && std::wstring_view(image.data(), size).contains(L'~')) {
+            const std::wstring as_run(image.data(), size);
+            const DWORD full =
+                GetLongPathNameW(as_run.c_str(), image.data(), static_cast<DWORD>(image.size()));
+            if (full != 0 && full < image.size()) {
+                size = full;
+            } else {
+                std::ranges::copy(as_run, image.begin());
+            }
+        }
+        found = known &&
                 std::ranges::any_of(
                     std::array<const std::wstring*, 2>{&prefix, &device}, [&](const std::wstring* folder) {
                         return size > folder->size() &&

@@ -5,6 +5,7 @@
 #include "es/cli/app/package_installer.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/cli/infra/process.hpp"
+#include "es/common/path.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -462,8 +463,13 @@ TEST_CASE("8-106: dzialajacy program z folderu gry wstrzymuje odinstalowanie", "
     auto running = infra::GameProcess::start(copy, {L"/c", L"ping -n 60 127.0.0.1"}, c.game());
     REQUIRE(running.has_value());
     const auto refused = c.installer.uninstall("gog:7");
+    const bool alive = !running->wait(std::chrono::milliseconds(0)).value();
     running->terminate();
     REQUIRE(running->wait(std::chrono::seconds(20)).value());
+    REQUIRE(alive);      // inaczej test nie sprawdza niczego
+    std::error_code ec;  // ramdysk nie podaje pełnej nazwy
+    INFO("folder gry: " << es::common::utf8_of(c.game())
+                        << ", pełny: " << es::common::utf8_of(fs::weakly_canonical(c.game(), ec)));
     REQUIRE_FALSE(refused.has_value());
     CHECK(fs::exists(c.game() / "bin" / "game.exe"));
     CHECK(c.store.find("gog:7").value()->state == "installed");
