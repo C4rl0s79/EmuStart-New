@@ -86,11 +86,6 @@ std::span<const std::string_view> emu_allowed_hosts() noexcept {
     return kHosts;
 }
 
-bool is_allowed_emu_host(std::string_view host) noexcept {
-    const std::string h = lower_ascii(host);
-    return std::ranges::find(emu_allowed_hosts(), std::string_view(h)) != emu_allowed_hosts().end();
-}
-
 bool is_version_jump(std::string_view old_ver, std::string_view new_ver) noexcept {
     const auto o = parse_semver(old_ver);
     const auto n = parse_semver(new_ver);

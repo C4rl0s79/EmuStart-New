@@ -32,7 +32,7 @@ TEST_CASE("6b-3: match_folder na prawdziwych nazwach z Z:/ROMS i whd_title", "[f
     CHECK(tags == "(v1.0) (De) (AGA)");
 }
 
-TEST_CASE("6b-3: disc_of, merge_discs, playlist_entries, translations i HIDE_GROUPS", "[fast][server][emu]") {
+TEST_CASE("6b-3: disc_of, merge_discs, translations i HIDE_GROUPS", "[fast][server][emu]") {
     const auto d = disc_of("Final Fantasy VII (USA) (Disc 2) (Rev 1)");
     REQUIRE(d.has_value());
     CHECK(d->prefix == "Final Fantasy VII (USA)");
@@ -46,11 +46,6 @@ TEST_CASE("6b-3: disc_of, merge_discs, playlist_entries, translations i HIDE_GRO
     CHECK(merged[0].multidisc);
     CHECK(merged[0].rel == "ff7 (USA) (Disc 1).chd");
     CHECK(merged[0].files.size() == 2);
-
-    const auto pl = playlist_entries({"disc1.cue", "disc1.bin", "disc2.chd"});
-    REQUIRE(pl.size() == 2);
-    CHECK(pl[0] == "disc1.cue");
-    CHECK(pl[1] == "disc2.chd");
 
     CHECK(base_title("Chrono Trigger (Japan) [T-En by Foo v1.1]") == "chrono trigger");
     CHECK(translation_lang("Chrono Trigger [T-En by Foo]") == "en");
@@ -241,10 +236,7 @@ TEST_CASE("6b-4: gry jak w NXT - cue+bin, m3u, plyty bez m3u, gra-katalog, tluma
     CHECK(count(db, "SELECT COUNT(DISTINCT game_id) FROM rom_variants WHERE system_id='snes'") == 1);
     CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id='snes' AND trans_lang='en'") == 1);
 
-    const auto per = root_systems(db, 1);
-    REQUIRE(per.has_value());
-    REQUIRE(per->size() == 3);
-    CHECK((*per)[0].system_id == "ps3");
+    CHECK(count(db, "SELECT COUNT(DISTINCT system_id) FROM rom_variants WHERE root_id = 1") == 3);
 
     // Drugi skan: te same wersje (id bez zmian), nic nie znika.
     const auto before = count(db, "SELECT SUM(id) FROM rom_variants");

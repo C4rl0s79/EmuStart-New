@@ -12,7 +12,7 @@ TEST_CASE("Gra na LibraryItem: maska flag w kolejnosci enumeratorow, okladka hex
     g.source = api::GameSource::emu;
     g.title = "Tytuł";
     g.sort_title = "tytul";
-    g.flags = flags_mask({api::GameFlag::needs_bios, api::GameFlag::has_dlc}) | (1U << 31U);
+    g.flags = api::mask_bit(api::GameFlag::needs_bios) | api::mask_bit(api::GameFlag::has_dlc) | (1U << 31U);
     g.cover_sha256 = Sha256{};
     (*g.cover_sha256)[0] = 0xAB;
     g.rev = 9;

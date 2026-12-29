@@ -215,16 +215,19 @@ app::AdminResult<void> EmulatorAdmin::revoke(std::string_view emulator_id, std::
     if (!*previous) {
         return err(ErrorCode::conflict);
     }
-    if (!store_->revoke_now(r->package_version, now_()) ||
-        !revoke_emulator_release(*db_, release_id, now_())) {
-        return err(ErrorCode::internal);
-    }
-    // Magazyn przywrócił poprzednią wersję pakietu (jeśli jeszcze jest) — jej wydanie znowu `current`.
-    auto back = db_->prepare(
-        "UPDATE emulator_releases SET state = 'current' WHERE emulator_id = ?1 AND package_version_id IN "
-        "(SELECT current_version_id FROM packages WHERE current_version_id IS NOT NULL)");
-    if (!back || !back->bind_text(1, emulator_id) || !back->step() ||
-        !audit(actor, "emulator.revoke", std::string(emulator_id) + " " + r->version)) {
+    // Magazyn przywraca poprzednią wersję pakietu, więc jej wydanie też znowu jest `current`. Wszystko albo
+    // nic.
+    const auto release = [&] {
+        if (!revoke_emulator_release(*db_, release_id, now_())) {
+            return false;
+        }
+        auto back = db_->prepare(
+            "UPDATE emulator_releases SET state = 'current' WHERE emulator_id = ?1 AND package_version_id IN "
+            "(SELECT current_version_id FROM packages WHERE current_version_id IS NOT NULL)");
+        return back && back->bind_text(1, emulator_id) && back->step() &&
+               audit(actor, "emulator.revoke", std::string(emulator_id) + " " + r->version);
+    };
+    if (!store_->revoke_now(r->package_version, now_(), release)) {
         return err(ErrorCode::internal);
     }
     return {};

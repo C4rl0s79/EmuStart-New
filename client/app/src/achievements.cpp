@@ -134,12 +134,6 @@ std::expected<RaAccount, KeyCheck> ra_check(std::string_view user, std::string_v
     return RaAccount{.user = name, .token = storage::SecretValue(token)};
 }
 
-KeyCheck ra_login(storage::SecretStore& keys, std::string_view user, std::string_view password,
-                  const ArtSend& send) {
-    const auto account = ra_check(user, password, send);
-    return !account ? account.error() : ra_save(keys, *account) ? KeyCheck::saved : KeyCheck::not_saved;
-}
-
 bool ra_save(storage::SecretStore& keys, const RaAccount& account) {
     return valid(account.user, account.token.reveal()) &&
            keys.set(kRaKey, storage::SecretValue(account.user + ":" + std::string(account.token.reveal())))

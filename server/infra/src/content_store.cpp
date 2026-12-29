@@ -1271,7 +1271,7 @@ ContentResult<void> ContentStore::retire_package(std::string_view package_id, Un
     return apply().transform_error(from_db);
 }
 
-ContentResult<void> ContentStore::revoke_now(Id version_id, UnixMs now) {
+ContentResult<void> ContentStore::revoke_now(Id version_id, UnixMs now, const std::function<bool()>& also) {
     auto tx = db_->begin();
     if (!tx) {
         return std::unexpected(from_db(tx.error()));
@@ -1320,6 +1320,9 @@ ContentResult<void> ContentStore::revoke_now(Id version_id, UnixMs now) {
     }
     if (!*apply) {
         return fail(ContentErrc::invalid, "brak wersji");
+    }
+    if (also && !also()) {
+        return fail(ContentErrc::io_error, "wycofanie wersji: zapis powiązanych danych");
     }
     return tx->commit().transform_error(from_db);
 }

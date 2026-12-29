@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-86 — Porządki po audycie
+
+- Cofnięcie wersji emulatora zapisuje się w całości albo wcale. Dotąd błąd w połowie mógł zostawić emulator z inną wersją w magazynie, a inną na liście.
+- Programy pomocnicze do archiwów i grafik dostają argumenty z jednej wspólnej funkcji. Usunięte są dwie jej kopie, z których jedna źle zapisywała ścieżkę zakończoną ukośnikiem.
+- Rozmiary w panelu i na pasku zadań są liczone jak w pozostałych miejscach programu: 1 GB to miliard bajtów.
+- Usunięty kod, z którego nic nie korzystało.
+
+Zmiana nie dotyczy zasad zatwierdzania emulatorów ani pobierania plików.
+
+Zakres systemowy: sprawdzone wszystkie miejsca budujące wiersz poleceń, wszystkie miejsca pokazujące rozmiar i wszystkie funkcje używane tylko w testach.
+
+Poprzednie wersje: przeczytany w `EmustartNXT` plik `emustart/emustart/savesync.py`; porządki dotyczą tylko obecnego programu.
+
+- Zasady z poprzednich wersji: brak odpowiednika.
+
+U innych użytkowników: działa bez ustawień. Liczby w panelu są o kilka procent większe niż dotąd, a pliki te same.
+
 ### Plan: 8-85 — Zapisy gier osobno dla każdego serwera i gracza
 
 Folder zapisów na komputerze nosił nazwę loginu. Dwa serwery z takim samym loginem dzieliły więc jeden folder i jeden stan synchronizacji.

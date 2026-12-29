@@ -2742,7 +2742,7 @@ void ClientCore::runtimeSlice() {
         QString message;
         if (runtime_no_space_ > 0) {
             message = QStringLiteral("Za mało miejsca na część emulatorów: potrzeba jeszcze %1 MB.")
-                          .arg(runtime_no_space_ / (1024.0 * 1024.0), 0, 'f', 0);
+                          .arg(runtime_no_space_ / 1e6, 0, 'f', 0);
         } else if (runtime_failed_ > 0) {
             message = QStringLiteral("Nie udało się zainstalować emulatorów: %1. Ponowię za godzinę.")
                           .arg(runtime_failed_);

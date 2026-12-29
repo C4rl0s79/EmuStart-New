@@ -103,9 +103,6 @@ public:
     // `api.gog.com/products/{pid}?expand=description&locale=…` (`kDescriptionLocales`); nullopt = 404.
     [[nodiscard]] GogResult<std::optional<GogDescription>> description(std::string_view product_id,
                                                                        std::string_view locale);
-    // `api.gog.com/v2/games/{pid}?locale=…`: pole `description` (krok 2 ADR 0012); nullopt = 404 albo brak.
-    [[nodiscard]] GogResult<std::optional<std::string>> description_v2(std::string_view product_id,
-                                                                       std::string_view locale);
     // Grafiki i dane gry (`v2/games`, `en-US`); nullopt = 404.
     [[nodiscard]] GogResult<std::optional<GogGameV2>> game_v2(std::string_view product_id);
     // `downlink` pliku extras (tylko `https://api.gog.com/products/…/downlink/…`) → adres CDN i XML sumy.

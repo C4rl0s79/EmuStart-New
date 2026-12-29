@@ -279,30 +279,6 @@ GogResult<std::optional<GogDescription>> GogApi::description(std::string_view pr
     return out;
 }
 
-GogResult<std::optional<std::string>> GogApi::description_v2(std::string_view product_id,
-                                                             std::string_view locale) {
-    if (!digits(product_id, 20) || !known_locale(locale)) {
-        return std::unexpected(api::ErrorCode::validation_failed);
-    }
-    auto res =
-        get("https://api.gog.com/v2/games/" + std::string(product_id) + "?locale=" + std::string(locale));
-    if (!res) {
-        return std::unexpected(res.error());
-    }
-    if (res->result_int() == 404) {
-        return std::nullopt;
-    }
-    if (res->result_int() != 200) {
-        return std::unexpected(api::ErrorCode::upstream_unavailable);
-    }
-    const auto v = body_of(*res);
-    const json::object* o = v ? v->if_object() : nullptr;
-    if (o == nullptr) {
-        return std::unexpected(api::ErrorCode::unsupported_format);
-    }
-    return html_of(o->if_contains("description"));
-}
-
 bool gog_image_url(std::string_view url) noexcept {
     constexpr std::string_view kPrefix = "https://images.gog-statics.com/";
     if (!url.starts_with(kPrefix) || url.size() > kPrefix.size() + 200) {

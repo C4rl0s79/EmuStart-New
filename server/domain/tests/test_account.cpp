@@ -82,14 +82,6 @@ TEST_CASE("Domena: token dostepu tylko dla aktywnego urzadzenia aktywnego konta"
     CHECK_FALSE(can_issue_access_token(revoked_active, owner));
 }
 
-TEST_CASE("Domena: zatwierdzanie urzadzen tylko dla aktywnego admina", "[fast][domain]") {
-    CHECK(can_manage_enrollments(make_user(api::UserRole::admin)));
-    CHECK_FALSE(can_manage_enrollments(make_user(api::UserRole::user)));
-    User off = make_user(api::UserRole::admin);
-    off.disabled_at = 1;
-    CHECK_FALSE(can_manage_enrollments(off));
-}
-
 TEST_CASE("Domena: odwzorowanie na DTO przechodzi parsery es_api", "[fast][domain]") {
     DeviceRecord d = make_device(api::DeviceState::revoked);
     d.last_seen = 1200;

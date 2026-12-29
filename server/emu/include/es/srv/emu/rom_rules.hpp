@@ -33,7 +33,6 @@ struct DiscMatch {
 
 [[nodiscard]] std::optional<DiscMatch> disc_of(std::string_view stem);
 [[nodiscard]] bool mergeable_disc(std::string_view system_id, std::string_view stem);
-[[nodiscard]] std::vector<std::string> playlist_entries(const std::vector<std::string>& rels);
 
 struct ScanUnit {
     std::string entry_rel;

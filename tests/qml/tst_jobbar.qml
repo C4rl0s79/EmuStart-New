@@ -24,7 +24,7 @@ Item {
 
         function test_bytes() {
             var bar = createTemporaryObject(barC, host)
-            AppState.setJobProgress("Instalacja", 1024 * 1024, 10 * 1024 * 1024, "bytes")
+            AppState.setJobProgress("Instalacja", 1e6, 10e6, "bytes")
             compare(label(bar).indexOf("Instalacja: 1,0 z 10,0 MB"), 0)
         }
 

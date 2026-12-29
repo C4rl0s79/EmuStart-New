@@ -349,33 +349,6 @@ bool mergeable_disc(std::string_view system_id, std::string_view stem) {
     return !std::regex_search(combined, kNoMerge);
 }
 
-std::vector<std::string> playlist_entries(const std::vector<std::string>& rels) {
-    static const std::set<std::string> kTrackExts = {".bin", ".raw",  ".wav", ".sub",
-                                                     ".ape", ".flac", ".ogg", ".mp3"};
-    std::set<std::string> ccd_stems;
-    for (const std::string& r : rels) {
-        if (ext_lower(r) == ".ccd") {
-            const auto dot = r.rfind('.');
-            ccd_stems.insert(lower_ascii(r.substr(0, dot)));
-        }
-    }
-    std::vector<std::string> out;
-    for (const std::string& r : rels) {
-        const std::string ext = ext_lower(r);
-        if (kTrackExts.contains(ext)) {
-            continue;
-        }
-        if (ext == ".img") {
-            const auto dot = r.rfind('.');
-            if (ccd_stems.contains(lower_ascii(r.substr(0, dot)))) {
-                continue;
-            }
-        }
-        out.push_back(r);
-    }
-    return out.empty() ? rels : out;
-}
-
 std::vector<MergedRom> merge_discs(const std::vector<ScanUnit>& units, std::string_view system_id) {
     struct Member {
         DiscMatch dm;

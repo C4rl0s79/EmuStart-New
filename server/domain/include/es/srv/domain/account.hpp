@@ -66,9 +66,6 @@ struct EnrollPending {
 // pozostałych przypadkach, openapi `/auth/token`).
 [[nodiscard]] bool can_issue_access_token(const DeviceRecord& device, const User& owner) noexcept;
 
-// Operacje admina z klienta (`/devices/pending*`): rola admin, konto aktywne.
-[[nodiscard]] bool can_manage_enrollments(const User& user) noexcept;
-
 // Odwzorowanie na DTO. `current_device_id` oznacza urządzenie bieżącego żądania (`Device.current`).
 [[nodiscard]] api::UserSelf to_dto(const User& user);
 [[nodiscard]] api::Device to_dto(const DeviceRecord& device, Id current_device_id);

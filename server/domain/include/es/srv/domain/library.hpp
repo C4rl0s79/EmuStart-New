@@ -50,7 +50,6 @@ struct Game {
 
 // `GameFlag[]` w kolejności enumeratorów; bity spoza `GameFlag` są pomijane.
 [[nodiscard]] api::LibraryItem to_item(const Game& game);
-[[nodiscard]] std::uint32_t flags_mask(const std::vector<api::GameFlag>& flags) noexcept;
 
 // Kursor `GET /library`: migawka niesie `rev` z pierwszej strony i ostatnie `id`, delta — `rev`, od którego
 // czytać dalej. Postać na drodze: `s<rev>-<id>` albo `d<rev>` (liczby dziesiętne bez zer wiodących).

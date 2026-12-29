@@ -74,8 +74,8 @@ QString amount_text(qint64 v, bool bytes, const QLocale& pl) {
     if (!bytes) {
         return pl.toString(v);
     }
-    constexpr double kGb = 1024.0 * 1024.0 * 1024.0;
-    constexpr double kMb = 1024.0 * 1024.0;
+    constexpr double kGb = 1e9;
+    constexpr double kMb = 1e6;
     const auto b = static_cast<double>(v);
     return b >= kGb ? pl.toString(b / kGb, 'f', 1) + QStringLiteral(" GB")
                     : pl.toString(b / kMb, 'f', b >= 10 * kMb ? 0 : 1) + QStringLiteral(" MB");
@@ -731,8 +731,8 @@ QString AdminState::sizeText(qint64 bytes) {
     if (bytes == 0) {
         return QStringLiteral("0 B");
     }
-    constexpr double kGb = 1024.0 * 1024.0 * 1024.0;
-    constexpr double kMb = 1024.0 * 1024.0;
+    constexpr double kGb = 1e9;
+    constexpr double kMb = 1e6;
     const auto b = static_cast<double>(bytes);
     return b >= kGb ? QString::number(b / kGb, 'f', 1) + QStringLiteral(" GB")
                     : QString::number(std::max(1.0, b / kMb), 'f', 0) + QStringLiteral(" MB");

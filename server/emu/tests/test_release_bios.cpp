@@ -10,9 +10,8 @@ using namespace es::srv::emu;
 namespace fs = std::filesystem;
 
 TEST_CASE("6b-5: allowlista hostow, version_jump i SavestateRules (ADR 0004/0017)", "[fast][server][emu]") {
-    CHECK(is_allowed_emu_host("api.github.com"));
-    CHECK(is_allowed_emu_host("buildbot.libretro.com"));
-    CHECK_FALSE(is_allowed_emu_host("evil.example.com"));
+    CHECK(std::ranges::contains(emu_allowed_hosts(), "api.github.com"));
+    CHECK(std::ranges::contains(emu_allowed_hosts(), "buildbot.libretro.com"));
 
     CHECK_FALSE(is_version_jump("1.22.2", "1.23.0"));
     CHECK_FALSE(is_version_jump("1.22.2", "2.0.0"));

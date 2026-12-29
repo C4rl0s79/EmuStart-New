@@ -54,7 +54,7 @@ std::vector<TopWindow> top_windows() {
 
 // Gra, film albo prezentacja na całym ekranie: Deck na wierzchu by je zasłonił.
 bool full_screen_running() {
-    QUERY_USER_NOTIFICATION_STATE state{};
+    QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
     return SUCCEEDED(SHQueryUserNotificationState(&state)) &&
            (state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE);
 }
