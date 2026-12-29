@@ -962,11 +962,16 @@ bool valid_job_target(std::string_view s) noexcept {
     });
     return digits || name;
 }
+}  // namespace
+
 bool valid_job_phase(std::string_view s) noexcept {
     return s.size() <= 32 && std::ranges::all_of(s, [](char c) {
-               return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+               return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == ' ' || c == '.';
            });
 }
+
+namespace {
+
 bool valid_job_detail(std::string_view s) noexcept {
     return s.size() <= 4096;
 }

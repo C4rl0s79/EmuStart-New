@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-94 — Lista zadań w panelu nie zamiera po sprawdzeniu wersji
+
+Serwer wpisuje do zadania pobieraną wersję („wersja 0.1.956”), a kontrakt fazy dopuszczał tylko małe litery, cyfry i podkreślnik. Panel odrzucał wtedy całą listę zadań: pokazywał stary stan, a przycisk instalacji nowej wersji pojawiał się dopiero po ponownym otwarciu panelu.
+
+- Faza zadania dopuszcza też spację i kropkę. Zapisane już zadania stają się od razu czytelne, bez zmian w bazie.
+- Serwer nie zapisuje fazy spoza kontraktu: zadanie traci najwyżej opis kroku, a lista działa dalej.
+- Panel: po zamknięciu okna z pytaniem klawiatura działa także wtedy, gdy tabela w tym czasie się odświeżyła.
+- Bez zmian: przebieg zadań, wygląd panelu, sposób pobierania i sprawdzania wydań.
+
+Zakres systemowy: jedna reguła `api::valid_job_phase` dla listy zadań, kanału zdarzeń i zapisu w bazie, więc dotyczy wszystkich rodzajów zadań.
+
+Poprzednie wersje: przeczytane `lumen/src/main/core/jobs.ts` z EmustartNXT.
+
+- Opis kroku przy zadaniu: przeniesiony, jest w panelu od dawna.
+- Ograniczenie znaków w opisie: nie było, opis trafiał na ekran bez sprawdzania.
+
+U innych użytkowników: działa od razu, bez ustawień.
+
 ### Plan: 8-93 — Jedno stałe menu biblioteki i pełne tytuły pod plakatami
 
 Menu wchodziło w głąb: „Serie” i „Ulubione” były osobno w każdej kategorii, więc seria z kilku platform wyglądała na niepełną. Na plakatach wydań tej samej gry nie było widać, które jest które.

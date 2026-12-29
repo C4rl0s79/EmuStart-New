@@ -29,7 +29,7 @@ struct JobRecord {
     domain::UnixMs next_run_at = 0;
     std::int64_t progress_done = 0;
     std::int64_t progress_total = 0;
-    std::string progress_phase;  // faza zadania wieloetapowego (≤ 32 znaki `[a-z_]`); puste = brak
+    std::string progress_phase;  // faza zadania wieloetapowego (patrz `api::valid_job_phase`); puste = brak
     std::optional<std::string> error;
     domain::UnixMs created_at = 0;
     domain::UnixMs updated_at = 0;

@@ -180,6 +180,8 @@ struct EnrollDecision {
 // klienta.
 inline constexpr std::size_t kMaxGameKey = 64;
 [[nodiscard]] bool valid_game_key(std::string_view key) noexcept;
+// Faza zadania, np. `scan` albo `wersja 0.1.956`: małe litery, cyfry, `_`, spacja i kropka, ≤ 32 znaki.
+[[nodiscard]] bool valid_job_phase(std::string_view s) noexcept;
 // Tekst z zewnątrz bez znaków, które odrzuca parser (sterujące, niewidoczne, zły UTF-8), ucięty do `max`
 // znaków. Jedna zła nazwa nie może zatrzymać całej strony biblioteki u klienta.
 [[nodiscard]] std::string clean_text(std::string_view s, std::size_t max = 256);
@@ -1227,7 +1229,7 @@ struct Job {
     std::optional<std::int64_t> next_run_at;
     std::int64_t progress_done = 0;
     std::int64_t progress_total = 0;
-    std::optional<std::string> progress_phase;  // faza zadania wieloetapowego, ≤ 32 znaki `[a-z_]`
+    std::optional<std::string> progress_phase;  // faza zadania wieloetapowego, patrz `valid_job_phase`
     std::optional<JobError> error;
     std::int64_t created_at = 0;
     std::int64_t updated_at = 0;

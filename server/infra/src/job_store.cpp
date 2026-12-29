@@ -2,6 +2,7 @@
 
 #include "store_util.hpp"
 
+#include "es/api/dto.hpp"
 #include "es/srv/domain/jobs.hpp"
 
 #include <algorithm>
@@ -167,7 +168,8 @@ DbResult<void> JobStore::set_progress(Id id, std::int64_t done, std::int64_t tot
     ES_TRY(s->bind_int(2, done));
     ES_TRY(s->bind_int(3, total));
     ES_TRY(s->bind_int(4, now));
-    ES_TRY(phase.empty() ? s->bind_null(5) : s->bind_text(5, phase.substr(0, 32)));
+    // Faza spoza kontraktu zablokowałaby w panelu całą listę zadań, a nie tylko opis tego jednego.
+    ES_TRY(phase.empty() || !api::valid_job_phase(phase) ? s->bind_null(5) : s->bind_text(5, phase));
     return run(s);
 }
 

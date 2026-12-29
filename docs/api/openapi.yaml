@@ -4143,7 +4143,7 @@ components:
             done: {$ref: '#/components/schemas/Bytes'}
             total: {$ref: '#/components/schemas/Bytes'}
             phase:
-              anyOf: [{type: string, pattern: '^[a-z_]{1,32}$'}, {type: 'null'}]
+              anyOf: [{type: string, pattern: '^[a-z0-9_ .]{1,32}$'}, {type: 'null'}]
               description: Faza zadania wieloetapowego (events.md §4.7); null = zadanie jednoetapowe.
         error:
           anyOf:

@@ -85,7 +85,9 @@ Window {
     function answer(yes) {
         var q = question
         question = null
+        // Odświeżona tabela mogła w tym czasie usunąć przycisk, z którego padło pytanie.
         if (askedFrom) askedFrom.forceActiveFocus()
+        else nav.forceActiveFocus()
         if (yes) q.run()
     }
     // Extras GOG (5c-12): szybki filtr „tylko czekające na decyzję”, domyślnie włączony, gdy coś czeka.
