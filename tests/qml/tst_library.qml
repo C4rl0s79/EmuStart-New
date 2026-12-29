@@ -442,7 +442,46 @@ TestCase {
         verify(!Samples.pointerHidden())
     }
 
-    // 8-66: kolejka z lewego panelu na pulpicie. W TV i bez myszy jest w Ustawieniach (8-87, tst_settings).
+    // 8-113: Y otwiera kolejkę z każdego ekranu TV i wraca tam, skąd była otwarta.
+    function test_queue_button_in_tv() {
+        AppState.tv = true
+        AppState.setQueue([{game: "gog:1", gameTitle: "Pierwsza gra", title: "Instalacja", state: "running", percent: 25, started: true},
+                           {game: "gog:2", gameTitle: "Druga gra", title: "Instalacja", state: "paused", percent: 40, started: true}])
+        compare(Input.queueHint.label, "Pobieranie (2)")
+        tryVerify(function () { return screen().item && screen().item.flow !== undefined })
+        shot("kolejka_tv_biblioteka")
+        key(Qt.Key_Right)
+        var row = screen().item.flow.currentIndex
+        function openAndClose(name) {
+            var before = screen().item
+            key(Qt.Key_F3)
+            tryVerify(function () { var q = findChild(win.contentItem, "queueMenu"); return q !== null && q.activeFocus }, 5000, name)
+            compare(findChild(win.contentItem, "queueMenu").items.length, 2)
+            shot("kolejka_tv_" + name)
+            key(Qt.Key_Escape)
+            tryVerify(function () { return findChild(win.contentItem, "queueMenu") === null && screen().activeFocus }, 5000, name)
+            compare(screen().item, before)
+        }
+        openAndClose("z_biblioteki")
+        compare(screen().item.flow.currentIndex, row)
+        key(Qt.Key_Return)
+        tryVerify(function () { return win.details !== null })
+        openAndClose("ze_strony_gry")
+        verify(win.details !== null)
+        key(Qt.Key_Escape)
+        tryVerify(function () { return win.details === null && screen().item.flow !== undefined })
+        key(Qt.Key_Escape)
+        tryVerify(function () { return screen().item.systems !== undefined })
+        openAndClose("z_menu")
+        AppState.tv = false                       // na pulpicie F3 niczego nie otwiera
+        tryVerify(function () { return screen().item && screen().item.flow === undefined && screen().item.systems === undefined })
+        key(Qt.Key_F3)
+        verify(findChild(win.contentItem, "queueMenu") === null)
+        AppState.setQueue([])
+        compare(Input.queueHint.label, "Pobieranie")
+    }
+
+    // 8-66: kolejka z lewego panelu na pulpicie. W TV otwiera ją Y (8-113), jest też w Ustawieniach (8-87, tst_settings).
     function test_queue_entry() {
         AppState.tv = false
         AppState.setQueue([{game: "gog:1", gameTitle: "Pierwsza gra", title: "Instalacja", state: "running", percent: 25, started: true},

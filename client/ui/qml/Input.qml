@@ -15,6 +15,9 @@ QtObject {
         return buttons.split(" ").map(function (b) { return names[b] || b }).join(" ")
     }
 
+    // Kolejka pobierania otwierana z każdego ekranu TV (obsługa w Main.qml).
+    readonly property var queueHint: ({button: "Y", label: "Pobieranie" + (AppState.queue.length > 0 ? " (" + AppState.queue.length + ")" : "")})
+
     property int keyboards: 0  // otwarte klawiatury ekranowe; okna wyskakujące same czekają na ich zamknięcie
 
     function action(event) {

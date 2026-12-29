@@ -11,10 +11,11 @@ Window {
     property string settingsSection: ""  // dział otwarty od razu
     onSettingsOpenChanged: if (!settingsOpen) settingsSection = ""
     property bool exitOpen: false
+    property bool queueOpen: false  // kolejka pobierania w TV (Y); na pulpicie otwiera ją LibraryDesktop
     property bool updateOpen: false
     property string offeredVersion  // propozycja nowej wersji programu raz na uruchomienie, tylko w bibliotece
     readonly property bool offerUpdate: AppState.newVersion !== "" && AppState.newVersion !== offeredVersion && active
-                                        && AppState.phase === "ready" && details === null && !settingsOpen && !exitOpen
+                                        && AppState.phase === "ready" && details === null && !settingsOpen && !exitOpen && !queueOpen
                                         && !approval.visible && (!AppState.jobActive || AppState.jobBackground)
     onOfferUpdateChanged: if (offerUpdate) updateOpen = true
     // Tylko w programie (client/main): w testach okno nie zajmuje ekranu.
@@ -44,7 +45,7 @@ Window {
     }
     Connections {
         target: AppState
-        function onTvChanged() { root.fullscreen = AppState.tv }
+        function onTvChanged() { root.fullscreen = AppState.tv; root.queueOpen = false }
         function onPlayerChanged() { root.lastKey = ""; root.details = null }
     }
     // Deck (8-14): zamknięte okno chowa się do ikony przy zegarze, a wraca przy pytaniu, błędzie albo z menu ikony.
@@ -116,7 +117,7 @@ Window {
         if (gameMenu.active && gameMenu.item) gameMenu.item.forceActiveFocus()
         else if (approval.visible) approval.forceActiveFocus()
         else {
-            var open = [saveConflictDialog, updateDialog, exitDialog].filter(function (d) { return d.active && d.item })
+            var open = [saveConflictDialog, updateDialog, exitDialog, queueDialog].filter(function (d) { return d.active && d.item })
             if (open.length > 0) open[0].item.forceActiveFocus()
             else screen.forceActiveFocus()
         }
@@ -128,7 +129,7 @@ Window {
         objectName: "screen"
         anchors.fill: parent
         focus: true
-        enabled: !approval.visible && !root.exitOpen && !root.updateOpen && AppState.gameMenu === ""
+        enabled: !approval.visible && !root.exitOpen && !root.updateOpen && !root.queueOpen && AppState.gameMenu === ""
                  && !AppState.saveConflict.gameId
         sourceComponent: AppState.phase === "loading" ? loadingPage
                        : AppState.phase === "failed" ? failedPage
@@ -142,6 +143,9 @@ Window {
         Keys.onPressed: (event) => {
             if (Input.action(event) === "menu" && root.details === null && AppState.phase !== "enroll" && AppState.phase !== "accounts" && AppState.phase !== "failed") {
                 root.settingsOpen = true
+                event.accepted = true
+            } else if (Input.action(event) === "preview" && AppState.tv && (AppState.phase === "ready" || AppState.phase === "offline")) {
+                root.queueOpen = true
                 event.accepted = true
             }
         }
@@ -175,6 +179,19 @@ Window {
             target: AppState
             function onJobChanged() { if (AppState.jobMessage.length > 0) messageTime.restart() }
         }
+    }
+
+    Loader {
+        id: queueDialog
+        objectName: "queueDialog"
+        anchors.fill: parent
+        active: root.queueOpen
+        sourceComponent: QueueMenu {
+            size: Theme.tvText * Theme.tvScale(root.width, root.height)
+            onDismissed: root.queueOpen = false
+        }
+        onLoaded: root.focusTop()
+        onActiveChanged: if (!active) root.focusTop()
     }
 
     Loader {

@@ -162,7 +162,7 @@ FocusScope {
         anchors.bottomMargin: page.height * 0.05
         anchors.horizontalCenter: parent.horizontalCenter
         textSize: page.bodySize
-        hints: [{button: "A", label: "Otwórz"}].concat(page.hasOptions ? [{button: "X", label: "Opcje"}] : [], [{button: "START", label: "Ustawienia"}, {button: "B", label: AppState.navigation.depth === 0 ? "Wyjdź" : "Poziom wyżej"}])
+        hints: [{button: "A", label: "Otwórz"}].concat(page.hasOptions ? [{button: "X", label: "Opcje"}] : [], [Input.queueHint, {button: "START", label: "Ustawienia"}, {button: "B", label: AppState.navigation.depth === 0 ? "Wyjdź" : "Poziom wyżej"}])
     }
 
     Loader {
