@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-122 — Teksty o folderach z grami zgodne z działaniem
+
+- Okno „Usunąć folder z listy?” w panelu zapowiadało, że gry z folderu znikną graczom. Serwer tego nie robi: folderu, w którym znalazł gry, nie usuwa z listy. Okno mówi teraz właśnie to.
+- Ten sam błędny opis poprawiony w dokumentacji usuwania folderu. Dokumentacja ulubionych mówi, że zastępuje je kolekcja „Ulubione” na koncie.
+- Bez zmian: działanie serwera i przyciski.
+
+Zakres systemowy: jedyne okno i jedyny opis usuwania folderu z listy.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/config.py` i `srvconfig.py` z EmustartNXT (lista folderów to zwykłe ustawienie, bez okna z opisem).
+- przeniesione: nic
+- pominięte: nic
+
+U innych użytkowników: ten sam tekst w każdym panelu.
+
 ### Plan: 8-121 — Działająca gra rozpoznana także przez skróconą nazwę folderu
 
 - Klient nie pozwala odinstalować ani podmienić gry, która właśnie działa. Nie rozpoznawał jej, gdy program uruchomiono przez skróconą nazwę folderu Windows (np. `PROGRA~1`).

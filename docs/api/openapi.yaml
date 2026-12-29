@@ -595,6 +595,7 @@ paths:
       x-es-planned: true
       tags: [library]
       summary: Ulubiona gra na koncie (C-26)
+      description: Niezbudowane. Ulubione gry to kolekcja „Ulubione” na koncie, wspólna dla komputerów gracza.
       x-es-requires: {auth: bearer}
       x-es-max-body: 256
       x-es-errors: [unauthorized, not_found, bad_request, validation_failed, limit_exceeded, rate_limited]
