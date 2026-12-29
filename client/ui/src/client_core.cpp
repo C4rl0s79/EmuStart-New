@@ -3768,17 +3768,16 @@ void ClientCore::openEmulator(const QString& key) {
             return;
         }
         const auto r = std::make_shared<app::ClientResult<void>>();
-        const auto work = [this, r, package] {
+        const auto notice = std::make_shared<std::string>();
+        const auto work = [this, r, notice, package] {
             const auto say = [this](const std::string& text) {
                 emit jobProgress(qs(text), 0, 0, QString(), false);
             };
-            *r = job_.launcher->open_emulator(
-                package, say, [this](const std::string& text) { emit jobFinished(false, qs(text)); });
+            *r = job_.launcher->open_emulator(package, say,
+                                              [notice](const std::string& text) { *notice = text; });
         };
-        const auto done = [this, r] {
-            if (!*r) {
-                emit jobFinished(false, describe(r->error()));
-            }
+        const auto done = [this, r, notice] {  // zawsze jeden koniec: bez niego strona gry czeka na zadanie
+            emit jobFinished(*r && notice->empty(), *r ? qs(*notice) : describe(r->error()));
         };
         startJob({.work = work, .done = done, .playing = true});
     });

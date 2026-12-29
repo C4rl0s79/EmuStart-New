@@ -287,6 +287,8 @@ public:
     Q_INVOKABLE void stopExport();
     Q_INVOKABLE void chooseSystemEmulator(const QString& system, const QString& key);
     Q_INVOKABLE void hideSystem(const QString& key);
+    // Okno „Widoczne systemy”: ukrycia platform, których nie ma teraz w `systems()`, zostają.
+    Q_INVOKABLE void showSystems(const QStringList& shown);
     // back / save / load / exit
     Q_INVOKABLE void chooseGameMenu(const QString& key);
     Q_INVOKABLE void repair(const QString& gameId);

@@ -33,6 +33,8 @@ add_executable(es_ui_core_tests test_client_core.cpp "${PROJECT_SOURCE_DIR}/clie
   "${PROJECT_SOURCE_DIR}/client/ui/tests/test_library_model.cpp" "${PROJECT_SOURCE_DIR}/tests/support/no_crt_dialogs.cpp")
 target_link_libraries(es_ui_core_tests PRIVATE Catch2::Catch2WithMain es_ui es::srv_main)
 es_target_defaults(es_ui_core_tests)
+add_dependencies(es_ui_core_tests es_launch_probe)
+target_compile_definitions(es_ui_core_tests PRIVATE ES_LAUNCH_PROBE="$<TARGET_FILE:es_launch_probe>")
 add_test(NAME es_ui.core COMMAND es_ui_core_tests)
 set_tests_properties(es_ui.core PROPERTIES
   LABELS "fast"

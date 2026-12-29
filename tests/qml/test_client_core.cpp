@@ -2,6 +2,7 @@
 // bibliotekę między pełną a samymi zainstalowanymi grami.
 #include "../../client/app/tests/package_fixture.hpp"
 
+#include "es/cli/app/runtime_provisioner.hpp"
 #include "es/cli/app/vault_sync.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/cli/infra/device_file.hpp"
@@ -619,6 +620,47 @@ TEST_CASE("8-68: uruchamiana gra wyprzedza pobieranie, ktore potem wraca", "[fas
     q.remove("gra");
     CHECK(q.next()->game == "a");
     CHECK_FALSE(q.next()->paused);
+}
+
+TEST_CASE("8-99: po zamknieciu emulatora bez gry zadanie sie konczy", "[fast][client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+    Fixture f;
+    publish(f,
+            {{"retroarch.exe", {read_file(std::filesystem::path(ES_LAUNCH_PROBE))}},
+             {"retroarch.cfg", {"x"}, false, true}},
+            "r1", 60'000, "emu:retroarch:nightly", "RetroArch");
+    const auto root = f.dir.path / "klient";
+    {
+        const auto client = infra::ClientRoot::open(root).value();
+        REQUIRE(infra::save_device(client.device_file(), enrolled(f)).has_value());
+        es::cli::app::Session session(enrolled(f), quick());
+        auto db = infra::open_client_db(client.data() / "client.sqlite").value();
+        es::cli::app::PackageInstaller installer(session, db, client);
+        es::cli::app::RuntimeProvisioner provisioner(session, installer, db);
+        REQUIRE(provisioner.install("emu:retroarch:nightly", {}).has_value());
+    }
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
+    bool ready = false;
+    bool opened = false;
+    std::vector<std::pair<bool, std::string>> ends;
+    QObject::connect(&core, &es::ui::ClientCore::phaseChanged,
+                     [&](const QString& phase) { ready = phase == QStringLiteral("ready"); });
+    QObject::connect(&core, &es::ui::ClientCore::jobProgress, [&](const QString& text) {
+        opened = opened || text == QStringLiteral("Emulator otwarty");
+    });
+    QObject::connect(&core, &es::ui::ClientCore::jobFinished, [&](bool ok, const QString& m) {
+        if (opened) {
+            ends.emplace_back(ok, m.toStdString());
+        }
+    });
+    core.start(QString::fromStdWString(root.wstring()));
+    REQUIRE(pump([&] { return ready; }));
+    core.openEmulator("retroarch||nightly");
+    REQUIRE(pump([&] { return !ends.empty(); }));
+    CHECK(ends.front() == std::pair<bool, std::string>{true, ""});
 }
 
 TEST_CASE("8-66: wstrzymanie, zmiana kolejnosci i anulowanie pobierania", "[fast][client]") {

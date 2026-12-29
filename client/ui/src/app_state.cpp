@@ -848,6 +848,18 @@ void AppState::hideSystem(const QString& key) {
     }
 }
 
+void AppState::showSystems(const QStringList& shown) {
+    QStringList hidden = settings_[QStringLiteral("hidden")].toString().split(u',', Qt::SkipEmptyParts);
+    for (const QVariant& s : systems()) {
+        const QString key = s.toMap()[QStringLiteral("key")].toString();
+        hidden.removeAll(key);
+        if (!shown.contains(key)) {
+            hidden << key;
+        }
+    }
+    setSetting(QStringLiteral("library.hidden"), hidden.join(u','));
+}
+
 void AppState::setGameMenu(const QString& menu) {
     if (game_menu_ != menu) {
         game_menu_ = menu;
