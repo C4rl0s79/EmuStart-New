@@ -11,6 +11,8 @@ Rectangle {
     property bool focused: false
     property bool selected: false  // wybrany dział, gdy fokus jest po prawej
     property real size: 24
+    property bool wraps: true      // długa nazwa w kilku liniach; false = wiersz o stałej wysokości
+    readonly property real room: width - size * 2
     readonly property bool hovering: mouse.containsMouse
     signal activated()
     Accessible.role: Accessible.ListItem
@@ -19,7 +21,7 @@ Rectangle {
     Accessible.selected: selected || focused
     Accessible.onPressAction: row.activated()
 
-    implicitHeight: size * 2.5
+    implicitHeight: Math.max(size * 2.5, name.height + size * 1.1)
     radius: size * 0.4
     color: focused ? Theme.surfaceRaised : selected ? Theme.secondary : "transparent"
     border.color: focused ? Theme.focusRing : "transparent"
@@ -38,8 +40,10 @@ Rectangle {
         objectName: "rowLabel"
         anchors.verticalCenter: parent.verticalCenter
         x: row.size
-        width: Math.min(implicitWidth, row.width - row.size * 2)
-        elide: Text.ElideRight
+        // Dopisek po prawej zawsze ma miejsce: bez niego nie widać, co jest wybrane.
+        width: Math.min(Math.ceil(implicitWidth), row.room - (note.text === "" ? 0 : Math.min(note.implicitWidth, row.room * 0.4) + row.size))
+        wrapMode: row.wraps ? Text.Wrap : Text.NoWrap
+        elide: row.wraps ? Text.ElideNone : Text.ElideRight
         text: row.label
         color: Theme.text
         font.family: Theme.bodyFont
@@ -48,6 +52,7 @@ Rectangle {
         textFormat: Text.PlainText
     }
     Text {
+        id: note
         objectName: "rowValue"
         anchors.verticalCenter: parent.verticalCenter
         anchors.right: parent.right

@@ -618,6 +618,40 @@ Item {
                                      versions: [v.versions[0]]}, false), "version"))
         }
 
+        // 8-111: wydania różnią się końcówką długiej nazwy, więc cała musi być widoczna, razem z „wybrana”.
+        function test_long_version_names_are_whole() {
+            var base = "Bardzo dluga nazwa gry - Podtytul tej gry (Japan) [T-En by Tlumacz v1.0"
+            var v = {gameId: "gog:5", package: "rom:7", state: "none", description: "", version: "(Japan)", versionChoice: "9",
+                     versions: [{key: "7", label: "(Japan)"}, {key: "8", label: base + "a]"}, {key: "9", label: base + "b][Dodatek]"}]}
+            for (var tv of [false, true]) {
+                AppState.tv = tv
+                host.width = tv ? 1920 : 900; host.height = tv ? 1080 : 600
+                var page = details(v, false)
+                more(page, "version")
+                var m = null
+                tryVerify(function () { m = findChild(page, "versionMenu"); return m && m.activeFocus })
+                wait(300)
+                var last = 0
+                for (var key of ["", "7", "8", "9"]) {
+                    var row = findChild(m, "row_" + key)
+                    var name = findChild(row, "rowLabel"), value = findChild(row, "rowValue")
+                    verify(!name.truncated && name.contentWidth <= name.width + 1 && name.height <= row.height, key)
+                    verify(name.x + name.width <= value.x + 1, key)
+                    compare(value.text, key === "9" ? "wybrana" : "")
+                    verify(!value.truncated && (key !== "9" || value.width > 20), key)
+                    var y = row.mapToItem(m, 0, 0).y
+                    verify(y >= last, key)  // wyższe wiersze nie zachodzą na siebie
+                    last = y + row.height
+                }
+                verify(findChild(m, "row_9").height > findChild(m, "row_7").height)
+                if (Samples.shotDir() !== "") grabImage(host).save(Samples.shotDir() + "/dlugie_wersje_" + (tv ? "tv" : "pc") + ".png")
+                keyClick(Qt.Key_Escape)
+                tryVerify(function () { return findChild(page, "versionMenu") === null })
+            }
+            AppState.tv = false
+            host.width = 1280; host.height = 720
+        }
+
         // 8-70: tylko administrator, tylko gra z ROM-u; wybór z listy, inna nazwa i powrót do automatu.
         function test_admin_corrects_description() {
             var v = {gameId: "emu:snes:1", package: "rom:7", state: "none", description: "Zły opis"}
