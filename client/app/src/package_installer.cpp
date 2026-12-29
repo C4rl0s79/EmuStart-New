@@ -1474,6 +1474,9 @@ ClientResult<void> PackageInstaller::update(const std::string& package_id, const
         auto r = update_once(package_id, options, nullptr);
         if (r) {
             share_system_files(store_, root_, package_id);
+            if (after_update_) {
+                after_update_(package_id);
+            }
         }
         if (r || r.error().code != ClientErrc::version_gone || attempt == 2) {
             return r;
@@ -1485,6 +1488,9 @@ ClientResult<void> PackageInstaller::reselect(const std::string& package_id, con
                                               const InstallOptions& options) {
     for (int attempt = 0;; ++attempt) {
         auto r = update_once(package_id, options, &selection);
+        if (r && after_update_) {
+            after_update_(package_id);
+        }
         if (r || r.error().code != ClientErrc::version_gone || attempt == 2) {
             return r;
         }
@@ -1594,7 +1600,7 @@ ClientResult<void> PackageInstaller::update_once(const std::string& package_id, 
     steps.push_back(
         {last, "commit", crypto::to_hex(r->manifest_sha)});  // sql-lint-allow: krok dziennika, nie SQL
     if (before_update_) {
-        if (auto ready = before_update_(package_id); !ready) {
+        if (auto ready = before_update_(package_id, options); !ready) {
             return ready;
         }
     }

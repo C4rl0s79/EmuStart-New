@@ -535,3 +535,57 @@ TEST_CASE("8-106: awaria w trakcie wpisow HKLM nie gubi poprzednich wartosci", "
         return reg.find("\"Path\"=\"stara\"") != std::string::npos;
     }));
 }
+
+TEST_CASE("8-109: po aktualizacji tylko nowe kroki, pliki gracza zostaja, cofniecie calosci",
+          "[fast][client][gog]") {
+    Env e;
+    const auto script = [](const std::string& more) {
+        return R"({"actions":[
+  {"install":{"action":"supportData","arguments":{"source":"{app}/cfg","target":"{userdocs}/Gra","type":"folder"}}},
+  {"install":{"action":"setIni","arguments":{"filename":"{app}/gra.ini","section":"Path","keyName":"Dir","keyValue":"C"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKCU","subkey":"Software\\Wydawca\\Gra","valueName":"Stara","valueData":"1"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKLM","subkey":"Software\\Wydawca\\Gra","valueName":"Stara","valueData":"1"}}})" +
+               more + "]}";
+    };
+    spit(e.app / "goggame-1001.script", script(""));
+    spit(e.app / "gra.ini", "[Path]\r\nDir=\r\n");
+    spit(e.app / "cfg" / "gracz.cfg", "a");
+    spit(e.app / "cfg" / "bez_zmian.cfg", "a");
+    spit(e.app / "cfg" / "usuniety.cfg", "a");
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).has_value());
+    REQUIRE(e.imports.size() == 1);
+    const fs::path docs = e.user.documents / "Gra";
+    spit(docs / "gracz.cfg", "ustawienia gracza");
+    fs::remove(docs / "usuniety.cfg");
+
+    REQUIRE(e.fin.before_update("gog:1001", e.info()).has_value());
+    CHECK(e.fin.state("gog:1001").value() == std::optional<bool>(true));  // awaria tutaj: resztę zrobi GRAJ
+    spit(e.app / "goggame-1001.script", script(R"(,
+  {"install":{"action":"setRegistry","arguments":{"root":"HKCU","subkey":"Software\\Wydawca\\Gra","valueName":"Nowa","valueData":"2"}}},
+  {"install":{"action":"setRegistry","arguments":{"root":"HKLM","subkey":"Software\\Wydawca\\Gra","valueName":"Nowa","valueData":"2"}}})"));
+    spit(e.app / "gra.ini", "[Path]\r\nDir=\r\n[Nowe]\r\n");
+    for (const char* name : {"gracz.cfg", "bez_zmian.cfg", "usuniety.cfg", "nowy.cfg"}) {
+        spit(e.app / "cfg" / name, "b");
+    }
+    REQUIRE(e.fin.after_update("gog:1001", e.info()).has_value());
+    CHECK(e.imports.size() == 1);  // w tle bez okna Windows
+    CHECK(slurp(e.app / "gra.ini").find("Dir=C") != std::string::npos);
+    CHECK(slurp(docs / "gracz.cfg") == "ustawienia gracza");
+    CHECK(slurp(docs / "bez_zmian.cfg") == "b");
+    CHECK(slurp(docs / "nowy.cfg") == "b");
+    CHECK_FALSE(fs::exists(docs / "usuniety.cfg"));
+    CHECK(e.reg.values.contains("hkcu|Software\\Wydawca\\Gra|Nowa"));
+    CHECK(e.fin.state("gog:1001").value() == std::optional<bool>(true));
+
+    const auto r = e.fin.finalize("gog:1001", e.info());
+    REQUIRE(r.has_value());
+    CHECK_FALSE(r->hklm_pending);
+    REQUIRE(e.imports.size() == 2);
+    CHECK(e.imports.back().find("\"Nowa\"") != std::string::npos);
+    CHECK(e.imports.back().find("\"Stara\"") == std::string::npos);
+    CHECK(e.fin.state("gog:1001").value() == std::optional<bool>(false));
+
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK_FALSE(e.reg.values.contains("hkcu|Software\\Wydawca\\Gra|Nowa"));
+    CHECK_FALSE(e.reg.values.contains("hkcu|Software\\Wydawca\\Gra|Stara"));
+}

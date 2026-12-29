@@ -2,8 +2,10 @@
 
 #include "es/cli/app/gog_exec.hpp"
 #include "es/cli/app/gog_inno.hpp"
+#include "es/cli/infra/package_files.hpp"
 #include "es/common/error_text.hpp"
 #include "es/common/path.hpp"
+#include "es/crypto/hex.hpp"
 #include "es/crypto/random.hpp"
 
 #include <boost/json.hpp>
@@ -15,6 +17,8 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <set>
 #include <system_error>
 #include <utility>
 
@@ -210,6 +214,66 @@ std::wstring wide(std::string_view s) {
     return out;
 }
 
+// Skąd naprawdę kopiuje krok `copy`.
+fs::path copy_source(const ScriptStep& st, const ScriptFolders& f) {
+    fs::path src = st.source;
+    std::error_code ec;
+    const fs::path support_app = f.support() / "app";
+    if (!fs::exists(src, ec) && path_inside(src, support_app)) {
+        // {supportDir}/app/… — te pliki mogą leżeć w katalogu gry
+        src = f.app / src.lexically_normal().lexically_relative(support_app.lexically_normal());
+    }
+    if (!st.folder && !fs::is_regular_file(src, ec)) {
+        // skrypt wskazuje miejsce sprzed przebudowy paczki: ten sam plik gdzie indziej w grze
+        std::vector<fs::path> hits;
+        ec.clear();
+        for (auto it = fs::recursive_directory_iterator(f.app, ec); !ec && it != fs::end(it);
+             it.increment(ec)) {
+            if (it->is_regular_file(ec) &&
+                lower(common::utf8_of(it->path().filename())) == lower(common::utf8_of(src.filename()))) {
+                hits.push_back(it->path());
+            }
+        }
+        std::ranges::sort(hits);
+        if (!hits.empty()) {
+            src = hits.front();
+        }
+    }
+    return src;
+}
+
+// Suma pliku; pusta = nie ma go albo nie da się go odczytać.
+std::string sum_of(const fs::path& p) {
+    std::error_code ec;
+    if (!fs::is_regular_file(p, ec)) {
+        return {};
+    }
+    const auto sha = infra::sha256_file(p);
+    return sha ? crypto::to_hex(*sha) : std::string{};
+}
+
+std::string file_key(const fs::path& p) {
+    return lower(common::utf8_of(p.lexically_normal()));
+}
+
+std::string signature(const ScriptStep& st) {
+    return json::serialize(json::array{static_cast<int>(st.kind), common::utf8_of(st.source),
+                                       common::utf8_of(st.target), st.folder, st.keep, st.section, st.key,
+                                       st.value, st.admin, reg_json(st.reg)});
+}
+
+std::string signature(const AdminOp& op) {
+    return "admin " + admin_op_json(op);
+}
+
+std::string values_json(const std::vector<RegValue>& values) {
+    json::array out;
+    for (const RegValue& v : values) {
+        out.push_back(reg_json(v));
+    }
+    return json::serialize(out);
+}
+
 }  // namespace
 
 ClientResult<std::vector<GogFinalizer::Step>> GogFinalizer::steps(const std::string& package_id) {
@@ -262,8 +326,22 @@ ClientResult<void> GogFinalizer::drop(const std::string& package_id) {
 
 ClientResult<void> GogFinalizer::add_requires(const std::string& package_id,
                                               const std::vector<std::string>& requires_) {
+    auto all = steps(package_id);
+    if (!all) {
+        return std::unexpected(std::move(all.error()));
+    }
     std::int64_t idx = kRequiresIdx;
+    std::set<std::string> have;
+    for (const Step& st : *all) {
+        if (st.kind == "requires") {
+            have.insert(st.args_json);
+            idx = std::max(idx, st.idx + 1);
+        }
+    }
     for (const std::string& dep : requires_) {
+        if (have.contains(json::serialize(json::object{{"package", dep}}))) {
+            continue;
+        }
         if (auto r = put(package_id, {idx++, "requires", json::serialize(json::object{{"package", dep}}),
                                       "{}", false, "done"});
             !r) {
@@ -364,8 +442,9 @@ ClientResult<std::optional<bool>> GogFinalizer::state(const std::string& package
         return std::optional<bool>{};
     }
     return std::optional<bool>(std::ranges::any_of(*all, [](const Step& s) {
-        return (s.kind == "hklm" || s.kind == "hklm_del" || s.kind == "sdb" || s.kind == "admin") &&
-               s.state == "pending";
+        return ((s.kind == "hklm" || s.kind == "hklm_del" || s.kind == "sdb" || s.kind == "admin") &&
+                s.state == "pending") ||
+               (s.kind == "done" && s.args_json != "{}");
     }));
 }
 
@@ -385,8 +464,9 @@ bool GogFinalizer::unfinished(const std::string& package_id) {
                    return false;
                }
                const auto needed = steps(std::string(dep->get_string()));
-               return needed && std::ranges::any_of(*needed, [](const Step& r) {
-                          return r.kind == "redist" && r.state == "pending";
+               // Bez wiersza: pobrana, ale jeszcze nieuruchomiona (8-109).
+               return needed && std::ranges::none_of(*needed, [](const Step& r) {
+                          return r.kind == "redist" && r.state != "pending";
                       });
            });
 }
@@ -690,84 +770,49 @@ ClientResult<FinalizeResult> GogFinalizer::finalize(const std::string& package_i
     return res;
 }
 
-ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, const GogInstallInfo& info,
-                                               FinalizeResult& res) {
-    auto prev = steps(package_id);
-    if (!prev) {
-        return std::unexpected(std::move(prev.error()));
-    }
-    if (std::ranges::any_of(*prev, [](const Step& s) { return s.kind == "done"; })) {
-        for (Step st : *prev) {
-            if (st.kind == "sdb" && st.state == "pending") {
-                if (auto r = sdb_step(package_id, st, res); !r) {
-                    return r;
-                }
-                continue;
-            }
-            if (st.kind == "admin" && st.state == "pending") {
-                if (auto r = admin_step(package_id, st, res); !r) {
-                    return r;
-                }
-                continue;
-            }
-            if ((st.kind != "hklm" && st.kind != "hklm_del") || st.state != "pending") {
-                continue;
-            }
-            boost::system::error_code ec;
-            const json::value parsed = json::parse(st.args_json, ec);
-            if (ec || !parsed.is_array()) {
-                res.log.emplace_back("HKLM: uszkodzony wpis kroku w bazie");
-                continue;
-            }
-            std::vector<RegValue> values;
-            for (const auto& j : parsed.as_array()) {
-                if (auto v = reg_of(j)) {
-                    values.push_back(std::move(*v));
-                }
-            }
-            if (st.kind == "hklm_del") {
-                auto ok = import_hklm(values, true, {}, res.log);
-                if (!ok) {
-                    return std::unexpected(std::move(ok.error()));
-                }
-                res.hklm_pending = res.hklm_pending || !*ok;
-                if (*ok) {
-                    st.state = "done";
-                    if (auto r = put(package_id, st); !r) {
-                        return std::unexpected(std::move(r.error()));
-                    }
-                }
-                continue;
-            }
-            if (st.undo_json == "{}") {  // zapis sprzed 8-106
-                st.undo_json = hklm_undo_json(missing_keys(values), previous_hklm(values));
-                if (auto r = put(package_id, st); !r) {
-                    return std::unexpected(std::move(r.error()));
-                }
-            }
-            auto ok = import_hklm(values, false, {}, res.log);
-            if (!ok) {
-                return std::unexpected(std::move(ok.error()));
-            }
-            res.hklm_pending = !*ok;
-            if (*ok) {
-                st.state = "done";
-                if (auto r = put(package_id, st); !r) {
-                    return std::unexpected(std::move(r.error()));
-                }
-            }
-        }
-        write_log(package_id, res.log);
-        return {};
-    }
-    if (std::ranges::any_of(*prev, [](const Step& s) { return s.kind != "requires"; })) {
-        res.log.emplace_back("przerwana wcześniejsza finalizacja: cofam jej kroki");
-        auto undone = undo(package_id, info.app);
-        if (!undone) {
-            return std::unexpected(std::move(undone.error()));
-        }
-    }
+// Stan sprzed podmiany plików gry (8-109), w `args_json` kroku `done`: wykonane kroki i sumy ich plików.
+struct GogFinalizer::Before {
+    std::set<std::string> known;
+    std::map<std::string, std::string> files;  // pusta suma = pliku nie było
 
+    [[nodiscard]] std::string was(const fs::path& p) const {
+        const auto it = files.find(file_key(p));
+        return it == files.end() ? std::string{} : it->second;
+    }
+    // Czy wykonać krok: nowy albo taki, którego plik podmieniła lub skasowała aktualizacja.
+    [[nodiscard]] bool again(const ScriptStep& st, bool done) const {
+        switch (st.kind) {
+            case ScriptStep::Kind::skipped:
+                return false;
+            case ScriptStep::Kind::copy:
+                return true;  // rozstrzyga każdy plik osobno
+            case ScriptStep::Kind::set_ini:
+            case ScriptStep::Kind::save_to_file:
+            case ScriptStep::Kind::read_only: {
+                const std::string old = was(st.target);
+                return !done || (!old.empty() && old != sum_of(st.target));
+            }
+            default:
+                return !done;
+        }
+    }
+    [[nodiscard]] bool copy(const fs::path& from, const fs::path& to, bool done, const fs::path& app) const {
+        const std::string old = was(to);
+        const std::string now = sum_of(to);
+        if (now.empty()) {  // nie wraca plik, którego gracz pozbył się przed aktualizacją
+            return !done || !old.empty() || was(from).empty();
+        }
+        if (old.empty()) {
+            return !done && path_inside(to, app);
+        }
+        return old != now ||
+               old == was(from);  // podmieniony przez aktualizację albo niezmieniony przez gracza
+    }
+};
+
+ClientResult<std::vector<ScriptStep>> GogFinalizer::make_plan(const GogInstallInfo& info,
+                                                              std::vector<AdminOp>& admins,
+                                                              std::vector<std::string>& log) {
     ScriptFolders f = folders_(info.app);
     f.app = info.app;
     std::vector<ScriptStep> plan;
@@ -795,7 +840,6 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
 
     // `Execute` (5c-35): skrypt `.cmd` ze znanymi poleceniami → wpisy rejestru i kroki administratora; reszta
     // jako program (z `runAsAdmin` po HKLM w sesji UAC, bez — w kolejności skryptu).
-    std::vector<AdminOp> admins;
     {
         std::vector<ScriptStep> expanded;
         for (ScriptStep& st : plan) {
@@ -812,8 +856,8 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                     continue;
                 }
                 auto steps = galaxy_steps(inno_registry(*header), f, info.product_id, info.language);
-                res.log.push_back("Execute " + name + ": " + std::to_string(steps.size()) +
-                                  " wpisów rejestru z nagłówka Inno (bez uruchamiania)");
+                log.push_back("Execute " + name + ": " + std::to_string(steps.size()) +
+                              " wpisów rejestru z nagłówka Inno (bez uruchamiania)");
                 std::ranges::move(steps, std::back_inserter(expanded));
                 continue;
             }
@@ -856,6 +900,8 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                     } else {
                         admins.push_back(std::move(*c.op));
                     }
+                } else if (!c.reg) {
+                    continue;
                 } else if (check_reg_value(*c.reg)) {
                     expanded.push_back({.kind = ScriptStep::Kind::registry, .reg = std::move(*c.reg)});
                 } else {
@@ -864,20 +910,30 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                          .note = "Execute " + name + ": wpis rejestru spoza allowlisty " + c.reg->subkey});
                 }
             }
-            res.log.push_back("Execute " + name + " (" + std::to_string(cmd->size()) + " kroków)");
+            log.push_back("Execute " + name + " (" + std::to_string(cmd->size()) + " kroków)");
         }
         plan = std::move(expanded);
     }
+    return plan;
+}
 
-    std::vector<RegValue> hklm;
-    std::vector<RegValue> hklm_del;
+ClientResult<void> GogFinalizer::run_files(const std::string& package_id, const GogInstallInfo& info,
+                                           const std::vector<ScriptStep>& plan, std::int64_t& idx,
+                                           const Before* updated, std::vector<RegValue>& hklm,
+                                           std::vector<RegValue>& hklm_del, std::vector<Step>& sdbs,
+                                           FinalizeResult& res) {
     const auto same_value = [](const RegValue& a, const RegValue& b) {
         return a.hive == b.hive && a.wow64 == b.wow64 && lower(a.subkey) == lower(b.subkey) &&
                lower(a.name) == lower(b.name);
     };
-    std::vector<Step> sdbs;
-    std::int64_t idx = 0;
+    ScriptFolders f = folders_(info.app);
+    f.app = info.app;
+    std::error_code ec;
     for (const ScriptStep& st : plan) {
+        const bool known = updated != nullptr && updated->known.contains(signature(st));
+        if (updated != nullptr && !updated->again(st, known)) {
+            continue;
+        }
         Step row{++idx, "", "{}", "{}", false, "done"};
         json::array created;
         const auto created_file = [&](const fs::path& p) {
@@ -894,28 +950,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
         switch (st.kind) {
             case ScriptStep::Kind::copy: {
                 row.kind = "copy";
-                fs::path src = st.source;
-                const fs::path support_app = f.support() / "app";
-                if (!fs::exists(src, ec) && path_inside(src, support_app)) {
-                    // {supportDir}/app/… — te pliki mogą leżeć w katalogu gry
-                    src = f.app / src.lexically_normal().lexically_relative(support_app.lexically_normal());
-                }
-                if (!st.folder && !fs::is_regular_file(src, ec)) {
-                    // skrypt wskazuje miejsce sprzed przebudowy paczki: ten sam plik gdzie indziej w grze
-                    std::vector<fs::path> hits;
-                    ec.clear();
-                    for (auto it = fs::recursive_directory_iterator(f.app, ec); !ec && it != fs::end(it);
-                         it.increment(ec)) {
-                        if (it->is_regular_file(ec) && lower(common::utf8_of(it->path().filename())) ==
-                                                           lower(common::utf8_of(src.filename()))) {
-                            hits.push_back(it->path());
-                        }
-                    }
-                    std::ranges::sort(hits);
-                    if (!hits.empty()) {
-                        src = hits.front();
-                    }
-                }
+                const fs::path src = copy_source(st, f);
                 std::vector<std::pair<fs::path, fs::path>> pairs;
                 if (st.folder && fs::is_directory(src, ec)) {
                     std::error_code same;
@@ -935,9 +970,15 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                     const bool into = fs::is_directory(st.target, ec) || !st.target.has_extension();
                     pairs.emplace_back(src, into ? st.target / src.filename() : st.target);
                 } else {
+                    if (known) {
+                        continue;  // ten krok jest już wykonany, a nowa wersja nie ma jego źródła
+                    }
                     return fail(ClientErrc::disk, "supportData: brak źródła " + common::utf8_of(st.source));
                 }
                 for (const auto& [from, to] : pairs) {
+                    if (updated != nullptr && !updated->copy(from, to, known, info.app)) {
+                        continue;
+                    }
                     if ((st.keep && fs::exists(to, ec)) || same_content(from, to)) {
                         continue;
                     }
@@ -1105,6 +1146,270 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
             return std::unexpected(std::move(r.error()));
         }
     }
+    return {};
+}
+
+ClientResult<void> GogFinalizer::before_update(const std::string& package_id, const GogInstallInfo& info) {
+    auto all = steps(package_id);
+    if (!all) {
+        return std::unexpected(std::move(all.error()));
+    }
+    const auto done = std::ranges::find(*all, "done", &Step::kind);
+    if (done == all->end() || done->args_json != "{}") {
+        return {};  // niedokończona zacznie się od nowa; zapamiętany stan starszej wersji zostaje
+    }
+    std::vector<AdminOp> admins;
+    std::vector<std::string> log;
+    auto plan = make_plan(info, admins, log);
+    if (!plan) {
+        write_log(package_id, {"stan przed aktualizacją: " + plan.error().message});
+        return {};
+    }
+    ScriptFolders f = folders_(info.app);
+    f.app = info.app;
+    json::array known;
+    json::object files;
+    const auto remember = [&](const fs::path& p) { files[file_key(p)] = sum_of(p); };
+    for (const ScriptStep& st : *plan) {
+        known.emplace_back(signature(st));
+        if (st.kind == ScriptStep::Kind::set_ini || st.kind == ScriptStep::Kind::save_to_file ||
+            st.kind == ScriptStep::Kind::read_only) {
+            remember(st.target);
+        } else if (st.kind == ScriptStep::Kind::copy) {
+            const fs::path src = copy_source(st, f);
+            std::error_code ec;
+            if (!st.folder) {
+                const bool into = fs::is_directory(st.target, ec) || !st.target.has_extension();
+                remember(src);
+                remember(into ? st.target / src.filename() : st.target);
+            } else if (fs::is_directory(src, ec)) {
+                for (auto it = fs::recursive_directory_iterator(src, ec); !ec && it != fs::end(it);
+                     it.increment(ec)) {
+                    if (it->is_regular_file(ec)) {
+                        remember(it->path());
+                        remember(st.target / it->path().lexically_relative(src));
+                    }
+                }
+            }
+        }
+    }
+    for (const AdminOp& op : admins) {
+        known.emplace_back(signature(op));
+    }
+    Step st = *done;
+    st.args_json = json::serialize(json::object{{"known", std::move(known)}, {"files", std::move(files)}});
+    return put(package_id, st);
+}
+
+ClientResult<void> GogFinalizer::after_update(const std::string& package_id, const GogInstallInfo& info) {
+    FinalizeResult res;
+    auto r = catch_up(package_id, info, res);
+    if (!r) {
+        res.log.push_back("błąd po aktualizacji: " + r.error().message);
+    }
+    if (!res.log.empty()) {
+        write_log(package_id, res.log);
+    }
+    return r;
+}
+
+ClientResult<void> GogFinalizer::catch_up(const std::string& package_id, const GogInstallInfo& info,
+                                          FinalizeResult& res) {
+    auto all = steps(package_id);
+    if (!all) {
+        return std::unexpected(std::move(all.error()));
+    }
+    const auto done = std::ranges::find(*all, "done", &Step::kind);
+    if (done == all->end() || done->args_json == "{}" || info.app.empty()) {
+        return {};
+    }
+    Before before;
+    boost::system::error_code jec;
+    const json::value saved = json::parse(done->args_json, jec);
+    const auto* o = jec ? nullptr : saved.if_object();
+    const auto* known = o != nullptr ? o->if_contains("known") : nullptr;
+    const auto* files = o != nullptr ? o->if_contains("files") : nullptr;
+    if (known != nullptr && known->is_array() && files != nullptr && files->is_object()) {
+        for (const json::value& v : known->get_array()) {
+            if (v.is_string()) {
+                before.known.emplace(v.get_string());
+            }
+        }
+        for (const auto& [path, sum] : files->get_object()) {
+            if (sum.is_string()) {
+                before.files.emplace(path, sum.get_string());
+            }
+        }
+        std::vector<AdminOp> admins;
+        auto plan = make_plan(info, admins, res.log);
+        if (!plan) {
+            return std::unexpected(std::move(plan.error()));
+        }
+        // Numery po wszystkich dotychczasowych: cofanie idzie od końca, więc najpierw nowe kroki.
+        std::int64_t idx = 0;
+        for (const Step& st : *all) {
+            idx = st.idx < kDoneIdx ? std::max(idx, st.idx) : idx;
+        }
+        std::vector<RegValue> hklm;
+        std::vector<RegValue> hklm_del;
+        std::vector<Step> sdbs;
+        if (auto r = run_files(package_id, info, *plan, idx, &before, hklm, hklm_del, sdbs, res); !r) {
+            return r;
+        }
+        std::vector<Step> waiting;  // za zgodą Windows: wykona je `finalize`
+        if (!hklm.empty()) {
+            waiting.push_back(hklm_row(++idx, hklm));
+        }
+        if (!hklm_del.empty()) {
+            waiting.push_back(hklm_del_row(++idx, hklm_del));
+        }
+        for (const AdminOp& op : admins) {
+            if (!before.known.contains(signature(op))) {
+                waiting.push_back(admin_row(++idx, op));
+            }
+        }
+        for (Step& st : sdbs) {
+            st.idx = ++idx;
+            waiting.push_back(std::move(st));
+        }
+        for (const Step& st : waiting) {
+            if (auto r = put(package_id, st); !r) {
+                return r;
+            }
+        }
+    }
+    Step st = *done;
+    st.args_json = "{}";
+    return put(package_id, st);
+}
+
+GogFinalizer::Step GogFinalizer::hklm_row(std::int64_t idx, const std::vector<RegValue>& values) const {
+    return {idx,  "hklm",   values_json(values), hklm_undo_json(missing_keys(values), previous_hklm(values)),
+            true, "pending"};
+}
+
+GogFinalizer::Step GogFinalizer::hklm_del_row(std::int64_t idx, const std::vector<RegValue>& values) const {
+    std::vector<RegValue> prev;
+    for (const RegValue& v : values) {
+        if (auto was = registry_->read(v)) {
+            prev.push_back(std::move(*was));
+        }
+    }
+    return {idx,
+            "hklm_del",
+            values_json(values),
+            json::serialize(json::object{{"prev", json::parse(values_json(prev))}}),
+            true,
+            "pending"};
+}
+
+GogFinalizer::Step GogFinalizer::admin_row(std::int64_t idx, const AdminOp& op) {
+    Step st{idx, "admin", admin_op_json(op), "{}", true, "pending"};
+    if (const auto u = undo_of(op)) {
+        st.undo_json = admin_op_json(*u);
+    }
+    return st;
+}
+
+ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, const GogInstallInfo& info,
+                                               FinalizeResult& res) {
+    auto prev = steps(package_id);
+    if (!prev) {
+        return std::unexpected(std::move(prev.error()));
+    }
+    if (std::ranges::any_of(*prev, [](const Step& s) { return s.kind == "done"; })) {
+        if (auto r = catch_up(package_id, info, res); !r) {
+            return r;
+        }
+        prev = steps(package_id);
+        if (!prev) {
+            return std::unexpected(std::move(prev.error()));
+        }
+        // Jak przy instalacji: kroki administratora przed bazami zgodności (5c-43).
+        std::ranges::stable_partition(*prev, [](const Step& s) { return s.kind != "sdb"; });
+        for (Step st : *prev) {
+            if (st.kind == "sdb" && st.state == "pending") {
+                if (auto r = sdb_step(package_id, st, res); !r) {
+                    return r;
+                }
+                continue;
+            }
+            if (st.kind == "admin" && st.state == "pending") {
+                if (auto r = admin_step(package_id, st, res); !r) {
+                    return r;
+                }
+                continue;
+            }
+            if ((st.kind != "hklm" && st.kind != "hklm_del") || st.state != "pending") {
+                continue;
+            }
+            boost::system::error_code ec;
+            const json::value parsed = json::parse(st.args_json, ec);
+            if (ec || !parsed.is_array()) {
+                res.log.emplace_back("HKLM: uszkodzony wpis kroku w bazie");
+                continue;
+            }
+            std::vector<RegValue> values;
+            for (const auto& j : parsed.as_array()) {
+                if (auto v = reg_of(j)) {
+                    values.push_back(std::move(*v));
+                }
+            }
+            if (st.kind == "hklm_del") {
+                auto ok = import_hklm(values, true, {}, res.log);
+                if (!ok) {
+                    return std::unexpected(std::move(ok.error()));
+                }
+                res.hklm_pending = res.hklm_pending || !*ok;
+                if (*ok) {
+                    st.state = "done";
+                    if (auto r = put(package_id, st); !r) {
+                        return std::unexpected(std::move(r.error()));
+                    }
+                }
+                continue;
+            }
+            if (st.undo_json == "{}") {  // zapis sprzed 8-106
+                st.undo_json = hklm_undo_json(missing_keys(values), previous_hklm(values));
+                if (auto r = put(package_id, st); !r) {
+                    return std::unexpected(std::move(r.error()));
+                }
+            }
+            auto ok = import_hklm(values, false, {}, res.log);
+            if (!ok) {
+                return std::unexpected(std::move(ok.error()));
+            }
+            res.hklm_pending = res.hklm_pending || !*ok;
+            if (*ok) {
+                st.state = "done";
+                if (auto r = put(package_id, st); !r) {
+                    return std::unexpected(std::move(r.error()));
+                }
+            }
+        }
+        write_log(package_id, res.log);
+        return {};
+    }
+    if (std::ranges::any_of(*prev, [](const Step& s) { return s.kind != "requires"; })) {
+        res.log.emplace_back("przerwana wcześniejsza finalizacja: cofam jej kroki");
+        auto undone = undo(package_id, info.app);
+        if (!undone) {
+            return std::unexpected(std::move(undone.error()));
+        }
+    }
+
+    std::vector<AdminOp> admins;
+    auto plan = make_plan(info, admins, res.log);
+    if (!plan) {
+        return std::unexpected(std::move(plan.error()));
+    }
+    std::vector<RegValue> hklm;
+    std::vector<RegValue> hklm_del;
+    std::vector<Step> sdbs;
+    std::int64_t idx = 0;
+    if (auto r = run_files(package_id, info, *plan, idx, nullptr, hklm, hklm_del, sdbs, res); !r) {
+        return r;
+    }
 
     // Wartości instalatora GOG; ta, którą ustawia sam skrypt, ma pierwszeństwo.
     GogInstallInfo gi = info;
@@ -1119,14 +1424,8 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
             hklm.push_back(std::move(v));
         }
     }
-    json::array values;
-    for (const RegValue& v : hklm) {
-        values.push_back(reg_json(v));
-    }
     // Poprzednie wartości w bazie przed zmianą rejestru: po awarii odczyt dałby już wartości gry.
-    Step hk{
-        kHklmIdx, "hklm",   json::serialize(values), hklm_undo_json(missing_keys(hklm), previous_hklm(hklm)),
-        true,     "pending"};
+    Step hk = hklm_row(kHklmIdx, hklm);
     if (auto r = put(package_id, hk); !r) {
         return std::unexpected(std::move(r.error()));
     }
@@ -1143,20 +1442,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
         res.log.push_back("HKLM: " + std::to_string(hklm.size()) + " wartości");
     }
     if (!hklm_del.empty()) {
-        json::array del;
-        json::array before_del;
-        for (const RegValue& v : hklm_del) {
-            del.push_back(reg_json(v));
-            if (const auto before = registry_->read(v)) {
-                before_del.push_back(reg_json(*before));
-            }
-        }
-        Step hd{kHklmDelIdx,
-                "hklm_del",
-                json::serialize(del),
-                json::serialize(json::object{{"prev", before_del}}),
-                true,
-                "pending"};
+        Step hd = hklm_del_row(kHklmDelIdx, hklm_del);
         if (auto r = put(package_id, hd); !r) {
             return std::unexpected(std::move(r.error()));
         }
@@ -1175,15 +1461,7 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
     }
     // 5c-43: kroki administratora (w tym `removesdb.cmd`) przed `installSDB`, żeby nie usunęły nowej bazy.
     for (std::size_t i = 0; i < admins.size(); ++i) {
-        Step st{kAdminIdx + static_cast<std::int64_t>(i),
-                "admin",
-                admin_op_json(admins[i]),
-                "{}",
-                true,
-                "pending"};
-        if (const auto u = undo_of(admins[i])) {
-            st.undo_json = admin_op_json(*u);
-        }
+        Step st = admin_row(kAdminIdx + static_cast<std::int64_t>(i), admins[i]);
         if (auto r = admin_step(package_id, st, res); !r) {
             return r;
         }
