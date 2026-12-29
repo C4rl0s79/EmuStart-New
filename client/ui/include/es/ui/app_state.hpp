@@ -282,7 +282,7 @@ public:
     Q_INVOKABLE void chooseEmulator(const QString& gameId, const QString& key);
     Q_INVOKABLE void openSystemEmulators();
     Q_INVOKABLE void openEmulator(const QString& key);
-    Q_INVOKABLE void planExport(const QString& favorites);
+    Q_INVOKABLE void planExport();
     Q_INVOKABLE void startExport();
     Q_INVOKABLE void stopExport();
     Q_INVOKABLE void chooseSystemEmulator(const QString& system, const QString& key);

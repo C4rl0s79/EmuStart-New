@@ -194,8 +194,8 @@ Item {
             compare(AppState.settings.hiddenSeries, "*")
             compare(page.option.value, "żadna")
             compare(AppState.sources.rowOf("grp:series"), -1)
-            compare(AppState.library.filter, "")   // otwarta pozycja zniknęła
-            compare(AppState.library.count, 70)
+            compare(AppState.library.filter, "grp:series")  // menu stoi w miejscu (8-93)
+            compare(AppState.library.count, 0)
 
             keyClick(Qt.Key_Return)                // odkrycie jednej, reszta dalej ukryta
             keyClick(Qt.Key_Plus)

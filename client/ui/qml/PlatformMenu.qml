@@ -45,7 +45,7 @@ FocusScope {
             onChosen: (key) => {
                 if (key === "emulator") { page.picking = true; return }
                 if (key === "open") { AppState.openEmulator(page.used.key); page.closed(); return }
-                if (key === "batocera") { AppState.planExport(page.platform); page.exporting = true; return }
+                if (key === "batocera") { AppState.planExport(); page.exporting = true; return }
                 AppState.hideSystem(page.platform)
                 page.closed()
             }

@@ -35,55 +35,109 @@ TEST_CASE("Biblioteka: ulubione, zmiana gracza, znikajacy system i kolekcje", "[
     }
     library.setItems(games);
     library.setGroups(groups);
-    REQUIRE(nav.count() == 6);
-    CHECK(nav.gamesAt(0) == 8);
-    CHECK(nav.gamesAt(1) == 2);
-    CHECK(nav.gamesAt(2) == 1);
-    CHECK(nav.gamesAt(3) == 1);
-    CHECK(nav.gamesAt(4) == 3);
-    for (int i = 0; i < 5; ++i) {
+    nav.setTree(false);  // TV: dwa poziomy
+    REQUIRE(nav.count() == 8);
+    CHECK(nav.gamesAt(nav.rowOf("")) == 8);
+    CHECK(nav.gamesAt(nav.rowOf("fav:")) == 8);
+    CHECK(nav.gamesAt(nav.rowOf("grp:collections")) == 1);
+    CHECK(nav.gamesAt(nav.rowOf("fam:pc")) == 2);
+    CHECK(nav.gamesAt(nav.rowOf("fam:console")) == 1);
+    CHECK(nav.gamesAt(nav.rowOf("fam:computer")) == 1);
+    CHECK(nav.gamesAt(nav.rowOf("fam:arcade")) == 3);
+    for (int i = 0; i < nav.count(); ++i) {
         const int expected = nav.gamesAt(i);
+        const bool category = nav.keyAt(i).startsWith("fam:");
         nav.choose(i);
-        CHECK(nav.position() == 0);
-        CHECK(nav.labelAt(1) == "Ulubione");
-        CHECK(nav.gamesAt(1) == expected);
-        nav.choose(1);
+        CHECK(nav.depth() == (category ? 1 : 2));
+        if (category) {
+            CHECK(nav.position() == 0);
+            CHECK(nav.labelAt(0).startsWith("Wszystkie "));
+            nav.choose(0);
+            CHECK(nav.depth() == 2);
+        }
         CHECK(library.count() == expected);
-        REQUIRE(nav.back());
-        CHECK(nav.position() == 1);
-        REQUIRE(nav.back());
+        while (nav.back()) {
+        }
+        CHECK(nav.depth() == 0);
         CHECK(nav.position() == i);
     }
-    nav.choose(4);
+    nav.choose(nav.rowOf("fam:arcade"));
     CHECK(nav.rowOf("sys:neogeo") == -1);
-    nav.choose(1);
+    REQUIRE(nav.back());
+    nav.choose(nav.rowOf("fav:"));
     library.setSearch("neo");
     CHECK(library.count() == 2);
-    CHECK(nav.gamesAt(1) == 2);
+    CHECK(nav.gamesAt(nav.position()) == 2);
     auto changed = std::make_shared<es::ui::LibraryGroups>(*groups);
     changed->collections[4].member = false;
     library.setGroups(changed);
     CHECK(library.count() == 1);
-    CHECK(nav.gamesAt(1) == 1);
+    CHECK(nav.gamesAt(nav.position()) == 1);
     nav.reset();
     CHECK(library.search().isEmpty());
-    nav.choose(2);
+    CHECK(nav.depth() == 0);
+    nav.choose(nav.rowOf("fam:console"));
     nav.choose(nav.rowOf("sys:xbox"));
     CHECK(library.count() == 1);
+    CHECK(nav.place() == QString::fromUtf8("Konsole › XBOX"));
     library.setHidden({"sys:xbox"});
     CHECK(nav.position() == 0);
     CHECK(library.filter() == "fam:console");
     CHECK(library.count() == 0);
     nav.reset();
     library.setGroups(std::make_shared<es::ui::LibraryGroups>());
-    nav.choose(5);
-    CHECK(nav.labelAt(0) == "Brak kolekcji");
-    nav.choose(0);
+    nav.choose(nav.rowOf("grp:collections"));
     CHECK(library.count() == 0);
-    nav.reset();
-    nav.choose(0);
-    nav.choose(1);
-    CHECK(library.count() == 0);
+}
+
+TEST_CASE("8-93: stale menu pulpitu i filtr platformy w ulubionych", "[fast][client]") {
+    using es::api::GameSource;
+    LibraryModel library;
+    es::ui::SourcesModel sources;
+    es::ui::LibraryNavigation nav(library, sources);
+    auto groups = std::make_shared<es::ui::LibraryGroups>();
+    std::vector<es::api::LibraryItem> games;
+    for (const auto* system : {"xbox", "snes", "amiga", ""}) {
+        auto& g = games.emplace_back();
+        g.id = g.title = g.sort_title = *system == '\0' ? "gog" : system;
+        g.source = *system == '\0' ? GameSource::gog : GameSource::emu;
+        if (*system != '\0') {
+            g.system_id = system;
+        }
+        groups->collections.push_back({"ulubione", g.id, true});
+    }
+    library.setItems(games);
+    library.setGroups(groups);
+    REQUIRE(nav.count() == 8);
+    nav.choose(nav.rowOf("fam:console"));
+    CHECK(library.count() == 2);
+    CHECK(nav.count() == 10);  // platformy pod kategorią, reszta menu zostaje
+    CHECK(nav.rowOf("sys:snes") == nav.rowOf("fam:console") + 1);
+    CHECK(nav.data(nav.index(nav.rowOf("sys:snes")), es::ui::LibraryNavigation::ChildRole).toBool());
+    CHECK_FALSE(nav.data(nav.index(nav.rowOf("fam:console")), es::ui::LibraryNavigation::ChildRole).toBool());
+    CHECK(library.facet("platform").isEmpty());
+    nav.choose(nav.rowOf("sys:snes"));
+    CHECK(library.count() == 1);
+    CHECK(nav.keyAt(nav.position()) == "sys:snes");
+    nav.setTree(false);  // przejście na TV i z powrotem nie gubi miejsca
+    CHECK(nav.count() == 3);
+    CHECK(nav.keyAt(nav.position()) == "sys:snes");
+    nav.setTree(true);
+    CHECK(nav.count() == 10);
+    CHECK_FALSE(nav.back());
+
+    nav.choose(nav.rowOf("fav:"));
+    CHECK(nav.count() == 8);
+    CHECK(library.facet("platform").size() == 7);  // 3 kategorie i 4 platformy
+    library.setPlatform("fam:console");
+    CHECK(library.count() == 2);
+    CHECK(nav.gamesAt(nav.position()) == 2);
+    CHECK(library.facetLabel("platform", "fam:console") == "Konsole");
+    library.setPlatform("src:gog");
+    CHECK(library.count() == 1);
+    CHECK(library.activeFilters() == 1);
+    library.clearFilters();
+    CHECK(library.count() == 4);
 }
 
 TEST_CASE("Biblioteka: 35137 gier i zmiana widocznosci bez zmiany kategorii", "[fast][client]") {
@@ -97,7 +151,7 @@ TEST_CASE("Biblioteka: 35137 gier i zmiana widocznosci bez zmiany kategorii", "[
         g.source = es::api::GameSource::steam;
     }
     library.setItems(std::move(games));
-    nav.choose(1);
+    nav.choose(nav.rowOf("fam:pc"));
     nav.choose(nav.rowOf("src:steam"));
     REQUIRE(library.count() == 35137);
     library.setInstalled({"1", "3"});
@@ -199,13 +253,14 @@ TEST_CASE("8-84: serie w kategorii maja tylko jej gry", "[fast][client]") {
     m.setGroups(groups);
     m.setFilter("grp:series");
     CHECK(m.count() == 2);
-    m.setFilter("grp:series:fam:console");
+    m.setPlatform("fam:console");
     REQUIRE(m.count() == 1);
     CHECK(m.get(0).value("title").toString() == "Morze");
     CHECK(m.get(0).value("wide").toBool());
     REQUIRE(m.enter(0));
     CHECK(m.count() == 3);
-    m.setFilter("grp:series:fam:arcade");
+    REQUIRE(m.leave() == 0);
+    m.setPlatform("fam:arcade");
     CHECK(m.count() == 0);
 }
 

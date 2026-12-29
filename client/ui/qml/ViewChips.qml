@@ -9,7 +9,7 @@ ButtonRow {
     readonly property var shows: ({installed: "Zainstalowane", missing: "Niezainstalowane", played: "Grane", unplayed: "Niegrane"})
     readonly property var active: (library.search !== "" ? [{key: "search", label: "Szukasz: " + library.search}] : [])
         .concat(shows[AppState.settings.show] ? [{key: "show", label: shows[AppState.settings.show]}] : [])
-        .concat([["genre", library.genre], ["decade", library.decade], ["players", library.players], ["region", library.region], ["developer", library.developer]]
+        .concat([["platform", library.platform], ["genre", library.genre], ["decade", library.decade], ["players", library.players], ["region", library.region], ["developer", library.developer]]
                 .filter(function (f) { return f[1] !== "" })
                 .map(function (f) { return {key: f[0], label: library.facetLabel(f[0], f[1])} }))
 

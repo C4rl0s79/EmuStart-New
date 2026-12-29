@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-93 — Jedno stałe menu biblioteki i pełne tytuły pod plakatami
+
+Menu wchodziło w głąb: „Serie” i „Ulubione” były osobno w każdej kategorii, więc seria z kilku platform wyglądała na niepełną. Na plakatach wydań tej samej gry nie było widać, które jest które.
+
+- Menu ma stały układ: Wszystkie gry, Serie, Kolekcje, Ulubione, PC, Konsole, Komputery, Arcade.
+- Na pulpicie menu jest zawsze widoczne. Kategoria pokazuje swoje gry i rozwija pod sobą platformy.
+- W TV są te same pozycje. Po wejściu w kategorię pierwszy kafelek to na przykład „Wszystkie konsole”.
+- „Serie”, „Kolekcje” i „Ulubione” obejmują całą bibliotekę. Do zawężenia służy nowy filtr „Platforma” w oknie filtrów.
+- Nad grami zawsze widać miejsce, na przykład „Serie › Nazwa serii”.
+- Na pulpicie pod plakatem jest tytuł gry, do dwóch linii. Za długi jest skracany w środku, więc nazwa wydania na końcu zostaje.
+
+Zmiana nie dotyczy Decka, ukrywania platform i serii ani układu samych serii.
+
+Zakres systemowy: menu pulpitu i TV, okno filtrów, pasek założonych filtrów, eksport ulubionych i loga pozycji menu korzystają z jednego opisu miejsc.
+
+Poprzednie wersje: przeczytane `lumen/src/renderer/src/lib/nav.ts`, `screens/Nav.tsx`, `App.tsx` i `components/Poster.tsx` z EmustartNXT.
+
+- Kolekcje i Ulubione na tym samym poziomie co PC i Konsole: przeniesione.
+- Tytuł pod plakatem: przeniesiony.
+- Pierwsza pozycja „Wszystkie” w kategorii: przeniesiona, z nazwą kategorii.
+- Zakładki u góry i przypinanie: pominięte, menu jest z boku i zawsze widoczne.
+- „Ostatnio grane” jako miejsce: pominięte, jest w sortowaniu i w Decku.
+
+U innych użytkowników: działa od razu, bez ustawień.
+
 ### Plan: 8-92 — Panel serwera: osiem działów z zakładkami
 
 Menu panelu miało siedemnaście pozycji, a jedna sprawa bywała w kilku miejscach.

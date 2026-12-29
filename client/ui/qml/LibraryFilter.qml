@@ -20,6 +20,7 @@ MoreMenu {
         {key: "sort", label: "Sortowanie", now: AppState.settings.sort || "title",
          values: [["title", "Według tytułu"], ["new", "Od najnowszych"], ["old", "Od najstarszych"],
                   ["recent", "Ostatnio grane"], ["time", "Najdłużej grane"], ["size", "Największe"]]},
+        {key: "platform", label: "Platforma", now: library.platform, any: "Wszystkie"},
         {key: "genre", label: "Gatunek", now: library.genre, any: "Wszystkie"},
         {key: "decade", label: "Dekada", now: library.decade, any: "Wszystkie"},
         {key: "players", label: "Liczba graczy", now: library.players, any: "Dowolna"},

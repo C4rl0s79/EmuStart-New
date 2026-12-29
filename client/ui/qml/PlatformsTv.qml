@@ -146,7 +146,7 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             text: { AppState.navigation.count; page.revision;
                 var key = AppState.navigation.keyAt(systems.currentIndex)
-                return (key.startsWith("grp:series") ? "serie: " : key === "grp:collections" ? "kolekcje: " : "gry: ")
+                return (key === "grp:series" ? "serie: " : key === "grp:collections" ? "kolekcje: " : "gry: ")
                        + AppState.navigation.gamesAt(systems.currentIndex)
             }
             color: Theme.text

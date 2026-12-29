@@ -37,7 +37,7 @@ class LibraryModel : public QAbstractListModel {
     QML_ELEMENT
     QML_UNCREATABLE("dostępny przez AppState.library")
     // "" = wszystkie; "src:gog", "src:steam"; "sys:<system_id>"; "grp:series", "grp:collections" (7-7b);
-    // "fam:pc", "fam:console", "fam:computer", "fam:arcade" (8-21).
+    // "fam:pc", "fam:console", "fam:computer", "fam:arcade" (8-21); "fav:" = ulubione.
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
     Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY searchChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
@@ -50,6 +50,7 @@ class LibraryModel : public QAbstractListModel {
     Q_PROPERTY(QString players READ players WRITE setPlayers NOTIFY filtersChanged)
     Q_PROPERTY(QString region READ region WRITE setRegion NOTIFY filtersChanged)
     Q_PROPERTY(QString developer READ developer WRITE setDeveloper NOTIFY filtersChanged)
+    Q_PROPERTY(QString platform READ platform WRITE setPlatform NOTIFY filtersChanged)
     Q_PROPERTY(int activeFilters READ activeFilters NOTIFY filtersChanged)
     // Otwarta seria albo kolekcja ze wszystkimi poziomami („Świat › Seria”); "" = nie w grupie.
     Q_PROPERTY(QString crumbs READ crumbs NOTIFY crumbsChanged)
@@ -94,8 +95,8 @@ public:
     // Poziom wyżej: wiersz kafla, z którego wyszedł gracz; -1 = to już najwyższy poziom.
     Q_INVOKABLE int leave();
     // Wybór na karcie gry: {key, label, on}. Serie podobne do tytułu są pierwsze.
-    // Klucze ulubionych gier dla pozycji `fav:<rodzaj>` (8-71), bez względu na filtry widoku.
-    [[nodiscard]] QStringList favoriteGames(const QString& key) const;
+    // Klucze ulubionych gier (8-71), bez względu na filtry widoku.
+    [[nodiscard]] QStringList favoriteGames() const;
     Q_INVOKABLE [[nodiscard]] QVariantList collectionChoices(const QString& gameId) const;
     Q_INVOKABLE [[nodiscard]] QVariantList seriesChoices(const QString& gameId) const;
     // Poprawka gracza: „auto” (brak), „none” (bez serii) albo „own”.
@@ -155,13 +156,16 @@ public:
     void setRegion(const QString& v) { setFacet(region_, v); }
     [[nodiscard]] QString developer() const { return developer_; }
     void setDeveloper(const QString& v) { setFacet(developer_, v); }
+    // Kategoria albo platforma (8-93), klucz jak w `filter`.
+    [[nodiscard]] QString platform() const { return platform_; }
+    void setPlatform(const QString& v) { setFacet(platform_, v); }
     [[nodiscard]] int activeFilters() const {
         return int{!genre_.isEmpty()} + int{!decade_.isEmpty()} + int{!players_.isEmpty()} +
-               int{!region_.isEmpty()} + int{!developer_.isEmpty()};
+               int{!region_.isEmpty()} + int{!developer_.isEmpty()} + int{!platform_.isEmpty()};
     }
     Q_INVOKABLE void clearFilters();
-    // Wartości filtra („genre”, „decade”, „players”, „region”, „developer”) wśród gier, które przechodzą
-    // pozostałe: {key, label, games}.
+    // Wartości filtra („genre”, „decade”, „players”, „region”, „developer”, „platform”) wśród gier, które
+    // przechodzą pozostałe: {key, label, games}.
     Q_INVOKABLE [[nodiscard]] QVariantList facet(const QString& name) const;
     Q_INVOKABLE [[nodiscard]] QString facetLabel(const QString& name, const QString& key) const;
     [[nodiscard]] QString search() const { return search_; }
@@ -218,7 +222,7 @@ private:
     [[nodiscard]] QString seriesPicture(const GroupTree::Tile& tile) const;
     [[nodiscard]] QString seriesLogo(const GroupTree::Tile& tile) const;
     void setFacet(QString& field, const QString& value);
-    [[nodiscard]] std::array<std::pair<QString, QString*>, 5> facets();
+    [[nodiscard]] std::array<std::pair<QString, QString*>, 6> facets();
     void loadFacets();  // zapamiętane dla `filter_`, bez przebudowy
     void keepFacets();
     [[nodiscard]] qint64 played(int item, int what) const;  // 0 = kiedy, 1 = jak długo
@@ -226,7 +230,7 @@ private:
     [[nodiscard]] bool passes(std::size_t i, const QString& skip = {}) const;
     [[nodiscard]] bool shown(const api::LibraryItem& g) const;
     struct Facets {
-        QString genre, decade, players, region, developer;
+        QString genre, decade, players, region, developer, platform;
     };
     [[nodiscard]] bool matches(std::size_t i, const Facets& facets, const QString& skip = {}) const;
     QHash<QString, QStringList> collections_by_game_;
@@ -268,6 +272,7 @@ private:
     QString players_;
     QString region_;
     QString developer_;
+    QString platform_;
     QJsonObject saved_;  // filtry wszystkich pozycji panelu
     QVariantMap played_;
     QString search_;
@@ -324,7 +329,8 @@ private:
     QHash<QString, QString> logos_;
 };
 
-// Osobna lista dla dwóch poziomów panelu. SourcesModel w AppState nadal zawiera pełny katalog.
+// Menu biblioteki (8-93), wspólne dla pulpitu i TV. Pulpit: jedna lista, otwarta kategoria ma pod sobą
+// platformy. TV: dwa poziomy kafelków, `depth` 0 = menu, 1 = wnętrze kategorii, 2 = gry.
 class LibraryNavigation : public SourcesModel {
     Q_OBJECT
     QML_ELEMENT
@@ -332,17 +338,24 @@ class LibraryNavigation : public SourcesModel {
     Q_PROPERTY(int depth READ depth NOTIFY moved)
     Q_PROPERTY(int position READ position NOTIFY moved)
     Q_PROPERTY(QString heading READ heading NOTIFY moved)
+    Q_PROPERTY(QString place READ place NOTIFY moved)
 public:
+    enum { ChildRole = LogoRole + 1 };  // platforma pod otwartą kategorią
+
     explicit LibraryNavigation(LibraryModel& library, SourcesModel& sources);
-    [[nodiscard]] int depth() const { return depth_; }
+    void setTree(bool tree);  // pulpit
+    [[nodiscard]] int depth() const { return tree_ ? 2 : depth_; }
     [[nodiscard]] int position() const { return std::max(0, rowOf(selected_)); }
     [[nodiscard]] QString heading() const;
+    // Oglądane miejsce: „Konsole › SNES”.
+    [[nodiscard]] QString place() const;
     Q_INVOKABLE void highlight(int row);
     Q_INVOKABLE void choose(int row);
     Q_INVOKABLE bool back();
     Q_INVOKABLE void reset();
     Q_INVOKABLE void showAll();
     [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
+    [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 signals:
     void moved();
 
@@ -350,12 +363,15 @@ private:
     void refresh();
     void display();
     void followFilter();
+    [[nodiscard]] QString categoryOf(const QString& key) const;
+    [[nodiscard]] static QString labelIn(const std::vector<Entry>& list, const QString& key);
     LibraryModel& library_;
     SourcesModel& sources_;
     std::vector<Entry> root_;
     QHash<QString, std::vector<Entry>> children_;
+    bool tree_ = true;
     int depth_ = 0;
-    QString category_;
+    QString category_;  // otwarta kategoria; pusta = żadna
     QString selected_;
 };
 

@@ -50,65 +50,82 @@ TestCase {
         wait(0)
     }
 
-    function test_two_levels_data() {
-        return [{tag: "desktop", tv: false}, {tag: "tv", tv: true}]
-    }
     function shot(name) {
         if (Samples.shotDir() === "") return
         win.width = 1920; win.height = 1080
         wait(700)
         grabImage(win.contentItem).save(Samples.shotDir() + "/" + name + ".png")
     }
-    function test_two_levels(row) {
+    function test_tv_menu_levels() {
         var nav = AppState.navigation
         Samples.showGroups(true, true)
+        AppState.tv = true
         nav.reset()
-        AppState.tv = row.tv
-        var next = row.tv ? Qt.Key_Right : Qt.Key_Down
-        tryVerify(function () {
-            return row.tv ? screen().item.systems.activeFocus : screen().item.sidebar.activeFocus
-        })
+        tryVerify(function () { return screen().item.systems && screen().item.systems.activeFocus })
         compare(nav.depth, 0)
-        compare(nav.count, 6)
-        shot(row.tag + "_poziom1")
-        key(next)
+        compare(nav.count, 8)
+        shot("tv_menu")
+        key(Qt.Key_Right)
+        key(Qt.Key_Return)  // „Serie” od razu pokazują serie
+        compare(AppState.library.filter, "grp:series")
+        compare(nav.depth, 2)
+        shot("tv_serie")
+        key(Qt.Key_Escape)
+        compare(nav.depth, 0)
+        compare(nav.keyAt(nav.position), "grp:series")
+        for (var n = nav.rowOf("fam:pc") - nav.position; n > 0; --n) key(Qt.Key_Right)
         key(Qt.Key_Return)
         compare(nav.heading, "PC")
-        compare(nav.position, 0)
-        key(next)
-        shot(row.tag + "_poziom2")
+        compare(nav.labelAt(0), "Wszystkie gry PC")
+        shot("tv_pc")
+        key(Qt.Key_Right)
         key(Qt.Key_Return)
         compare(nav.depth, 2)
-        compare(AppState.library.count, 2)
-        Samples.showGroups(true, false)
-        compare(AppState.library.count, 0)
-        compare(nav.gamesAt(1), 0)
+        compare(AppState.library.filter, "src:steam")
+        compare(findChild(screen().item, "crumbs").text, "PC › Steam")
+        shot("tv_steam")
         key(Qt.Key_Escape)
         compare(nav.position, 1)
         key(Qt.Key_Escape)
         compare(nav.depth, 0)
         compare(nav.keyAt(nav.position), "fam:pc")
         Samples.showGroups(false)
+        nav.showAll()
     }
 
-    function test_desktop_category_click_refresh_and_fallback() {
+    // 8-93: menu pulpitu stoi w miejscu, a otwarta kategoria ma pod sobą platformy.
+    function test_desktop_menu_stays_and_opens_category() {
         var page = screen().item
         var nav = AppState.navigation
-        nav.reset()
+        Samples.showGroups(true, true)
+        compare(nav.count, 8)
         var pick = function(key) {
             var row = nav.rowOf(key)
             verify(row >= 0)
             page.sidebar.forceLayout()
             var cell = page.sidebar.itemAtIndex(row)
             verify(cell !== null)
-            mouseClick(cell, 40, cell.height / 2)
+            mouseClick(cell, 60, cell.height / 2)
             wait(0)
         }
+        shot("pulpit_wszystkie")
+        pick("grp:series")
+        compare(AppState.library.filter, "grp:series")
+        shot("pulpit_serie")
+        page.open(0)
+        compare(findChild(page, "crumbs").text, "‹  Serie › " + AppState.library.crumbs)
+        shot("pulpit_seria")
+        pick("grp:collections")
+        pick("fav:")
+        compare(findChild(page, "crumbs").text, "Ulubione")
+        verify(AppState.library.facet("platform").length > 1)
         pick("fam:console")
-        compare(nav.heading, "Konsole")
+        verify(AppState.library.count > 20)
+        verify(nav.count > 8 && nav.rowOf("grp:series") === 1)
         pick("sys:snes")
-        compare(nav.depth, 2)
         compare(AppState.library.count, 20)
+        compare(findChild(page, "crumbs").text, "Konsole › SNES")
+        shot("pulpit_snes")
         AppState.setSetting("library.hide", "demo")
         compare(nav.gamesAt(nav.position), 19)
         AppState.library.genre = "platform"
@@ -118,25 +135,22 @@ TestCase {
         Samples.showLibrary(true)
         compare(nav.keyAt(nav.position), "sys:snes")
         AppState.setSetting("library.hidden", "sys:snes")
-        compare(nav.position, 0)
         compare(AppState.library.filter, "fam:console")
-        compare(nav.gamesAt(0), 8)
+        compare(nav.keyAt(nav.position), "fam:console")
+        compare(nav.gamesAt(nav.position), 8)
         compare(AppState.library.count, 8)
+        Samples.showGroups(false)
     }
 
-    function test_collection_menu_tracks_player_entries() {
-        var nav = AppState.navigation
-        nav.reset()
-        nav.choose(nav.rowOf("grp:collections"))
-        compare(nav.labelAt(0), "Brak kolekcji")
-        Samples.showGroups(true)
-        compare(nav.labelAt(0), "Na wieczór")
-        nav.choose(0)
-        compare(AppState.library.count, 4)
-        Samples.showGroups(false)
-        compare(nav.depth, 1)
-        compare(nav.labelAt(0), "Brak kolekcji")
-        compare(nav.heading, "Kolekcje")
+    // 8-93: długi tytuł traci środek, nie nazwę wydania na końcu.
+    function test_desktop_caption_keeps_edition() {
+        var page = screen().item
+        tryVerify(function () { return page.grid.itemAtIndex(0) !== null })
+        var caption = findChild(page.grid.itemAtIndex(0), "gameCaption")
+        compare(caption.text, AppState.library.get(0).title)
+        page.grid.itemAtIndex(0).title = "Bardzo Długi Tytuł Znanej Gry: Jeszcze Dłuższy Podtytuł Tej Gry - 30th Anniversary Edition"
+        tryVerify(function () { return caption.text.endsWith("Edition") && caption.text.indexOf("…") > 0 })
+        verify(!caption.truncated && caption.lineCount <= 2)
     }
 
     function test_model_filter_and_search() {
@@ -175,10 +189,10 @@ TestCase {
         key(Qt.Key_Left)
         key(Qt.Key_Left)
         verify(page.sidebar.activeFocus)
-        key(Qt.Key_Escape); key(Qt.Key_Escape)
-        key(Qt.Key_Down); key(Qt.Key_Return)
-        compare(AppState.navigation.heading, "PC")
-        for (var n = AppState.navigation.rowOf("src:gog"); n > 0; --n) key(Qt.Key_Down)
+        for (var n = AppState.navigation.rowOf("fam:pc"); n > 0; --n) key(Qt.Key_Down)
+        key(Qt.Key_Return)
+        key(Qt.Key_Left)
+        key(Qt.Key_Down); key(Qt.Key_Down)
         key(Qt.Key_Return)
         compare(AppState.library.filter, "src:gog")
         compare(AppState.library.count, 30)
@@ -214,8 +228,11 @@ TestCase {
         compare(page.flow.currentIndex, AppState.library.count - 1)  // zawija się jak karuzela
 
         // RB: następna pozycja, na końcu kategorii GOG; LB wraca do „Wszystkie”.
-        AppState.library.filter = "fam:pc"
-        var gog = AppState.navigation.rowOf("src:gog")
+        var nav = AppState.navigation
+        nav.back(); nav.choose(nav.rowOf("fam:pc")); nav.choose(0)
+        tryVerify(function () { return screen().item && screen().item.flow !== undefined })
+        page = screen().item
+        var gog = nav.rowOf("src:gog")
         for (var n = 0; n < gog; ++n) key(Qt.Key_PageDown)
         compare(AppState.library.filter, "src:gog")
         compare(page.flow.currentIndex, 0)
@@ -369,7 +386,7 @@ TestCase {
         compare(page.grid.contentY, page.grid.itemAtIndex(page.grid.currentIndex).y)
         keyClick(Qt.Key_Up)
         compare(page.grid.contentY, 0)
-        win.height = 460
+        win.height = 560
         tryVerify(function () { return page.grid.cellHeight < page.grid.height })
         hold(page.grid, Qt.Key_Down, 8)
         verify(page.grid.contentY > 0)
@@ -602,7 +619,7 @@ TestCase {
         var box = findChild(panel, "morePanel")
         verify(Math.abs(box.x + box.width / 2 - panel.width / 2) < 1 && Math.abs(box.y + box.height / 2 - panel.height / 2) < 1)
         verify(box.x > 0 && box.y > 0)
-        compare(panel.items.map(function (i) { return i.key }).filter(function (k) { return ["show", "search", "sort", "genre", "decade", "players", "region", "developer", "clear"].indexOf(k) < 0 }).length, 0)
+        compare(panel.items.map(function (i) { return i.key }).filter(function (k) { return ["show", "search", "sort", "platform", "genre", "decade", "players", "region", "developer", "clear"].indexOf(k) < 0 }).length, 0)
         compare(panel.items[0].key, "show")
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/filtry_okno_" + data.tag + ".png") }
         if (data.tv) {  // 7-34: szukanie z pada; klawiatura pisze, START kończy
@@ -624,18 +641,18 @@ TestCase {
             AppState.library.search = ""
             panel.current = 1
         }
-        key(Qt.Key_Down); key(Qt.Key_Down); key(Qt.Key_Return)  // Gatunek
+        key(Qt.Key_Down); key(Qt.Key_Down); key(Qt.Key_Down); key(Qt.Key_Return)  // Gatunek
         compare(panel.facet, "genre")
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/filtry_" + data.tag + ".png") }
         key(Qt.Key_Escape)                                // B: poziom wyżej, panel zostaje
         compare(panel.facet, "")
         verify(page.filterOpen)
-        compare(panel.current, data.tv ? 3 : 2)
+        compare(panel.current, data.tv ? 4 : 3)
         key(Qt.Key_Return); key(Qt.Key_Down); key(Qt.Key_Return)
         compare(AppState.library.genre, "action")
         compare(AppState.library.count, 10)
-        compare(panel.current, data.tv ? 3 : 2)
-        compare(panel.items[data.tv ? 3 : 2].value, "Akcja")
+        compare(panel.current, data.tv ? 4 : 3)
+        compare(panel.items[data.tv ? 4 : 3].value, "Akcja")
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/filtry_lista_" + data.tag + ".png") }
         key(Qt.Key_Escape)
         tryVerify(function () { return !page.filterOpen })
@@ -871,14 +888,13 @@ TestCase {
         key(Qt.Key_Escape)
         tryVerify(function () { return screen().item.systems !== undefined })
         var page = screen().item
-        key(Qt.Key_Escape)
-        compare(page.systems.count, 6)
+        compare(page.systems.count, 8)
         compare(page.systems.currentIndex, 0)
         // 8-87: każda pozycja ma własne logo.
         var picture = findChild(page.systems.currentItem, "platformLogo")
         compare(picture.source.toString(), "qrc:/emustart/menu/all.png")
         tryCompare(picture, "status", Image.Ready)
-        key(Qt.Key_Right)
+        for (var n = AppState.navigation.rowOf("fam:pc"); n > 0; --n) key(Qt.Key_Right)
         compare(AppState.navigation.keyAt(page.systems.currentIndex), "fam:pc")
         picture = findChild(page.systems.currentItem, "platformLogo")
         compare(picture.source.toString(), "qrc:/emustart/menu/pc.png")
@@ -890,7 +906,7 @@ TestCase {
         }
         key(Qt.Key_Return)
         // 8-84: w kategorii każda pozycja ma swój napis, nie powtórzone logo kategorii.
-        for (const [entry, name] of [["fam:pc", "pc-all"], ["fav:fam:pc", "pc-favorites"]]) {
+        for (const [entry, name] of [["fam:pc", "pc-all"]]) {
             page.systems.currentIndex = AppState.navigation.rowOf(entry)
             compare(findChild(page.systems.currentItem, "platformLogo").source.toString(), "qrc:/emustart/menu/" + name + ".png")
         }
@@ -929,7 +945,7 @@ TestCase {
     // 8-87: każda pozycja menu ma swoje logo w programie (literówka w nazwie dałaby puste miejsce).
     function test_menu_logos_load() {
         var names = ["all", "favorites", "series", "collections"]
-        for (const f of ["pc", "console", "computer", "arcade"]) names = names.concat([f, f + "-all", f + "-favorites", f + "-series"])
+        for (const f of ["pc", "console", "computer", "arcade"]) names = names.concat([f, f + "-all"])
         for (const n of names) {
             var image = createTemporaryQmlObject('import QtQuick; Image { source: "qrc:/emustart/menu/' + n + '.png" }', tc)
             compare(image.status, Image.Ready, n)
@@ -949,7 +965,6 @@ TestCase {
         compare(win.visibility, Window.Windowed)
         key(Qt.Key_Escape)
         tryVerify(function () { return screen().item.systems !== undefined && screen().item.systems.activeFocus })
-        key(Qt.Key_Escape)
         compare(AppState.navigation.depth, 0)
         key(Qt.Key_Escape)
         tryVerify(function () { return win.exitOpen })
@@ -1115,7 +1130,7 @@ TestCase {
         compare(throughSettings().flow.currentIndex, 40)
         key(Qt.Key_Right)
         compare(throughSettings().flow.currentIndex, 41)
-        key(Qt.Key_PageDown); key(Qt.Key_PageDown)  // serie: kafelek nie ma identyfikatora gry
+        key(Qt.Key_PageDown)  // serie: kafelek nie ma identyfikatora gry
         key(Qt.Key_Right)
         compare(screen().item.current.title, "Kraina")
         compare(throughSettings().current.title, "Kraina")
@@ -1175,7 +1190,7 @@ TestCase {
         win.width = 1920; win.height = 1080
         compare(AppState.sources.keyAt(1), "grp:series")
         compare(AppState.sources.keyAt(2), "grp:collections")
-        key(Qt.Key_PageDown); key(Qt.Key_PageDown)
+        key(Qt.Key_PageDown)
         var page = screen().item
         var lib = AppState.library
         compare(lib.count, 3)  // „Gra SNES”, „Kraina”, „Saga”
@@ -1332,13 +1347,14 @@ TestCase {
         compare(lib.count, 1)
         compare(lib.get(0).system, "4 gry")
         Samples.showGroups(false)
-        compare(lib.filter, "")
+        compare(lib.filter, "grp:collections")  // menu stoi w miejscu (8-93)
+        lib.filter = ""
         tryVerify(function () { return page.grid.itemAtIndex(0) !== null })
         verify(!page.grid.itemAtIndex(0).children[0].badge)
     }
 
     // 8-71: ulubione mają w opcjach tylko eksport; start dopiero po pokazaniu rozmiaru.
-    Component { id: favoritesMenu; PlatformMenu { width: 1280; height: 720; platform: "fav:all"; label: "Ulubione" } }
+    Component { id: favoritesMenu; PlatformMenu { width: 1280; height: 720; platform: "fav:"; label: "Ulubione" } }
     function test_favorites_export_menu() {
         var page = favoritesMenu.createObject(tc)
         var menu = findChild(page, "platformMenu")
@@ -1370,7 +1386,6 @@ TestCase {
         var page = screen().item
         key(Qt.Key_F2)  // „Wszystkie”: to nie platforma, więc bez opcji
         verify(!page.optionsOpen)
-        key(Qt.Key_Escape)
         page.systems.currentIndex = AppState.navigation.rowOf("fam:console")
         key(Qt.Key_Return)
         page.systems.currentIndex = AppState.navigation.rowOf("sys:snes")
