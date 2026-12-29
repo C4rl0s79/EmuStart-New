@@ -1243,8 +1243,11 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
         backup_ = items;
         emit backupChanged();
     } else if (name == QStringLiteral("listen")) {
-        listen_ = items.value(0).toMap();
-        emit listenChanged();
+        // Odświeżane co 2 s: bez zmiany nie ma sygnału, bo formularz adresu wróciłby do obecnych wartości.
+        if (const QVariantMap now = items.value(0).toMap(); now != listen_) {
+            listen_ = now;
+            emit listenChanged();
+        }
     } else if (name == QStringLiteral("update")) {
         update_ = items.value(0).toMap();
         emit updateChanged();
@@ -1756,9 +1759,13 @@ void AdminState::deleteIgdbKey() {
     }
     post(
         [c = core_, set] {
+            AdminResult<void> r{};
             for (const N n : set) {
-                c->act(c->client_->delete_secret(n), {"secrets"});
+                if (r = c->client_->delete_secret(n); !r) {
+                    break;  // błąd zostaje na ekranie, a po zerwanym połączeniu nie ma już klienta
+                }
             }
+            c->act(r, {"secrets"});
         },
         QStringLiteral("deleteIgdbKey"));
 }

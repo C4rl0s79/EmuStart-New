@@ -46,6 +46,17 @@ Item {
             return page
         }
 
+        // 8-99: platforma, której nie ma teraz na liście (praca bez serwera), pozostaje ukryta.
+        function test_hidden_systems_not_listed_stay_hidden() {
+            var keys = AppState.systems.map(function (s) { return s.key })
+            verify(keys.length > 1)
+            AppState.setSetting("library.hidden", "sys:nieobecny," + keys[0])
+            AppState.showSystems(keys)
+            compare(AppState.settings.hidden, "sys:nieobecny")
+            AppState.showSystems(keys.slice(1))
+            compare(AppState.settings.hidden, "sys:nieobecny," + keys[0])
+        }
+
         // 6d-1: wybór gracza i PIN samą klawiaturą; dział „Gracz” zależy od liczby graczy i PIN-u.
         function test_players() {
             AppState.setPlayers([{id: 1, name: "ala", pin: false, last: false}, {id: 2, name: "", pin: true, last: true}])

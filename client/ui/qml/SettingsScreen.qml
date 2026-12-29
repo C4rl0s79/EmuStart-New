@@ -234,8 +234,7 @@ FocusScope {
         apply(o, o.values[(o.index + step + o.values.length) % o.values.length][0])
     }
     function saveSystems(shown) {
-        AppState.setSetting("library.hidden", AppState.systems.map(function (s) { return s.key })
-                            .filter(function (k) { return shown.indexOf(k) < 0 }).join(","))
+        AppState.showSystems(shown)
         choosingSystems = false
     }
     function letter(name) {

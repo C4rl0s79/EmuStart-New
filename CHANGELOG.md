@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-99 — Cztery poprawki okien
+
+- Po zamknięciu emulatora otwartego bez gry znika napis „Emulator otwarty”. Dotąd zostawał, a na stronach gier zamiast GRAJ był przycisk ANULUJ.
+- „Widoczne systemy” zapisane bez połączenia z serwerem nie odkrywają platform, których w tej chwili nie ma na liście.
+- Panel: wpisywany adres i port serwera nie cofa się przy odświeżaniu listy co 2 sekundy.
+- Panel: usuwanie klucza IGDB zatrzymuje się na pierwszym błędzie i go pokazuje. Zerwane połączenie nie zamyka już panelu.
+- Bez zmian: wygląd okien, zapisane ustawienia, klucze i adres serwera.
+
+Zakres systemowy: sprawdzone wszystkie zadania gracza na pierwszym planie, wszystkie miejsca zapisujące ukryte platformy, formularze panelu odświeżane w tle i polecenia panelu złożone z kilku kroków.
+
+Poprzednie wersje: przeczytane `lumen/src/renderer/src/components/GameOptions.tsx` i `lumen/engine/emustart/srvadmin.py` z EmustartNXT; szukane ukrywanie platform, emulator bez gry i usuwanie klucza IGDB.
+- przeniesione: nic, brak odpowiednika tych okien (port był tylko pokazywany, a ustawienia emulatora otwierały listę w programie)
+- pominięte: nic
+
+U innych użytkowników: działa tak samo na każdym komputerze; zapisane ustawienia zostają.
+
 ### Plan: 8-98 — Skan folderów z grami niczego sam nie usuwa
 
 Gdy folder z grami był chwilowo pusty, na przykład przy odłączonym dysku, skan usuwał z listy jego gry razem z wyborami wersji graczy.

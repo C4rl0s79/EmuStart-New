@@ -771,6 +771,9 @@ TestCase {
         findChild(win.contentItem, "listenPort").text = "99999"
         verify(!save.visible)
         findChild(win.contentItem, "listenPort").text = "9443"
+        // 8-99: odświeżenie bez zmian nie kasuje wpisywanego adresu.
+        AdminState.setSection("listen", [{address: "127.0.0.1", port: 8443, localOnly: true, addresses: ["127.0.0.1", "192.168.1.10"]}])
+        compare(findChild(win.contentItem, "listenPort").text, "9443")
         save.activated()
         if (Samples.shotDir() !== "") grabImage(win.contentItem).save(Samples.shotDir() + "/panel_adres.png")
         confirmAsk(AdminState.lastAction)
