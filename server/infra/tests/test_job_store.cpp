@@ -260,6 +260,25 @@ TEST_CASE("JobStore: pause, resume i retry tylko z dozwolonych stanow; lista z f
     CHECK(store.list(ServerJobState::failed, std::nullopt, 10).value().empty());
 }
 
+TEST_CASE("8-103: start wznawia wstrzymane, retry nie tworzy drugiego aktywnego zadania", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    const Id old = store.enqueue(ServerJobKind::rom_index, "", 0, 0, 0).value();
+    REQUIRE(store.claim_due(1).value().has_value());
+    REQUIRE(store.fail(old, "zly", true, 1).value());
+    const Id planned = store.enqueue(ServerJobKind::rom_index, "", 0, 90'000, 2).value();
+    REQUIRE(planned != old);
+    CHECK(store.retry(old, 10).value());
+    CHECK(state_of(store, old) == ServerJobState::failed);
+    CHECK(store.find(planned).value()->next_run_at == 10);
+
+    REQUIRE(store.pause(planned, 11).value());
+    CHECK(store.run_now(planned, 12).value() == false);
+    CHECK(store.start(planned, 12).value());
+    CHECK(state_of(store, planned) == ServerJobState::queued);
+    CHECK(store.start(old, 12).value() == false);
+}
+
 TEST_CASE("JobStore: zadanie wstrzymane w trakcie paczki zostaje wstrzymane", "[fast][jobs]") {
     Database db = migrated();
     JobStore store(db);

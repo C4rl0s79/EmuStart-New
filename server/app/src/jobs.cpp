@@ -7,6 +7,7 @@
 #include <exception>
 #include <format>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <utility>
 
@@ -59,7 +60,35 @@ void log_step(const infra::JobRecord& job, const JobStep& step, std::int64_t ms)
 
 }  // namespace
 
+infra::DbResult<std::set<std::string, std::less<>>> JobContext::done_items() {
+    auto text = checkpoint("items");
+    if (!text) {
+        return std::unexpected(std::move(text.error()));
+    }
+    std::set<std::string, std::less<>> out;
+    std::istringstream in(text->value_or(std::string{}));
+    for (std::string line; std::getline(in, line);) {
+        out.insert(std::move(line));
+    }
+    return out;
+}
+
+infra::DbResult<void> JobContext::set_done_items(const std::set<std::string, std::less<>>& items) {
+    std::string text;
+    for (const std::string& item : items) {
+        text += item;
+        text += '\n';
+    }
+    return set_checkpoint("items", text);
+}
+
 infra::DbResult<std::optional<infra::JobRecord>> JobExecutor::run_one(domain::UnixMs now) {
+    if (stuck_) {  // pętla jest jedna: żadne zadanie teraz nie pracuje
+        if (auto freed = store_->recover_running(now); !freed) {
+            return std::unexpected(std::move(freed.error()));
+        }
+        stuck_ = false;
+    }
     auto claimed = store_->claim_due(now);
     if (!claimed || !*claimed) {
         return claimed;
@@ -91,6 +120,7 @@ infra::DbResult<std::optional<infra::JobRecord>> JobExecutor::run_one(domain::Un
             break;
     }
     if (!applied) {
+        stuck_ = true;
         return std::unexpected(std::move(applied.error()));
     }
     auto after = store_->find(job.id);

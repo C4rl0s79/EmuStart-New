@@ -183,6 +183,14 @@ DbResult<bool> JobStore::run_now(Id id, UnixMs now) {
     return changed_one(*db_, s);
 }
 
+DbResult<bool> JobStore::start(Id id, UnixMs now) {
+    auto resumed = resume(id, now);
+    if (!resumed || *resumed) {
+        return resumed;
+    }
+    return run_now(id, now);
+}
+
 DbResult<void> JobStore::raise_priority(Id id, int priority) {
     auto s = db_->prepare(
         "UPDATE jobs SET priority = ?2 WHERE id = ?1 AND priority < ?2 "
@@ -472,13 +480,29 @@ DbResult<bool> JobStore::resume(Id id, UnixMs now) {
 }
 
 DbResult<bool> JobStore::retry(Id id, UnixMs now) {
-    auto s = db_->prepare(
-        "UPDATE jobs SET state = 'queued', attempts = 0, error = NULL, next_run_at = ?2, updated_at = ?2 "
-        "WHERE id = ?1 AND state = 'failed'");
-    ES_TRY(s);
-    ES_TRY(s->bind_int(1, id));
-    ES_TRY(s->bind_int(2, now));
-    return changed_one(*db_, s);
+    auto tx = db_->begin();
+    ES_TRY(tx);
+    auto job = find(id);
+    ES_TRY(job);
+    if (!*job || (*job)->state != api::ServerJobState::failed) {
+        return false;
+    }
+    // To samo zadanie już czeka albo trwa (np. dodał je harmonogram): rusza ono, bez drugiego obok.
+    auto other = active((*job)->kind, (*job)->target);
+    ES_TRY(other);
+    if (*other) {
+        ES_TRY(start((*other)->id, now));
+    } else {
+        auto s = db_->prepare(
+            "UPDATE jobs SET state = 'queued', attempts = 0, error = NULL, next_run_at = ?2, updated_at = ?2 "
+            "WHERE id = ?1");
+        ES_TRY(s);
+        ES_TRY(s->bind_int(1, id));
+        ES_TRY(s->bind_int(2, now));
+        ES_TRY(run(s));
+    }
+    ES_TRY(tx->commit());
+    return true;
 }
 
 DbResult<bool> JobStore::any_started(std::span<const api::ServerJobKind> kinds, UnixMs now) {

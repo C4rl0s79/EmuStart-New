@@ -8,6 +8,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace es::srv::app;
 using namespace es::srv::infra;
@@ -156,4 +157,50 @@ TEST_CASE("JobExecutor 5d-4: activity pokazuje biezacy krok (rodzaj, cel, faza, 
     CHECK(at_start->phase == "delete");
     CHECK(at_start->done == 1);
     CHECK(at_start->total == 2);
+}
+
+TEST_CASE("8-103: krok, ktorego wyniku nie dalo sie zapisac, rusza ponownie bez restartu", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    JobExecutor exec(store);
+    int calls = 0;
+    exec.on(ServerJobKind::rom_index, [&calls](JobContext&) {
+        ++calls;
+        return JobStep{JobOutcome::done, {}};
+    });
+    const Id id = store.enqueue(ServerJobKind::rom_index, "", 0, 0, 0).value();
+    REQUIRE(db.execute("CREATE TRIGGER pelny_dysk BEFORE UPDATE ON jobs WHEN NEW.state = 'completed' "
+                       "BEGIN SELECT RAISE(ABORT, 'pelny dysk'); END")
+                .has_value());
+    CHECK_FALSE(exec.run_one(1).has_value());
+    CHECK(store.find(id).value()->state == ServerJobState::running);
+    REQUIRE(db.execute("DROP TRIGGER pelny_dysk").has_value());
+    CHECK(exec.run_one(2).value().value().state == ServerJobState::completed);
+    CHECK(calls == 2);
+}
+
+TEST_CASE("8-103: pozycje zadania pamietane po nazwie", "[fast][jobs]") {
+    Database db = migrated();
+    JobStore store(db);
+    JobExecutor exec(store);
+    std::vector<std::string> list{"1", "2", "3"};
+    std::vector<std::string> seen;
+    exec.on(ServerJobKind::rom_index, [&](JobContext& ctx) {
+        auto done = ctx.done_items().value();
+        for (const std::string& item : list) {
+            if (!done.contains(item)) {
+                seen.push_back(item);
+                done.insert(item);
+                REQUIRE(ctx.set_done_items(done).has_value());
+                return JobStep{JobOutcome::more, {}};
+            }
+        }
+        return JobStep{JobOutcome::done, {}};
+    });
+    REQUIRE(store.enqueue(ServerJobKind::rom_index, "", 0, 0, 0).has_value());
+    REQUIRE(exec.run_one(1).has_value());
+    list = {"0", "2", "3"};  // pierwsza zrobiona zniknęła, doszła nowa
+    while (exec.run_one(2).value().value().state != ServerJobState::completed) {
+    }
+    CHECK(seen == std::vector<std::string>{"1", "0", "2", "3"});
 }

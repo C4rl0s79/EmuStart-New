@@ -56,6 +56,8 @@ public:
     // Ręczne zlecenie: zadanie `queued`/`retry_wait` zaplanowane na później przesunięte na `now`; inne stany
     // bez zmian.
     [[nodiscard]] DbResult<bool> run_now(domain::Id id, domain::UnixMs now);
+    // Ręczne „uruchom teraz”: jak `run_now`, a wstrzymane wznawia.
+    [[nodiscard]] DbResult<bool> start(domain::Id id, domain::UnixMs now);
     // Raise an active job priority without lowering an already explicit request.
     [[nodiscard]] DbResult<void> raise_priority(domain::Id id, int priority);
     // Zbiorcze zakolejkowanie listy celów w jednej transakcji (deduplikacja + raise_priority + run_now).

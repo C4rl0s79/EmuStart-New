@@ -168,8 +168,7 @@ app::AdminResult<void> EmulatorAdmin::approve(std::string_view emulator_id, std:
     if (r->sha256 != req.expected_sha256) {
         return err(ErrorCode::hash_mismatch);
     }
-    if (!set_state(release_id, "approved") ||
-        !jobs_->enqueue(api::ServerJobKind::emu_ingest, "", 0, now_(), now_()) ||
+    if (!set_state(release_id, "approved") || !queue(api::ServerJobKind::emu_ingest, "") ||
         !audit(actor, "emulator.approve", std::string(emulator_id) + " " + r->version)) {
         return err(ErrorCode::internal);
     }
@@ -233,6 +232,12 @@ app::AdminResult<void> EmulatorAdmin::revoke(std::string_view emulator_id, std::
     return {};
 }
 
+bool EmulatorAdmin::queue(api::ServerJobKind kind, std::string_view target, bool resume) {
+    const auto now = now_();
+    const auto id = jobs_->enqueue(kind, target, 0, now, now);
+    return id && (resume ? jobs_->start(*id, now) : jobs_->run_now(*id, now)).has_value();
+}
+
 app::AdminResult<void> EmulatorAdmin::update_core(std::string_view core, std::string_view actor) {
     const auto items = needed_items(*db_, *catalog_);
     if (!items) {
@@ -242,7 +247,7 @@ app::AdminResult<void> EmulatorAdmin::update_core(std::string_view core, std::st
         return err(ErrorCode::not_found);
     }
     const std::string target = "core:" + std::string(core);
-    if (!jobs_->enqueue(api::ServerJobKind::emu_check, target, 0, now_(), now_()) ||
+    if (!queue(api::ServerJobKind::emu_check, target, true) ||
         !audit(actor, "emulator.update_core", target)) {
         return err(ErrorCode::internal);
     }
@@ -268,7 +273,7 @@ app::AdminResult<void> EmulatorAdmin::set_default(std::string_view system_id,
     // Sam wybrany emulator: trwające sprawdzanie wszystkich mogło już minąć jego miejsce. Rdzenie są zawsze
     // na liście.
     const std::string target = choice && !choice->core ? choice->emulator : std::string();
-    if ((choice && !jobs_->enqueue(api::ServerJobKind::emu_check, target, 0, now_(), now_())) ||
+    if ((choice && !queue(api::ServerJobKind::emu_check, target)) ||
         !audit(actor, "emulator.set_default", detail)) {
         return err(ErrorCode::internal);
     }
@@ -288,7 +293,7 @@ app::AdminResult<void> EmulatorAdmin::scan(std::string_view system_id, std::stri
         return err(ErrorCode::not_found);
     }
     const std::string target = std::string(kSystemScanTarget) + std::string(system_id);
-    if (!jobs_->enqueue(api::ServerJobKind::rom_index, target, 0, now_(), now_()) ||
+    if (!queue(api::ServerJobKind::rom_index, target, true) ||
         !audit(actor, "library.scan_system", std::string(system_id))) {
         return err(ErrorCode::internal);
     }
@@ -346,8 +351,7 @@ app::AdminResult<void> EmulatorAdmin::set_bios(const api::GogExtrasFolder& req, 
         }
         path = common::utf8_of(*dir);
     }
-    if (!set_bios_folder(*db_, path) ||
-        !jobs_->enqueue(api::ServerJobKind::emu_ingest, "", 0, now_(), now_()) ||
+    if (!set_bios_folder(*db_, path) || !queue(api::ServerJobKind::emu_ingest, "") ||
         !audit(actor, "bios.folder", path ? "set" : "cleared")) {
         return err(ErrorCode::internal);
     }

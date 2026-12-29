@@ -59,6 +59,8 @@ public:
     [[nodiscard]] app::AdminResult<void> set_bios(const api::GogExtrasFolder& req, std::string_view actor);
 
 private:
+    // Zadanie od razu; `resume` = przycisk uruchamiający: także wstrzymane.
+    [[nodiscard]] bool queue(api::ServerJobKind kind, std::string_view target, bool resume = false);
     struct Release {
         std::string version;
         std::string state;

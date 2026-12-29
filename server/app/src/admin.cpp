@@ -403,7 +403,7 @@ AdminResult<JobStarted> AdminService::start_job(const api::JobCreate& req, std::
         return err(ErrorCode::internal);
     }
     // Zadanie zaplanowane na później (np. dobowy przegląd) rusza od razu, a nie „kiedyś”.
-    if (!created && !jobs_->run_now(*id, now)) {
+    if (!created && !jobs_->start(*id, now)) {
         return err(ErrorCode::internal);
     }
     auto j = job(*id);
@@ -447,7 +447,7 @@ AdminResult<api::Job> AdminService::job_action(Id job_id, api::ServerJobAction a
             done = jobs_->retry(job_id, now);
             break;
         case api::ServerJobAction::start:
-            done = jobs_->run_now(job_id, now);
+            done = jobs_->start(job_id, now);
             break;
     }
     if (!done) {
@@ -654,7 +654,8 @@ AdminResult<void> AdminService::set_gog_extra_decision(std::string_view product_
     }
     if (*product && (*product)->current_build_id) {  // niepobrana gra: decyzja czeka na pierwsze pobranie
         const UnixMs now = now_();
-        if (!jobs_->enqueue(api::ServerJobKind::gog_ingest, std::string(product_id), 0, now, now)) {
+        const auto id = jobs_->enqueue(api::ServerJobKind::gog_ingest, std::string(product_id), 0, now, now);
+        if (!id || !jobs_->run_now(*id, now)) {
             return err(ErrorCode::internal);
         }
     }
@@ -800,8 +801,9 @@ AdminResult<api::JobsCreated> AdminService::scan_library_root(Id root_id, std::s
     const UnixMs now = now_();
     const std::string target = (forget_missing ? "missing:" : "") + std::to_string(root_id);
     const auto id = jobs_->enqueue(api::ServerJobKind::rom_index, target, 0, now, now);
-    if (!id || !audit(actor, forget_missing ? "library_root.forget_missing" : "library_root.scan",
-                      std::nullopt, std::nullopt, std::to_string(root_id))) {
+    if (!id || !jobs_->start(*id, now) ||
+        !audit(actor, forget_missing ? "library_root.forget_missing" : "library_root.scan", std::nullopt,
+               std::nullopt, std::to_string(root_id))) {
         return err(ErrorCode::internal);
     }
     return api::JobsCreated{{*id}};
