@@ -5,7 +5,7 @@ umożliwi bez przenoszenia zapisów. Źródło: EmustartNXT (`savebundles.py`, `
 
 ## Układ
 
-`<root>/saves/konto_<login>/<rodzina>/<rdzeń|_>/<save_key>/`, stany w podfolderze `states/`.
+`<root>/saves/gracz_<serwer>_<id>/<rodzina>/<rdzeń|_>/<save_key>/`, stany w podfolderze `states/`.
 
 - **Folder należy do jednej gry.** NXT trzymał zapisy wszystkich gier razem i rozpoznawał je po nazwach; stąd osobne reguły
   dla Flycast (karta nazwana od ID płyty), WHDLoad i FBNeo. Tutaj wszystko w folderze jest zapisem tej gry, poza
@@ -15,7 +15,9 @@ umożliwi bez przenoszenia zapisów. Źródło: EmustartNXT (`savebundles.py`, `
   przebudowie bazy oraz gdy plik zniknie ze skanu i wróci. Nazwa gry też nie: tytuły z automatów zależą od pobranych list.
   Przeniesienie albo zmiana nazwy pliku ROM na serwerze daje nowy, pusty folder; stary zostaje na dysku.
 - **Konto w ścieżce.** Zapisy innego konta na tym samym komputerze nie mieszają się ani nie trafią na cudze konto (błąd
-  naprawiony w NXT 0.47). Login, nie id, bo id zmienia się z bazą serwera.
+  naprawiony w NXT 0.47). Od 8-85 nazwa to początek identyfikatora serwera i id konta: login może się powtórzyć na innym
+  serwerze. Folder sprzed tej zmiany (`konto_<login>`) jest kopiowany i zostaje na dysku; plik `konto_<login>.przejety`
+  mówi, kto go przejął.
 
 - **Przy wyjściu** RetroArch zapisuje stan `.state.auto` z obrazkiem, jak PCSX2 i DuckStation. Nie wczytuje się sam.
 - **Szybkie zapisy RetroArcha** pilnuje klient: zapis na zajęty numer dostaje po grze wolny, a poprzedni wraca (`guard_states`,
@@ -23,7 +25,7 @@ umożliwi bez przenoszenia zapisów. Źródło: EmustartNXT (`savebundles.py`, `
 
 ## Ustawienia emulatorów (6d-3)
 
-`<root>/saves/konto_<login>/<rodzina>/_/ustawienia/` to kopia ustawień gracza, wymieniana jak zapisy, bez pytania przy konflikcie. Listę plików
+`<root>/saves/gracz_<serwer>_<id>/<rodzina>/_/ustawienia/` to kopia ustawień gracza, wymieniana jak zapisy, bez pytania przy konflikcie. Listę plików
 i wartości należących do komputera ma `emu_profile.cpp`. Stan po ostatniej grze i podmienione pliki leżą w
 `<root>/data/ustawienia-emulatorow/<rodzina>-<kanał>/`.
 
@@ -33,7 +35,7 @@ Zapisują tam, gdzie chce gra: w swoim folderze albo w folderach użytkownika Wi
 
 - Miejsca zna `client/ui/data/gog_saves.json` z ludusavi-manifest (MIT), po numerze produktu. Plik jest częścią klienta: serwer
   nie wskazuje folderów. Odświeża go `tools/gen_gog_saves.py`. Grze spoza spisu gracz może wskazać folder.
-- Paczka: `<root>/saves/konto_<login>/gog/_/<produkt>/<skrót reguły>/<ścieżka>`. Pliki leżą też u gry, bo można ją uruchomić poza
+- Paczka: `<root>/saves/gracz_<serwer>_<id>/gog/_/<produkt>/<skrót reguły>/<ścieżka>`. Pliki leżą też u gry, bo można ją uruchomić poza
   programem. `data/zapisy-gog/<produkt>.json` pamięta, czyje są i jakie były po ostatnim wyrównaniu.
 - Plik o treści z manifestu instalacji nie jest postępem gracza, więc instalacja i naprawa nie nadpisują zapisów.
 - Zastąpione pliki: 5 ostatnich kopii w `data/zapisy-gog/<produkt>/kopie`.

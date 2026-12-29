@@ -13,6 +13,7 @@ es_add_library(es_cli_app
     src/collections.cpp
   src/console_files.cpp
     src/save_states.cpp
+    src/save_owner.cpp
     src/save_sync.cpp
     src/series_art.cpp
     src/series_sync.cpp
@@ -75,6 +76,7 @@ es_add_library(es_cli_app
     tests/test_collections.cpp
     tests/test_console_files.cpp
     tests/test_save_states.cpp
+    tests/test_save_owner.cpp
     tests/test_save_sync.cpp
     tests/test_secret_vault.cpp
     tests/test_series_art.cpp

@@ -12,7 +12,7 @@ namespace es::cli::infra {
 
 namespace {
 
-constexpr std::array<db::Migration, 19> kMigrations{{
+constexpr std::array<db::Migration, 20> kMigrations{{
     {1, "schemat_klienta", &client_schema_0001_script},
     {2, "klucze_gier", &client_schema_0002_script},
     {3, "grafiki_dostawcow", &client_schema_0003_script},
@@ -32,6 +32,7 @@ constexpr std::array<db::Migration, 19> kMigrations{{
     {17, "producent, regiony i rozmiar gry", &client_schema_0017_script},
     {18, "lokalne grafiki i instalacje ROM", &client_schema_0018_script},
     {19, "opisy gier Steam", &client_schema_0019_script},
+    {20, "folder zapisow gracza", &client_schema_0020_script},
 }};
 
 template <class T>
@@ -323,6 +324,11 @@ std::string client_schema_0019_script() {
            "UPDATE series_search SET retry_at = -retry_at WHERE retry_at > 0 AND game LIKE 'steam:%';\n";
 }
 
+// 8-85: folder zapisów gracza w `saves/`; pusty = jeszcze stary `konto_<login>`.
+std::string client_schema_0020_script() {
+    return "ALTER TABLE accounts ADD COLUMN saves TEXT NOT NULL DEFAULT '';\n";
+}
+
 std::string client_schema_0018_script() {
     return R"sql(
 ALTER TABLE art_choice ADD COLUMN displayed_sha256 TEXT;
@@ -401,7 +407,10 @@ db::DbResult<void> LibraryCache::forget() {
           db::Sql(
               "DELETE FROM meta WHERE key IN ('art_rev', 'series_rev', 'collections_rev', 'releases_rev')"),
           // Wspólne dane gier i zapisy pozostałych graczy (6d-1) zostają.
-          db::Sql("DELETE FROM save_sync WHERE (SELECT count(*) FROM accounts) = 1 OR account = "
+          // Od 8-85 stan zapisów jest osobny dla serwera i konta, więc zostaje na powrót do nich.
+          db::Sql("UPDATE accounts SET saves = '' WHERE id = COALESCE((SELECT CAST(value AS INTEGER) FROM "
+                  "settings WHERE key = 'accounts.active'), 1)"),
+          db::Sql("DELETE FROM save_sync WHERE account = "
                   "(SELECT 'konto_' || replace(value, '.', '~') FROM settings WHERE key = 'save_account')"),
           db::Sql("DELETE FROM settings WHERE key IN ('save_account', 'account.languages', "
                   "'account.regions') OR (key LIKE 'offline_game:%' AND (SELECT count(*) FROM accounts) = 1 "

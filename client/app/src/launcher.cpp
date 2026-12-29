@@ -6,6 +6,7 @@
 #include "es/cli/app/gog_finalizer.hpp"
 #include "es/cli/app/gog_inno.hpp"
 #include "es/cli/app/rom_prepare.hpp"
+#include "es/cli/app/save_owner.hpp"
 #include "es/cli/app/save_swap.hpp"
 #include "es/cli/infra/process.hpp"
 #include "es/common/path.hpp"
@@ -22,6 +23,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 
 namespace es::cli::app {
 
@@ -41,11 +43,23 @@ constexpr std::string_view kSavesWait =
 constexpr std::string_view kSavesChanged =
     "Zapisy tej gry zmieniło też inne urządzenie; przy następnym uruchomieniu wybierzesz wersję.";
 
-// Przedrostek i `~`: login może być nazwą zastrzeżoną Windows albo kończyć się kropką.
-std::string account_folder(std::string login) {
-    std::ranges::replace(login, '.', '~');
-    return "konto_" + login;
-}
+// Kilka `Launcher`ów (wątki klienta) pyta o ten sam folder. Gra trzyma go od startu do wysłania zapisów, więc
+// w tym czasie nie wolno go przenieść.
+std::mutex account_mu;
+int playing = 0;
+
+struct Playing {
+    Playing() {
+        const std::lock_guard lock(account_mu);
+        ++playing;
+    }
+    Playing(const Playing&) = delete;
+    Playing& operator=(const Playing&) = delete;
+    ~Playing() {
+        const std::lock_guard lock(account_mu);
+        --playing;
+    }
+};
 
 std::int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -411,7 +425,7 @@ ClientResult<void> Launcher::keep_gog_saves(const std::string& package_id) {
     if ((*game)->saves.sets.empty()) {
         return {};
     }
-    if (collect_gog_saves((*game)->saves, account_folder(*account))) {
+    if (collect_gog_saves((*game)->saves, *account)) {
         return {};
     }
     const auto kept = set_aside_gog_saves((*game)->saves);
@@ -492,7 +506,8 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
     if (infra::running_under(dir)) {
         return fail(ClientErrc::protocol, "ta gra już działa; zamknij ją, zanim uruchomisz ją ponownie");
     }
-    const SaveGame mine{account_folder(std::move(*account)), "gog", "_", files.product};
+    const Playing lasts;
+    const SaveGame mine{std::move(*account), "gog", "_", files.product};
     shown("Sprawdzanie zapisów gry");
     const auto taken = collect_gog_saves(files, mine.account);
     if (!taken) {
@@ -633,19 +648,21 @@ std::optional<Launcher::RememberedGame> Launcher::remembered(const std::string& 
     return out;
 }
 
-ClientResult<std::string> Launcher::save_account() {
-    if (std::string login = session_->login(); !login.empty()) {
-        auto s = db_->prepare("INSERT OR REPLACE INTO settings(key, value) VALUES ('save_account', ?1)");
-        if (!s || !s->bind_text(1, login) || !s->step()) {
-            return fail(ClientErrc::storage, "baza klienta: konto zapisów");
-        }
-        return login;
+ClientResult<std::string> Launcher::save_account(const std::function<void(const std::string&)>& stage) {
+    const std::lock_guard lock(account_mu);
+    const SaveOwner owner{session_->identity().server_id, session_->user_id(), session_->login()};
+    if (owner.login.empty() || owner.user_id == 0 || !account_problem_.empty()) {
+        return known_save_folder(*db_);
     }
-    const auto saved = db_->query_text("SELECT value FROM settings WHERE key = 'save_account'");
-    if (!saved) {
-        return fail(ClientErrc::storage, "baza klienta: konto zapisów");
+    const fs::path& root = installer_->root_dir();
+    // Dziennik podmienionych zapisów (6c-4) wskazuje stary folder, więc najpierw one.
+    const bool idle = playing == 0 && !infra::running_under(root / "emulators") && leave_saves(root);
+    auto folder = own_save_folder(*db_, root, owner, idle, stage);
+    if (!folder && folder.error().code == ClientErrc::disk) {
+        account_problem_ = folder.error().message;  // do końca działania programu zostaje stary folder
+        return known_save_folder(*db_);
     }
-    return saved->value_or("");
+    return folder;
 }
 
 void Launcher::recover() {
@@ -728,7 +745,8 @@ ClientResult<void> Launcher::open_emulator(const std::string& package_id,
         return fail(ClientErrc::protocol,
                     "połącz się raz z serwerem, żeby ustawienia trafiły na właściwe konto");
     }
-    const std::string account = account_folder(*login);
+    const Playing lasts;
+    const std::string& account = *login;
     const fs::path root = installer_->root_dir();
     const fs::path work = root / "data" / "tmp" / "gra";
     std::error_code ec;
@@ -881,6 +899,7 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     if (!found_saves) {
         return std::unexpected(found_saves.error());
     }
+    const Playing lasts;
     const SaveGame& played_saves = *found_saves;
     if (!state.empty() && other_slot_shown(played_saves)) {
         return fail(ClientErrc::protocol, std::string(kOtherSlot));
@@ -1129,9 +1148,12 @@ ClientResult<void> Launcher::load_settings(const EmuProfile& emu, const std::str
     fs::path mine = dir(account);
     std::error_code ec;
     if (!fs::exists(mine, ec) && !ec) {
-        const auto first = db_->query_text("SELECT name FROM accounts ORDER BY id LIMIT 1");
+        const auto first = db_->query_text(
+            "SELECT CASE WHEN saves <> '' THEN saves WHEN name <> '' THEN 'konto_' || replace(name, '.', "
+            "'~') "
+            "ELSE '' END FROM accounts ORDER BY id LIMIT 1");
         if (first && *first && !(*first)->empty()) {
-            mine = dir(account_folder(**first));
+            mine = dir(**first);
         }
     }
     if (auto r = load_emu_profile(emu, mine, account); !r) {
@@ -1164,7 +1186,7 @@ ClientResult<std::vector<Launcher::EmuSettings>> Launcher::emu_settings() {
     if (login->empty()) {
         return out;
     }
-    const std::string account = account_folder(std::move(*login));
+    const std::string& account = *login;
     const fs::path all = SaveSync::dir_of(installer_->root_dir(), settings_of(account, "_"))
                              .parent_path()
                              .parent_path()
@@ -1194,7 +1216,7 @@ ClientResult<void> Launcher::restore_emu_settings(const std::string& family, std
     if (!login || login->empty() || !has_emu_profile(family)) {
         return login ? fail(ClientErrc::protocol, "nie ma takich ustawień") : std::unexpected(login.error());
     }
-    const std::string account = account_folder(std::move(*login));
+    const std::string& account = *login;
     if (auto r =
             saves_.restore_version(root, settings_of(account, family), api::SaveKind::saves, version, {});
         !r) {
@@ -1218,8 +1240,7 @@ ClientResult<SaveGame> Launcher::save_game(const api::RuntimeResolution& runtime
     if (account->empty()) {
         return fail(ClientErrc::protocol, "połącz się raz z serwerem, żeby zapisy trafiły na właściwe konto");
     }
-    SaveGame out{account_folder(std::move(*account)),
-                 std::string(api::to_string(runtime.launch_profile.family)), "_",
+    SaveGame out{std::move(*account), std::string(api::to_string(runtime.launch_profile.family)), "_",
                  runtime.launch_profile.save_key};
     if (runtime.core) {
         const auto core = installer_->installed(*runtime.core);
@@ -1344,11 +1365,15 @@ ClientResult<SaveCatchUp> Launcher::upload_saves(const std::function<void(const 
     if (auto r = leave_saves(installer_->root_dir()); !r) {  // po awarii w trakcie gry
         return fail(ClientErrc::disk, r.error());
     }
-    auto account = save_account();
+    auto account = save_account(stage);
     if (!account || account->empty()) {
         return account ? ClientResult<SaveCatchUp>{} : std::unexpected(std::move(account.error()));
     }
-    return saves_.catch_up(installer_->root_dir(), account_folder(std::move(*account)), stage);
+    auto sent = saves_.catch_up(installer_->root_dir(), *account, stage);
+    if (sent && !account_problem_.empty()) {
+        return fail(ClientErrc::disk, "zapisy gier zostały w starym folderze: " + account_problem_);
+    }
+    return sent;
 }
 
 ClientResult<std::size_t> Launcher::upload_sessions() {

@@ -4,6 +4,7 @@
 #include "package_fixture.hpp"
 
 #include "es/cli/app/game_actions.hpp"
+#include "es/cli/app/save_owner.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/common/path.hpp"
 #include "es/srv/emu/rom_indexer.hpp"
@@ -463,8 +464,9 @@ TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze
     CHECK(c.db.query_text("SELECT core FROM save_locations").value() ==
           std::optional<std::string>("snes9x_libretro"));
     // Zapisy osobno dla konta i wersji gry, bez id z bazy serwera (ADR 0022).
-    const fs::path saves =
-        root / "saves/konto_alice/retroarch/snes9x_libretro" / v->runtime->launch_profile.save_key;
+    const fs::path saves = root / "saves" /
+                           app::save_folder({c.session.identity().server_id, c.session.user_id(), "alice"}) /
+                           "retroarch/snes9x_libretro" / v->runtime->launch_profile.save_key;
     CHECK(v->runtime->launch_profile.save_key.starts_with("snes_"));
     CHECK(fs::is_directory(saves / "states"));
     CHECK(c.db.query_text("SELECT value FROM settings WHERE key = 'save_account'").value() ==

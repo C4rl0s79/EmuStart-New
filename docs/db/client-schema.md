@@ -25,7 +25,7 @@ Nowa tabela wymaga decyzji: gracz (wpis w `accounts.cpp`) albo urządzenie.
 
 ```
 setting_pending(key TEXT PK) WITHOUT ROWID              -- zmienione ustawienia gracza czekające na /me/settings (6d-2)
-accounts(id INTEGER PK, name TEXT)                     -- gracze na tym komputerze; name = login, pusty przed pierwszym połączeniem
+accounts(id INTEGER PK, name TEXT, saves TEXT)                     -- gracze na tym komputerze; name = login, pusty przed pierwszym połączeniem; saves = folder w `saves/` (8-85), pusty = jeszcze `konto_<login>`
 server(id INTEGER PK CHECK(id=1), server_id TEXT, device_id INTEGER,
        spki_sha256 BLOB,                               -- pin z kodu lub QR rejestracji (`enroll_uri.fp`), nie z GET /info (C-12)
        urls_json TEXT)                                 -- adresy w kolejności prób: LAN, Tailscale, publiczny (ADR 0007)

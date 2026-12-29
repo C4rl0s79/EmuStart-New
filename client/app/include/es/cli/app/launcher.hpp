@@ -156,9 +156,9 @@ public:
     };
     [[nodiscard]] ClientResult<void> remember(const std::string& game_id, const RememberedGame& game);
     [[nodiscard]] std::optional<RememberedGame> remembered(const std::string& game_id);
-    // Konto, do którego należą zapisy (ADR 0022), zapamiętane na grę bez połączenia. Puste = jeszcze
-    // nieznane.
-    [[nodiscard]] ClientResult<std::string> save_account();
+    // Folder gracza w `saves/` (ADR 0022), zapamiętany na grę bez połączenia. Pusty = jeszcze nieznany.
+    [[nodiscard]] ClientResult<std::string> save_account(
+        const std::function<void(const std::string&)>& stage = {});
     // Po awarii w trakcie gry: przywraca ustawienia emulatora zmienione na jej czas.
     void recover();
     // Program rozpakowujący archiwa; domyślnie `es-extract.exe` obok klienta.
@@ -205,6 +205,7 @@ private:
     db::Database* db_;
     infra::PlayLog log_;
     SaveSync saves_;
+    std::string account_problem_;    // dlaczego zapisy zostały w starym folderze (8-85)
     std::optional<SaveGame> shown_;  // ostatnio pokazany ekran zapisów
     GameMenu menu_;
     std::function<bool()> stopping_;

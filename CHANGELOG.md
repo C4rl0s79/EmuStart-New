@@ -5,6 +5,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-85 — Zapisy gier osobno dla każdego serwera i gracza
+
+Folder zapisów na komputerze nosił nazwę loginu. Dwa serwery z takim samym loginem dzieliły więc jeden folder i jeden stan synchronizacji.
+
+- Zapisy, stany i ustawienia emulatorów leżą w `saves/gracz_<serwer>_<id gracza>`. Nazwa pochodzi z identyfikatorów serwera i konta, a nie z loginu.
+- Dotychczasowy folder jest kopiowany przy pierwszym połączeniu z serwerem i zostaje na dysku jako kopia zapasowa. Postęp widać w zadaniu wysyłania zapisów.
+- Stary folder przejmuje tylko jeden gracz. Drugi gracz o tym samym loginie zaczyna od zapisów ze swojego serwera.
+- Przerwane kopiowanie zaczyna się od nowa. Nieudane zostawia grę na starym folderze, a program mówi dlaczego.
+- Bez połączenia gra używa ostatnio znanego folderu gracza.
+- Kopia powiązań grafik rozpoznaje właściciela po identyfikatorze konta.
+
+Zmiana nie dotyczy zapisów na serwerze, ich historii ani wyglądu ekranów.
+
+Zakres systemowy: sprawdzone wszystkie miejsca z nazwą właściciela zapisów: foldery, stan synchronizacji, wybrany slot, dzienniki zapisów GOG, ostatnie ustawienia emulatorów, ustawienia startowe nowego gracza, zmiana serwera i kopia grafik.
+
+Poprzednie wersje: przeczytane w `EmustartNXT` pliki `emustart/emustart/savesync.py` i `emustart/emustart/savemigrate.py`.
+
+- Osobny folder na konto i kopia przed podmianą: przeniesione wcześniej, tu zmienia się tylko nazwa folderu.
+- Łączenie zapisów zgodnych rdzeni z `savemigrate.py`: pominięte, nie dotyczy tej zmiany.
+- Rozróżnienie serwerów w nazwie folderu: nie było.
+
+U innych użytkowników: działa bez ustawień. Kopia zajmuje tyle miejsca, ile dotychczasowe zapisy.
+
 ### Plan: 8-84 — Klient bez IGDB, własne loga kategorii i serie w każdej kategorii
 
 Serwer pyta IGDB za wszystkich graczy, a klient nadal pytał sam tym samym kluczem. Razem przekraczały limit 4 zapytań na sekundę.

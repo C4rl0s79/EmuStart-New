@@ -97,7 +97,7 @@ private:
 
 // Jawna lista nie zawiera ustawień, tokenów urządzenia ani danych dostawców poza identyfikatorami.
 constexpr db::Sql kSnapshot[] = {
-    db::Sql("CREATE TABLE snapshot.scope(version INTEGER, server TEXT, login TEXT)"),
+    db::Sql("CREATE TABLE snapshot.scope(version INTEGER, server TEXT, user_id TEXT)"),
     db::Sql("CREATE TABLE snapshot.images AS SELECT * FROM main.images"),
     db::Sql("CREATE TABLE snapshot.art_choice AS SELECT * FROM main.art_choice"),
     db::Sql("CREATE TABLE snapshot.art_search AS SELECT * FROM main.art_search"),
@@ -111,7 +111,7 @@ constexpr db::Sql kRestore[] = {
     db::Sql("INSERT OR IGNORE INTO main.art_image SELECT * FROM snapshot.art_image")};
 
 db::DbResult<void> art_copy(db::Database& db, const fs::path& file, const std::string& server,
-                            const std::string& login, bool save) {
+                            const std::string& user, bool save) {
     {
         auto attach = db.prepare("ATTACH DATABASE ?1 AS snapshot");
         if (!attach || !attach->bind_text(1, common::utf8_of(file)) || !attach->step()) {
@@ -130,8 +130,8 @@ db::DbResult<void> art_copy(db::Database& db, const fs::path& file, const std::s
         if (auto r = run(db, kSnapshot); !r) {
             return r;
         }
-        auto scope = db.prepare("INSERT INTO snapshot.scope VALUES(1, ?1, ?2)");
-        if (!scope || !scope->bind_text(1, server) || !scope->bind_text(2, login) || !scope->step()) {
+        auto scope = db.prepare("INSERT INTO snapshot.scope VALUES(2, ?1, ?2)");
+        if (!scope || !scope->bind_text(1, server) || !scope->bind_text(2, user) || !scope->step()) {
             return refuse("nie można zapisać właściciela kopii grafik");
         }
     }
@@ -142,8 +142,8 @@ db::DbResult<void> art_copy(db::Database& db, const fs::path& file, const std::s
     if (!save) {
         {
             auto owner =
-                db.prepare("SELECT 1 FROM snapshot.scope WHERE version=1 AND server=?1 AND login=?2");
-            if (!owner || !owner->bind_text(1, server) || !owner->bind_text(2, login) ||
+                db.prepare("SELECT 1 FROM snapshot.scope WHERE version=2 AND server=?1 AND user_id=?2");
+            if (!owner || !owner->bind_text(1, server) || !owner->bind_text(2, user) ||
                 !owner->step().value_or(false)) {
                 return refuse("niezgodny właściciel lub wersja kopii grafik");
             }
@@ -161,8 +161,8 @@ db::DbResult<void> art_copy(db::Database& db, const fs::path& file, const std::s
 }  // namespace
 
 db::DbResult<void> backup_art(db::Database& db, const fs::path& folder, const std::string& server,
-                              const std::string& login) {
-    if (server.empty() || login.empty()) {
+                              const std::string& user) {
+    if (server.empty() || user.empty()) {
         return refuse("niepotwierdzony właściciel kopii grafik");
     }
     const auto temp = folder / "art-index.tmp";
@@ -173,7 +173,7 @@ db::DbResult<void> backup_art(db::Database& db, const fs::path& folder, const st
     if (ec) {
         return refuse("nie można przygotować kopii grafik");
     }
-    if (auto r = art_copy(db, temp, server, login, true); !r) {
+    if (auto r = art_copy(db, temp, server, user, true); !r) {
         return r;
     }
     if (fs::exists(current, ec)) {
@@ -189,8 +189,8 @@ db::DbResult<void> backup_art(db::Database& db, const fs::path& folder, const st
 }
 
 db::DbResult<void> restore_art(db::Database& db, const fs::path& folder, const std::string& server,
-                               const std::string& login) {
-    if (server.empty() || login.empty()) {
+                               const std::string& user) {
+    if (server.empty() || user.empty()) {
         return refuse("niepotwierdzony właściciel kopii grafik");
     }
     // Tylko utracona baza. Cofnięty wybór albo usunięty obraz nie może wrócić z poprzedniej generacji.
@@ -209,7 +209,7 @@ db::DbResult<void> restore_art(db::Database& db, const fs::path& folder, const s
         const auto file = folder / name;
         std::error_code ec;
         if (fs::is_regular_file(file, ec)) {
-            result = art_copy(db, file, server, login, false);
+            result = art_copy(db, file, server, user, false);
             if (result) {
                 break;
             }

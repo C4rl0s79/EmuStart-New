@@ -43,27 +43,27 @@ TEST_CASE("Grafiki: kopia metadanych po utracie bazy, zgodność konta i poprzed
                     .has_value());
         REQUIRE(db.execute("INSERT INTO art_image VALUES('steamgriddb','pierwszy','abc',0)").has_value());
         REQUIRE(db.execute("INSERT INTO settings VALUES('private','secret')").has_value());
-        REQUIRE(backup_art(db, dir.path, "A", "ala").has_value());
+        REQUIRE(backup_art(db, dir.path, "A", "1").has_value());
         REQUIRE(db.execute("UPDATE art_choice SET ref='drugi'").has_value());
-        REQUIRE(backup_art(db, dir.path, "A", "ala").has_value());
+        REQUIRE(backup_art(db, dir.path, "A", "1").has_value());
     }
     {
         auto copy = Database::open_read_only(dir.path / "art-index.sqlite").value();
         CHECK(text(copy, "SELECT count(*) FROM sqlite_master WHERE name='settings'") == "0");
     }
     auto restored = open_client_db(dir.path / "empty.sqlite").value();
-    CHECK_FALSE(restore_art(restored, dir.path, "B", "ala").has_value());
-    CHECK_FALSE(restore_art(restored, dir.path, "A", "ola").has_value());
+    CHECK_FALSE(restore_art(restored, dir.path, "B", "1").has_value());
+    CHECK_FALSE(restore_art(restored, dir.path, "A", "2").has_value());
     CHECK(text(restored, "SELECT count(*) FROM art_choice") == "0");
-    REQUIRE(restore_art(restored, dir.path, "A", "ala").has_value());
+    REQUIRE(restore_art(restored, dir.path, "A", "1").has_value());
     CHECK(text(restored, "SELECT ref || pending FROM art_choice") == "drugi1");
     CHECK(text(restored, "SELECT sha256 FROM art_image") == "abc");
     REQUIRE(restored.execute("DELETE FROM art_choice").has_value());
-    REQUIRE(restore_art(restored, dir.path, "A", "ala").has_value());
+    REQUIRE(restore_art(restored, dir.path, "A", "1").has_value());
     CHECK(text(restored, "SELECT count(*) FROM art_choice") == "0");
     std::ofstream(dir.path / "art-index.sqlite", std::ios::trunc) << "uszkodzona";
     auto fallback = open_client_db(dir.path / "fallback.sqlite").value();
-    REQUIRE(restore_art(fallback, dir.path, "A", "ala").has_value());
+    REQUIRE(restore_art(fallback, dir.path, "A", "1").has_value());
     CHECK(text(fallback, "SELECT ref FROM art_choice") == "pierwszy");
 }
 
