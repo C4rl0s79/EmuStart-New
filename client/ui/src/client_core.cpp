@@ -796,7 +796,7 @@ void ClientCore::startLibrarySync() {
             db::DbResult<void> restored;
             if (synced && !l.session->login().empty()) {
                 restored = infra::restore_art(l.back_db, folder, l.session->identity().server_id,
-                                              l.session->login());
+                                              std::to_string(l.session->user_id()));
             }
             return std::pair{std::move(synced), std::move(restored)};
         },
@@ -2307,7 +2307,8 @@ void ClientCore::backupArt() {
     ask(
         back_net_,
         [folder = client_root_->account_dir()](Link& l) {
-            return infra::backup_art(l.back_db, folder, l.session->identity().server_id, l.session->login());
+            return infra::backup_art(l.back_db, folder, l.session->identity().server_id,
+                                     std::to_string(l.session->user_id()));
         },
         [](const db::DbResult<void>& result) {
             if (!result) {
@@ -4366,7 +4367,9 @@ void ClientCore::syncSaves() {
             } else if (result->shown) {
                 emit jobFinished(sent.has_value(),
                                  sent ? QStringLiteral("Zapisy gier są na serwerze.")
-                                      : QStringLiteral("Zapisy gier wyślę po powrocie połączenia."));
+                                 : sent.error().code != app::ClientErrc::network
+                                     ? describe(sent.error())
+                                     : QStringLiteral("Zapisy gier wyślę po powrocie połączenia."));
             }
         };
         startJob({.work = work, .done = done, .background = true});

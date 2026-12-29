@@ -314,13 +314,14 @@ TEST_CASE("6c-5: zapis gry GOG idzie na serwer i wchodzi na drugim komputerze", 
     // Pliki innego gracza, których nie da się zabrać: gra nie rusza na cudzych zapisach.
     const fs::path journal = second.root.root / "data" / "zapisy-gog" / "7.json";
     std::string other = read_file(journal);
-    other.replace(other.find("konto_alice"), 11, "konto_basia");
+    const std::string mine = second.launcher.save_account().value();
+    other.replace(other.find(mine), mine.size(), "konto_basia");
     put(journal, other);
     for (int i = 0; i < 1001; ++i) {
         put(second.game() / "save" / ("duzo" + std::to_string(i)), "x");
     }
     CHECK(second.launcher.play("gog:7", "gog:7", there).error().code == app::ClientErrc::disk);
-    put(journal, std::string(other).replace(other.find("konto_basia"), 11, "konto_alice"));
+    put(journal, std::string(other).replace(other.find("konto_basia"), 11, mine));
     CHECK(second.launcher.play("gog:7", "gog:7", there).has_value());
     for (int i = 0; i < 1001; ++i) {
         fs::remove(second.game() / "save" / ("duzo" + std::to_string(i)));

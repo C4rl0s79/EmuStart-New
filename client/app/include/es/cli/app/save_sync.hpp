@@ -35,7 +35,7 @@ struct SaveCatchUp {
 };
 
 struct SaveGame {
-    std::string account;  // folder konta: `konto_<login>`
+    std::string account;  // folder gracza (`save_folder`)
     std::string family;
     std::string core;  // `_` = rodzina bez rdzeni
     std::string key;   // `LaunchProfile.save_key`

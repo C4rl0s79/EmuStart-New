@@ -14,11 +14,11 @@
 
 namespace es::cli::infra {
 
-// Kopia wyłącznie powiązań grafik. Przywracanie wymaga potwierdzonego serwera i loginu.
+// Kopia wyłącznie powiązań grafik. Przywracanie wymaga potwierdzonego serwera i id konta.
 [[nodiscard]] db::DbResult<void> backup_art(db::Database& db, const std::filesystem::path& folder,
-                                            const std::string& server, const std::string& login);
+                                            const std::string& server, const std::string& user);
 [[nodiscard]] db::DbResult<void> restore_art(db::Database& db, const std::filesystem::path& folder,
-                                             const std::string& server, const std::string& login);
+                                             const std::string& server, const std::string& user);
 
 struct Account {
     std::int64_t id = 0;
@@ -42,7 +42,7 @@ public:
     [[nodiscard]] db::DbResult<std::int64_t> create();
     [[nodiscard]] db::DbResult<void> rename(const std::string& name);  // bieżącego
     // Usuwa gracza z komputera (nie ostatniego); bieżącego zastępuje pierwszy z pozostałych. Zapisy gier w
-    // `saves/konto_<login>` zostają.
+    // `saves/` zostają.
     [[nodiscard]] db::DbResult<void> remove(std::int64_t id);
     // Usuwa graczy, którzy nie dokończyli rejestracji.
     // Usunięcie przy następnym `prune`: działająca sesja nigdy nie widzi danych innego gracza.
