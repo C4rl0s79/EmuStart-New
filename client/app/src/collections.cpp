@@ -147,6 +147,15 @@ ClientResult<bool> sync_collections(Session& session, db::Database& db) {
         if (!tx) {
             return from_db(tx.error());
         }
+        const auto full = detail::take_full(db, "collections");
+        if (!full) {
+            return from_db(full.error());
+        }
+        if (*full) {  // od zera: serwer ma całość, zostają tylko zmiany jeszcze niewysłane
+            if (auto r = db.execute("DELETE FROM collections WHERE pending = 0"); !r) {
+                return from_db(r.error());
+            }
+        }
         for (const api::CollectionEntry& e : page->items) {
             if (auto r = detail::write_row(
                     db,

@@ -43,4 +43,18 @@ db::DbResult<void> write_row(db::Database& db, db::Sql sql, Fill&& fill) {
     return {};
 }
 
+// Serwer zaczął numerację od nowa (`LibraryCache::clear`): pierwsza strona strumienia zastępuje to, co
+// lokalnie. Znacznik znika razem z transakcją wołającego. Sam brak numeru nic nie znaczy: tak wygląda też
+// odtworzona baza.
+inline db::DbResult<bool> take_full(db::Database& db, std::string_view stream) {
+    auto s = db.prepare("DELETE FROM meta WHERE key = ?1 || '_full' RETURNING 1");
+    if (!s) {
+        return std::unexpected(std::move(s.error()));
+    }
+    if (auto b = s->bind_text(1, stream); !b) {
+        return std::unexpected(std::move(b.error()));
+    }
+    return s->step();
+}
+
 }  // namespace es::cli::app::detail

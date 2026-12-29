@@ -147,3 +147,5 @@ Zmiany w rewizji 2026-11-25:
 - dodane `variant_id` w `runtime_bindings` i `save_locations`, `local_files` (ADR 0021), `media_choice`, `runtime_packages`, `images` (zamiast LRU `image_cache`: klient trzyma wszystkie grafiki), `client_update`, `packages_installed.auto_installed`, plik `keys.bin`.
 
 Przeniesienie katalogu `<root>` na inny dysk tego samego komputera i konta Windows działa bez zmian. Przeniesienie na inny komputer albo do innego konta Windows: `device.bin` nie da się odszyfrować, więc klient prosi o ponowną rejestrację urządzenia (ADR 0014); gry i baza zostają, a po rejestracji klient weryfikuje pakiety przy pierwszym sprawdzeniu aktualizacji.
+
+Od 8-101: `meta.art_full`, `series_full`, `collections_full` = serwer kazał zacząć od nowa (np. baza przywrócona z kopii). Pierwsza strona strumienia zastępuje wtedy lokalne wpisy poza niewysłanymi i kasuje znacznik.

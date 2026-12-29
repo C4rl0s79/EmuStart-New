@@ -45,6 +45,15 @@ TEST_CASE("Kolekcje: zmiana bez polaczenia, wysylka i drugi komputer", "[fast][c
     REQUIRE(app::sync_collections(session, b).has_value());
     REQUIRE(app::sync_collections(session, a).value());
     CHECK(names(a) == "RPG=gog:2");
+
+    // 8-101: numeracja od nowa (baza serwera z kopii) zastępuje kolekcje, a niewysłane zmiany zostają.
+    REQUIRE(a.execute("INSERT INTO collections(name, game, member) VALUES('Stara', 'gog:7', 1)").has_value());
+    REQUIRE_OK(app::set_collection(a, {"Nowa", "gog:8", true}));
+    REQUIRE(infra::LibraryCache(a)
+                .apply(es::api::LibraryPage{1, 1, false, {}, {}, std::nullopt}, true)
+                .has_value());
+    REQUIRE(app::sync_collections(session, a).value());
+    CHECK(names(a) == "Nowa=gog:8 RPG=gog:2");
 }
 
 TEST_CASE("Serie: poprawka gracza wygrywa, cofnieta oddaje wynik automatyczny", "[fast][client]") {

@@ -77,6 +77,18 @@ TEST_CASE("LibrarySync: migawka, delta zmian i usuniec, reset przy obcym rev", "
     REQUIRE(c.sync.sync().value() == lib.rev());
     CHECK(c.cache.count().value() == 2);
 
+    // 8-101: baza serwera przywrócona z kopii: numer poniżej `library.min_rev` też daje całość, także
+    // strumieni obok.
+    REQUIRE(lib.db
+                .execute("INSERT OR REPLACE INTO settings(key, value) SELECT 'library.min_rev', MAX(rev) "
+                         "FROM change_log")
+                .has_value());
+    REQUIRE(c.db.execute("UPDATE meta SET value = '1' WHERE key = 'library_rev'").has_value());
+    REQUIRE(c.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('series_rev', '7')").has_value());
+    REQUIRE(c.sync.sync().value() == lib.rev());
+    CHECK(c.cache.count().value() == 2);
+    CHECK_FALSE(c.db.query_text("SELECT value FROM meta WHERE key = 'series_rev'").value().has_value());
+
     // `hello` z mniejszym `server_rev` (baza serwera cofnięta) → migawka; równy → nic.
     api::HelloEvent hello;
     hello.server_id = f.server->server_id();
