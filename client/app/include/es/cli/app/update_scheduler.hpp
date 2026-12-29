@@ -21,7 +21,8 @@ struct UpdateRun {
     std::vector<std::string> gone;     // pakiet albo wersja wycofane na serwerze
     std::vector<std::string> failed;
     std::vector<std::string>
-        errors;  // przyczyny nieudanych (po `common::redact`, ≤ 200 znaków), jak `failed`
+        errors;                // przyczyny nieudanych (po `common::redact`, ≤ 200 znaków), jak `failed`
+    bool interrupted = false;  // ustąpiła innemu zadaniu; reszta przy następnym wywołaniu
 };
 
 class UpdateScheduler {
@@ -33,7 +34,8 @@ public:
     // Sprawdza i nakłada, gdy termin minął (albo `force`); nullopt = jeszcze nie pora. Ustala następny
     // termin; gdy sprawdzenie albo aktualizacja któregoś pakietu się nie uda, następna próba najpóźniej za
     // godzinę.
-    [[nodiscard]] ClientResult<std::optional<UpdateRun>> run_if_due(std::int64_t now_ms, bool force = false);
+    [[nodiscard]] ClientResult<std::optional<UpdateRun>> run_if_due(std::int64_t now_ms, bool force = false,
+                                                                    const InstallOptions& options = {});
     // Następny termin po `now_ms` według ustawienia `updates.check_interval`.
     [[nodiscard]] ClientResult<std::int64_t> next_after(std::int64_t now_ms);
 

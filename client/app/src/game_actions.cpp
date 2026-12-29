@@ -315,6 +315,8 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
                 v.cost = cost_of(*index, default_selection(*index, languages_), 0);
             }
             if (v.state == PackageState::installed) {
+                const auto newer = installer_->check(*v.package);
+                v.newer = newer && !newer->changed.empty();
                 if (auto saved = installer_->selection(*v.package); saved && *saved) {
                     for (DlcView& d : v.dlcs) {
                         d.selected = std::ranges::find((*saved)->dlcs, d.product_id) != (*saved)->dlcs.end();
@@ -694,6 +696,17 @@ ClientResult<void> GameActions::repair(const GameView& game, const InstallOption
                                           ". Odinstaluj grę i zainstaluj ją ponownie.");
     }
     return {};
+}
+
+ClientResult<void> GameActions::update(const GameView& game, const InstallOptions& options) {
+    auto pkg = need_package(game);
+    if (!pkg) {
+        return std::unexpected(std::move(pkg.error()));
+    }
+    if (!pkg->starts_with("gog:") || game.state != PackageState::installed) {
+        return fail(ClientErrc::protocol, "zaktualizować można tylko zainstalowaną grę GOG");
+    }
+    return installer_->update(*pkg, options);
 }
 
 ClientResult<void> GameActions::choose_task(const GameView& game, const std::string& key) {

@@ -292,6 +292,7 @@ public:
     // back / save / load / exit
     Q_INVOKABLE void chooseGameMenu(const QString& key);
     Q_INVOKABLE void repair(const QString& gameId);
+    Q_INVOKABLE void update(const QString& gameId);
     Q_INVOKABLE void play(const QString& gameId, const QString& saves = {}, const QString& state = {});
     Q_INVOKABLE void openSaves(const QString& gameId);
     Q_INVOKABLE void openEmuSettings();

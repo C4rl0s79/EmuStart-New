@@ -73,7 +73,8 @@ ClientResult<std::int64_t> UpdateScheduler::next_after(std::int64_t now_ms) {
     return now_ms + static_cast<std::int64_t>(std::llround(static_cast<double>(base) * factor));
 }
 
-ClientResult<std::optional<UpdateRun>> UpdateScheduler::run_if_due(std::int64_t now_ms, bool force) {
+ClientResult<std::optional<UpdateRun>> UpdateScheduler::run_if_due(std::int64_t now_ms, bool force,
+                                                                   const InstallOptions& options) {
     auto next = store_->next_check_at();
     if (!next) {
         return from_db(next.error());
@@ -100,8 +101,15 @@ ClientResult<std::optional<UpdateRun>> UpdateScheduler::run_if_due(std::int64_t 
             run.pending.push_back(c.package);
             continue;
         }
-        if (auto done = installer_->update(c.package); done) {
+        if (options.pause && options.pause()) {
+            run.interrupted = true;
+            break;
+        }
+        if (auto done = installer_->update(c.package, options); done) {
             run.applied.push_back(c.package);
+        } else if (done.error().code == ClientErrc::paused) {
+            run.interrupted = true;
+            break;
         } else {
             run.failed.push_back(c.package);
             run.errors.push_back(reason(done.error()));
@@ -111,7 +119,9 @@ ClientResult<std::optional<UpdateRun>> UpdateScheduler::run_if_due(std::int64_t 
     if (!at) {
         return std::unexpected(std::move(at.error()));
     }
-    if (!run.failed.empty()) {
+    if (run.interrupted) {
+        *at = now_ms;
+    } else if (!run.failed.empty()) {
         *at = std::min(*at, now_ms + kRetryMs);  // nieudana aktualizacja: nie czeka doby ani tygodnia
     }
     if (auto s = store_->schedule(*at, summary(run)); !s) {

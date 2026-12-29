@@ -1668,7 +1668,9 @@ void ClientCore::runScheduler(bool force) {
             const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                                  std::chrono::system_clock::now().time_since_epoch())
                                  .count();
-            *run = scheduler_->run_if_due(now, force);
+            app::InstallOptions o;
+            o.pause = [this] { return yield_ || stopping_; };
+            *run = scheduler_->run_if_due(now, force, o);
             if (**run && ***run) {
                 // Nieudane usunięcie ponowi następne sprawdzenie.
                 [[maybe_unused]] const auto pruned = job_.provisioner->prune((***run)->gone);
@@ -1683,11 +1685,24 @@ void ClientCore::runScheduler(bool force) {
                 return;  // jeszcze nie pora
             }
             const auto& r = ****run;
+            if (r.interrupted) {  // za zadaniem, któremu ustąpiła
+                if (!stopping_) {
+                    QTimer::singleShot(0, this, [this] { runScheduler(false); });
+                }
+                return;
+            }
+            QStringList waiting;
+            for (const std::string& package : r.pending) {
+                const auto game = cache_->find(package);
+                waiting.push_back(game && *game ? qs((*game)->title) : qs(package));
+            }
             QString s = r.applied.empty() && r.pending.empty()
                             ? QStringLiteral("Wszystko aktualne.")
-                            : QStringLiteral("Zaktualizowano: %1, czeka na decyzję: %2.")
-                                  .arg(r.applied.size())
-                                  .arg(r.pending.size());
+                            : QStringLiteral("Zaktualizowano: %1.").arg(r.applied.size());
+            if (!waiting.isEmpty()) {
+                s += QStringLiteral(" Nowsza wersja czeka: %1. Wybierz „Zaktualizuj” na stronie gry.")
+                         .arg(waiting.join(QStringLiteral(", ")));
+            }
             if (!r.failed.empty()) {
                 s +=
                     QStringLiteral(" Nie udało się: %1 (%2).").arg(r.failed.size()).arg(qs(r.errors.front()));
@@ -3314,6 +3329,7 @@ void ClientCore::publishGame(const QString& gameId, const app::GameView& v,
     m.insert(QStringLiteral("package"), v.package ? qs(*v.package) : QString());
     m.insert(QStringLiteral("problem"), qs(v.problem));
     m.insert(QStringLiteral("unfinished"), v.unfinished);
+    m.insert(QStringLiteral("hasUpdate"), v.newer);
     static constexpr std::array<const char*, 3> kStates{"none", "installing", "installed"};
     m.insert(QStringLiteral("state"), QString::fromLatin1(kStates[static_cast<std::size_t>(v.state)]));
     // Gra leży na dysku bez wpisu: "same" = wersja jak na serwerze, "other" = inna, "unknown" = nie wiadomo.
@@ -4020,6 +4036,12 @@ void ClientCore::chooseExtras(const QString& gameId, const QStringList& skipped)
            [this, skip](const app::GameView& v, const app::InstallOptions& o) {
                return job_.actions->choose_extras(v, skip, o);
            });
+}
+
+void ClientCore::update(const QString& gameId) {
+    runJob(
+        QStringLiteral("Aktualizacja"), gameId,
+        [this](const app::GameView& v, const app::InstallOptions& o) { return job_.actions->update(v, o); });
 }
 
 void ClientCore::repair(const QString& gameId) {

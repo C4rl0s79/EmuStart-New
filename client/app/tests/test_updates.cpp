@@ -355,3 +355,30 @@ TEST_CASE("Przeglad #2 UPDATE-001/002: nieudana aktualizacja - przyczyna zapisan
     CHECK(store.next_check_at().value() == t0 + 60LL * 60 * 1000);  // nie za tydzień
     CHECK(store.last_result().value().value().find(run->errors[0]) != std::string::npos);
 }
+
+TEST_CASE("8-107: aktualizacja w tle ustepuje, a potem sie konczy", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    install_v1(f, c);
+    infra::UpdateStore store(c.db);
+    REQUIRE(store.set_setting("updates.apply_policy", "auto").has_value());
+    app::UpdateScheduler sched(c.installer, store, [] { return 0.5; });
+    publish(f, v2(), "2");
+    CHECK(c.installer.check("gog:7").value().changed.size() == 1);
+    CHECK(c.installer.check("gog:8").value().changed.empty());
+
+    int asked = 0;
+    app::InstallOptions busy;
+    busy.workers = 1;
+    busy.pause = [&] { return ++asked > 1; };  // gracz nacisnął GRAJ w trakcie pobierania
+    const std::int64_t t0 = now_ms();
+    const auto run = sched.run_if_due(t0, false, busy).value();
+    REQUIRE(run.has_value());
+    CHECK(run->interrupted);
+    CHECK(run->failed.empty());
+    CHECK(store.next_check_at().value() == t0);
+    REQUIRE(sched.run_if_due(t0).value().value().applied.size() == 1);
+    CHECK(read_file(c.game() / "bin" / "game.exe") == kBig + "nowy koniec");
+    CHECK(c.installer.check("gog:7").value().changed.empty());
+}

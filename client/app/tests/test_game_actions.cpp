@@ -701,3 +701,20 @@ TEST_CASE("6b-18: folder gier z ustawien poza katalogiem klienta", "[fast][clien
     CHECK_FALSE(fs::exists(fs::path(rel) / "readme.txt"));
     CHECK(fs::exists(other));
 }
+
+TEST_CASE("8-107: strona gry pokazuje nowsza wersje i ja instaluje", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    publish(f, {{"game.exe", {"stara"}}}, "1");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
+    CHECK_FALSE(c.actions.view(game_id).value().newer);
+    publish(f, {{"game.exe", {"nowa"}}}, "2");
+    const auto v = c.actions.view(game_id);
+    REQUIRE_OK(v);
+    CHECK(v->newer);
+    REQUIRE_OK(c.actions.update(*v));
+    CHECK(read_file(f.dir.path / "klient/games/Gra/game.exe") == "nowa");
+    CHECK_FALSE(c.actions.view(game_id).value().newer);
+}

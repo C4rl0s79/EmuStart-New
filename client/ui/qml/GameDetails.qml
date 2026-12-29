@@ -19,6 +19,7 @@ FocusScope {
     signal chooseVersion(string key)
     signal chooseEmulator(string key)
     signal repair()
+    signal update()
     signal play()
     signal retry()
     signal remove(bool removeGame, var extrasRemove)
@@ -203,6 +204,8 @@ FocusScope {
         function add(key, label) { out.push({key: key, label: label}) }
         var idle = !jobActive && hasPackage
         var installed = pkgState === "installed"
+        if (idle && installed && view.hasUpdate === true)
+            add("update", "Zaktualizuj")
         add("collections", "Kolekcje")
         add("series", "Seria")
         add("art", "Grafiki")
@@ -238,6 +241,7 @@ FocusScope {
     }
     function runOption(key) {
         if (key === "repair") repair()
+        else if (key === "update") update()
         else if (key === "saves_folder") AppState.chooseFolder("gogsaves." + view.package.substring(4))
         else if (key === "extras_open") Qt.openUrlExternally(view.extrasUrl)
         else if (key === "art") artOpen = true

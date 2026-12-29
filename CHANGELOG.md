@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-107 — Aktualizacja gry na życzenie
+
+- Strona gry GOG ma przycisk „Zaktualizuj”, gdy serwer ma nowszą wersję. Wcześniej przy domyślnym ustawieniu „Pytaj przed instalacją” gry nie dało się zaktualizować.
+- Po sprawdzeniu nowych wersji program podaje tytuły czekających gier i mówi, gdzie jest przycisk.
+- Aktualizacje w tle ustępują grze i innym zadaniom, a potem same wracają do pracy. Wcześniej GRAJ czekało na koniec wszystkich.
+- Działająca gra albo emulator nie są aktualizowane w trakcie działania; program ponawia próbę później.
+- Bez zmian: ustawienie „Nowe wersje gier”, emulatory aktualizowane same, gry z ROM-ów.
+
+Zakres systemowy: jedna funkcja aktualizuje gry, emulatory i dodatki, na życzenie i w tle, więc sprawdzenie działającego programu i przerywanie obejmują wszystkie.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/goglib.py` i `goginstall.py` z EmustartNXT.
+- przeniesione: informacja o nowszej wersji na stronie gry
+- pominięte: nic; aktualizacji zainstalowanych gier tam nie było
+
+U innych użytkowników: działa tak samo na każdym komputerze; bez serwera przycisku nie ma.
+
 ### Plan: 8-106 — Wznawianie i usuwanie gier
 
 - Wznowiona instalacja używa folderu, w którym ją zaczęto, także po zmianie folderu gier w Ustawieniach. Wcześniej pobierała wszystko od nowa w nowym miejscu, a stare pliki zostawały bez opieki.

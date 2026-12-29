@@ -428,6 +428,7 @@ Window {
             onChooseVersion: (key) => AppState.chooseVersion(game.gameId, key)
             onChooseEmulator: (key) => AppState.chooseEmulator(game.gameId, key)
             onRepair: AppState.repair(game.gameId)
+            onUpdate: AppState.update(game.gameId)
             onPlay: AppState.play(game.gameId)
             onRetry: AppState.openGame(game.gameId)
             onRemove: (removeGame, extrasRemove) => AppState.remove(game.gameId, removeGame, extrasRemove)

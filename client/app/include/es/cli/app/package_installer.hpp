@@ -82,7 +82,7 @@ public:
     [[nodiscard]] ClientResult<void> relocate(const std::string& package_id, const std::string& rel_dir);
 
     // `POST /updates/check` dla zainstalowanych pakietów (paczki po 1000, ARCHITECTURE §6.3 pkt 2).
-    [[nodiscard]] ClientResult<api::UpdateCheckResponse> check();
+    [[nodiscard]] ClientResult<api::UpdateCheckResponse> check(const std::string& only = {});
     // Nakłada bieżącą wersję pakietu (§6.3 pkt 3–6): pliki budowane obok (`.es-new`), potem dziennik i
     // podmiany. Pakiet już na bieżącej wersji: nic. 410 w trakcie: nowy indeks i plan (do 2 razy).
     [[nodiscard]] ClientResult<void> update(const std::string& package_id,
