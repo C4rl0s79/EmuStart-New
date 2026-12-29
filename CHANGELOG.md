@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-105 — Poprawki po przeglądzie kroków 8-101 i 8-102
+
+- Grafiki i serie wybrane dla gier ze Steama zostają na komputerze także po pełnej synchronizacji. Serwer nie zna tych gier, więc nie może ich oddać.
+- Po przywróceniu bazy z kopii serwer nie usuwa nieużywanych plików, dopóki nie dostanie zgody w panelu.
+- Pierwsze usuwanie wymaga zgody na każdym serwerze, który już przechowuje pliki. Wcześniej pytał tylko wtedy, gdy czekały stare wersje, a resztki przerwanych pobrań znikały bez pytania.
+- „Ponów” działa dla nieudanego pobierania GOG także po usunięciu jego resztek: pobieranie zaczyna się wtedy od nowa.
+- Sprawdzanie nowej wersji programu i liczenie sum plików nie wstrzymują już usuwania.
+- Zgoda na usuwanie jest zapisywana w dzienniku zdarzeń serwera.
+- Bez zmian: co jest uznawane za nieużywane, okres ochronny starych wersji, kolekcje.
+
+Zakres systemowy: trzy listy wyborów gracza (grafiki, serie, kolekcje; kolekcje gier Steam serwer przechowuje) oraz wszystkie warunki rozpoczęcia usuwania.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/libsync.py` i `emustore.py` z EmustartNXT.
+- przeniesione: nic nowego
+- pominięte: usuwanie bez zgody
+
+U innych użytkowników: nowy, pusty serwer nadal o nic nie pyta; serwer z plikami zapyta raz.
+
 ### Plan: 8-104 — Klient po powrocie serwera i przy nieudanym starcie
 
 - Po każdym powrocie połączenia klient nadrabia wszystko: okładki, ustawienia, zapisy, wybory grafik. Wcześniej po krótkiej przerwie wysyłał same zapisy, a okładki i ustawienia czekały do ponownego uruchomienia.

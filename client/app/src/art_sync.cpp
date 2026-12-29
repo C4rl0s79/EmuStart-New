@@ -229,8 +229,12 @@ ClientResult<void> ArtSync::pull() {
         if (!full) {
             return from_db(full.error());
         }
-        if (*full) {  // od zera: ręczne wybory ma serwer; automatyczne zostają, bo działają bez niego
-            if (auto r = db_->execute("DELETE FROM art_choice WHERE pending = 0 AND manual = 1"); !r) {
+        // Od zera: ręczne wybory ma serwer, poza grami Steam, których nie zna; automatyczne działają bez
+        // niego.
+        if (*full) {
+            if (auto r = db_->execute("DELETE FROM art_choice WHERE pending = 0 AND manual = 1 AND "
+                                      "target NOT LIKE 'steam:%'");
+                !r) {
                 return from_db(r.error());
             }
         }

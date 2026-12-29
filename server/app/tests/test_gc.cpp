@@ -172,6 +172,19 @@ TEST_CASE("8-102: zadania zaplanowane na pozniej nie wstrzymuja GC, wstrzymane p
     CHECK(waiting.state == ServerJobState::queued);
     CHECK(there());
     REQUIRE(jobs.cancel(download, 101).value());
+    // 8-105: liczenie sum nie pisze do magazynu; nieudane pobieranie traci punkty kontrolne razem z plikami.
+    const auto put = [&](std::int64_t job) {  // set_checkpoint zapisuje tylko zadaniu w toku
+        auto s = db.prepare("INSERT INTO job_checkpoints(job_id, key, value) VALUES(?1, 'phase', 'chunks')")
+                     .value();
+        REQUIRE(s.bind_int(1, job).has_value());
+        return s.step();
+    };
+    const auto sums = jobs.enqueue(ServerJobKind::rom_index, "checksums", -1, 100, 100).value();
+    REQUIRE(put(sums).has_value());
+    const auto failed = jobs.enqueue(ServerJobKind::gog_ingest, "8", 0, 90'000'000, 100).value();
+    REQUIRE(put(failed).has_value());
+    REQUIRE(db.execute("UPDATE jobs SET state = 'failed' WHERE target = '8'").has_value());
+    REQUIRE(db.execute("UPDATE jobs SET next_run_at = 90000000 WHERE target = 'checksums'").has_value());
 
     // Bez zgody nic nie znika.
     REQUIRE(db.execute("INSERT INTO settings(key, value) VALUES('gc.held', '1')").has_value());
@@ -182,6 +195,24 @@ TEST_CASE("8-102: zadania zaplanowane na pozniej nie wstrzymuja GC, wstrzymane p
     REQUIRE(jobs.enqueue(ServerJobKind::gc, "", 0, 200, 200).has_value());
     REQUIRE(exec.run_one(waiting.next_run_at).value().value().state == ServerJobState::completed);
     CHECK_FALSE(there());
+    CHECK_FALSE(jobs.checkpoint(failed, "phase").value().has_value());
+    CHECK(jobs.checkpoint(sums, "phase").value().has_value());
+}
+
+TEST_CASE("8-105: serwer z plikami pyta przed pierwszym usuwaniem, pusty nie", "[fast][jobs][gc]") {
+    for (const bool used : {false, true}) {
+        auto db = Database::open_memory().value();
+        REQUIRE(migrate(db, server_migrations().first(40)).has_value());
+        if (used) {
+            REQUIRE(db.execute("INSERT INTO chunks(sha256, size, csize, comp, loc_kind) "
+                               "VALUES(zeroblob(32), 1, 1, 'none', 'store')")
+                        .has_value());
+        }
+        REQUIRE(migrate(db, server_migrations()).has_value());
+        const Dir dir;
+        ContentStore content(dir.path, db);
+        CHECK(content.gc_held().value() == used);
+    }
 }
 
 TEST_CASE("Zadanie gc 8-23: stary plik bez wiersza znika, plik z wierszem zostaje", "[fast][jobs][gc]") {

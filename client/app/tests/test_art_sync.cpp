@@ -525,6 +525,15 @@ TEST_CASE("7-6: wybor gracza trafia na serwer, a przywrocenie domyslnej go usuwa
     REQUIRE_OK(app::ArtSync::choose(r.session, db, mine));
     CHECK(run(db).empty());
     CHECK(run(other).empty());
+    // 8-105: pełna synchronizacja nie kasuje wyboru dla gry Steam, której serwer nie zna.
+    REQUIRE(db.execute("INSERT INTO art_choice(target, kind, animated, manual, provider, ref, pending) VALUES"
+                       "('steam:5', 'cover', 0, 1, 'steamgriddb', 'grid/s.png', 0), "
+                       "('gog:77', 'cover', 0, 1, 'steamgriddb', 'grid/g.png', 0)")
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO meta(key, value) VALUES('art_full', '1')").has_value());
+    [[maybe_unused]] const auto after = run(db);
+    CHECK(db.query_text("SELECT group_concat(target) FROM art_choice WHERE manual = 1").value() ==
+          std::optional<std::string>("steam:5"));
 }
 
 TEST_CASE("7-30: ostatni wybor wygrywa, domyslna usuwa oba", "[fast][client][media]") {
