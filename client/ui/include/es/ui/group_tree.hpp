@@ -71,6 +71,8 @@ private:
     struct TitleKeys {
         std::vector<std::string> whole;   // `title_key` każdej nazwy
         std::vector<std::string> starts;  // `title_start` każdej nazwy
+        // Tytuł bez ostatnich części („Gra: Część: Wydanie” → „Gra: Część”, „Gra”), od najdłuższego.
+        std::vector<std::string> bases;
         std::string words;
     };
     const TitleKeys& keys_of(const std::string& title);
