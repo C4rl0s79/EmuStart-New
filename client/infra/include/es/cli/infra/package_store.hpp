@@ -67,6 +67,9 @@ public:
                                             std::int64_t now_ms,
                                             const crypto::Sha256Digest* receipt = nullptr);
     [[nodiscard]] db::DbResult<std::optional<InstalledPackage>> find(const std::string& package_id);
+    // Pliki zaczęte albo pobrane przez niedokończoną instalację; `second` = gotowy.
+    [[nodiscard]] db::DbResult<std::vector<std::pair<std::string, bool>>> downloaded(
+        const std::string& package_id);
     // Wpis pakietu i jego zadania.
     [[nodiscard]] db::DbResult<void> remove(const std::string& package_id);
     // Nowy katalog pakietu (po przeniesieniu plików).

@@ -513,3 +513,25 @@ TEST_CASE("GogFinalizer 5c-43: admin Execute (removesdb) wykonuje sie przed inst
     CHECK(order[0] == "op");
     CHECK(order[1] == "sdb:install");
 }
+
+TEST_CASE("8-106: awaria w trakcie wpisow HKLM nie gubi poprzednich wartosci", "[fast][client][gog]") {
+    Env e;
+    spit(e.app / "goggame-1001.script", R"({"actions":[
+  {"install":{"action":"setRegistry","arguments":{"root":"HKLM","subkey":"Software\\Wydawca\\Gra","valueName":"Path","valueData":"{app}"}}}
+]})");
+    auto& value = e.reg.values["hklm|Software\\Wydawca\\Gra|Path"];
+    value = {RegHive::hklm, R"(Software\Wydawca\Gra)", "Path", RegType::sz, "stara", false};
+    e.allow_uac = false;  // krok zapisany, rejestr bez zmian
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).value().hklm_pending);
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK(e.imports.empty());  // niczego nie zapisano, więc nie ma o co pytać
+
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).value().hklm_pending);
+    e.allow_uac = true;
+    value.data = e.app.string();  // rejestr zmieniony, a program padł przed oznaczeniem kroku
+    REQUIRE(e.db.execute("DELETE FROM finalize_steps WHERE kind = 'done'").has_value());
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).has_value());
+    CHECK(std::ranges::any_of(e.imports, [](const std::string& reg) {
+        return reg.find("\"Path\"=\"stara\"") != std::string::npos;
+    }));
+}

@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-106 — Wznawianie i usuwanie gier
+
+- Wznowiona instalacja używa folderu, w którym ją zaczęto, także po zmianie folderu gier w Ustawieniach. Wcześniej pobierała wszystko od nowa w nowym miejscu, a stare pliki zostawały bez opieki.
+- Przerwaną instalację można usunąć przyciskiem „Usuń pobrane pliki”. Pliki gracza, które były w folderze wcześniej, zostają.
+- Odinstalowanie działającej gry od razu mówi, że trzeba ją zamknąć, i niczego nie zmienia. Wcześniej usuwało część plików.
+- Program rozpoznaje działającą grę i emulator także na ramdysku.
+- Ustawienia Windows sprzed instalacji gry GOG są zapamiętywane przed ich zmianą, więc wracają przy odinstalowaniu także po awarii w trakcie instalacji.
+- Stan z „Zapisz i wyjdź” w Dolphinie nie ginie, gdy gra nie mogła wystartować z powodu zajętych zapisów.
+- Bez zmian: zwykłe odinstalowanie, anulowanie pobierania, przenoszenie materiałów dodatkowych.
+
+Zakres systemowy: gry GOG, ROM-y, emulatory i dodatki mają wspólne wznawianie i usuwanie; zapamiętywanie obejmuje wpisy gracza i całego komputera.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/goginstall.py` z EmustartNXT.
+- przeniesione: folder zapamiętany od początku instalacji, usuwanie przerwanej instalacji
+- pominięte: nic
+
+U innych użytkowników: działa tak samo na każdym komputerze; gdy dysku z zaczętą instalacją już nie ma, gra pobiera się do bieżącego folderu.
+
 ### Plan: 8-105 — Poprawki po przeglądzie kroków 8-101 i 8-102
 
 - Grafiki i serie wybrane dla gier ze Steama zostają na komputerze także po pełnej synchronizacji. Serwer nie zna tych gier, więc nie może ich oddać.

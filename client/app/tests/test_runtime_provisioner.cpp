@@ -188,6 +188,15 @@ TEST_CASE("Direct ROM: finished files of a multi-file game are not downloaded tw
     options.fetched = [&](std::uint64_t n) { received += n; };
     options.pause = [&] { return received != 0; };  // po pierwszym z dwóch plików
     CHECK(c.installer.install(package, "roms/dwa", {}, options).error().code == app::ClientErrc::paused);
+    // 8-106: przerwany ROM da się usunąć, a pobieranie zaczyna się potem od nowa.
+    const fs::path started = f.dir.path / "klient/roms/dwa";
+    REQUIRE_FALSE(fs::is_empty(started));
+    REQUIRE_OK(c.provisioner.uninstall_game("emu:psx:0000000000000000", package));
+    CHECK_FALSE(fs::exists(started));
+    CHECK_FALSE(c.installer.started_dir(package).value().has_value());
+    received = 0;
+    CHECK(c.installer.install(package, "roms/dwa", {}, options).error().code == app::ClientErrc::paused);
+    CHECK(c.installer.started_dir(package).value() == "roms/dwa");
     options.pause = {};
     REQUIRE_OK(c.installer.install(package, "roms/dwa", {}, options));
     CHECK(received == bin.size() + cue.size());

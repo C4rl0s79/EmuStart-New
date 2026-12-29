@@ -247,6 +247,27 @@ db::DbResult<std::optional<InstalledPackage>> PackageStore::find(const std::stri
                          digest(s->column_blob(4)), s->column_text(5), s->column_text(6)});
 }
 
+db::DbResult<std::vector<std::pair<std::string, bool>>> PackageStore::downloaded(
+    const std::string& package_id) {
+    auto s = db_->prepare(
+        "SELECT f.path, f.state = 'done' FROM job_files f JOIN jobs j ON j.id = f.job_id "
+        "WHERE j.package_id = ?1 ORDER BY f.job_id, f.file_idx");
+    if (!s || !s->bind_text(1, package_id)) {
+        return std::unexpected(bind_error());
+    }
+    std::vector<std::pair<std::string, bool>> out;
+    for (;;) {
+        auto row = s->step();
+        if (!row) {
+            return std::unexpected(std::move(row.error()));
+        }
+        if (!*row) {
+            return out;
+        }
+        out.emplace_back(s->column_text(0), s->column_int(1) != 0);
+    }
+}
+
 db::DbResult<void> PackageStore::remove(const std::string& package_id) {
     auto tx = db_->begin();
     if (!tx) {

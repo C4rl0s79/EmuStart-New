@@ -4,6 +4,7 @@
 
 #include "es/cli/app/package_installer.hpp"
 #include "es/cli/infra/client_db.hpp"
+#include "es/cli/infra/process.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -389,4 +390,60 @@ TEST_CASE("Audyt Etapu 5: update usuwa plik z atrybutem FILE_ATTRIBUTE_READONLY"
     es_cli_test::publish(f, {{"bin/game.exe", {"nowa"}}}, "2");
     REQUIRE_OK(c.installer.update("gog:7"));
     CHECK_FALSE(fs::exists(ro));
+}
+
+TEST_CASE("8-106: wznowienie w folderze poczatku i usuniecie przerwanej instalacji", "[fast][client]") {
+    Fixture f;
+    publish(f);
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    std::atomic<int> chunks{0};
+    app::InstallOptions pause;
+    pause.workers = 1;
+    pause.pause = [&] { return ++chunks > 3; };
+    REQUIRE(c.installer.install("gog:7", "", {}, pause).error().code == app::ClientErrc::paused);
+    REQUIRE(fs::exists(c.game() / "bin" / "game.exe"));
+    // Zmiana folderu gier w trakcie nie przenosi zaczętej instalacji.
+    REQUIRE(infra::UpdateStore(c.db).set_setting("dir.games", "inne").has_value());
+    REQUIRE_OK(c.installer.install("gog:7", "", {}));
+    CHECK(c.store.find("gog:7").value()->rel_dir == "games/Gra");
+    CHECK_FALSE(fs::exists(c.root.root / "inne"));
+
+    // Usunięcie przerwanej instalacji.
+    REQUIRE_OK(c.installer.uninstall("gog:7"));
+    fs::remove_all(c.game());  // zostaje `config.ini` (`keep`)
+    chunks = 0;
+    REQUIRE(c.installer.install("gog:7", "games/Gra", {}, pause).error().code == app::ClientErrc::paused);
+    REQUIRE(fs::exists(c.game() / "bin" / "game.exe"));
+    REQUIRE_OK(c.installer.uninstall("gog:7"));
+    CHECK_FALSE(fs::exists(c.game() / "bin"));
+    CHECK_FALSE(c.store.find("gog:7").value().has_value());
+
+    // Gra była w folderze wcześniej: jej pliki zostają.
+    fs::create_directories(c.game() / "docs");
+    std::ofstream(c.game() / "docs" / "readme.txt", std::ios::binary) << kReadme;
+    chunks = 0;
+    REQUIRE(c.installer.install("gog:7", "games/Gra", {}, pause).error().code == app::ClientErrc::paused);
+    REQUIRE_OK(c.installer.uninstall("gog:7"));
+    CHECK(read_file(c.game() / "docs" / "readme.txt") == kReadme);
+}
+
+TEST_CASE("8-106: dzialajacy program z folderu gry wstrzymuje odinstalowanie", "[fast][client]") {
+    Fixture f;
+    publish(f);
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    REQUIRE_OK(c.installer.install("gog:7", "games/Gra", {}));
+    const fs::path copy = c.game() / "dziala.exe";
+    std::wstring system(MAX_PATH, L'\0');
+    system.resize(GetSystemDirectoryW(system.data(), MAX_PATH));
+    fs::copy_file(fs::path(system) / "cmd.exe", copy);
+    auto running = infra::GameProcess::start(copy, {L"/c", L"ping -n 60 127.0.0.1"}, c.game());
+    REQUIRE(running.has_value());
+    const auto refused = c.installer.uninstall("gog:7");
+    running->terminate();
+    REQUIRE(running->wait(std::chrono::seconds(20)).value());
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(fs::exists(c.game() / "bin" / "game.exe"));
+    CHECK(c.store.find("gog:7").value()->state == "installed");
 }

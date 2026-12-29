@@ -739,8 +739,12 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                 }
                 continue;
             }
-            const auto fresh = missing_keys(values);
-            const auto prev_vals = previous_hklm(values);
+            if (st.undo_json == "{}") {  // zapis sprzed 8-106
+                st.undo_json = hklm_undo_json(missing_keys(values), previous_hklm(values));
+                if (auto r = put(package_id, st); !r) {
+                    return std::unexpected(std::move(r.error()));
+                }
+            }
             auto ok = import_hklm(values, false, {}, res.log);
             if (!ok) {
                 return std::unexpected(std::move(ok.error()));
@@ -748,7 +752,6 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
             res.hklm_pending = !*ok;
             if (*ok) {
                 st.state = "done";
-                st.undo_json = hklm_undo_json(fresh, prev_vals);
                 if (auto r = put(package_id, st); !r) {
                     return std::unexpected(std::move(r.error()));
                 }
@@ -1036,16 +1039,16 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
                 row.kind = "hkcu";
                 const bool new_key = !registry_->key_exists(st.reg);
                 const auto before = registry_->read(st.reg);
-                if (!registry_->write_user(st.reg)) {
-                    return fail(ClientErrc::disk, "zapis HKCU\\" + st.reg.subkey + "\\" + st.reg.name);
-                }
                 row.args_json = json::serialize(reg_json(st.reg));
                 row.undo_json = json::serialize(json::object{
                     {"prev", before ? reg_json(*before) : json::value(nullptr)}, {"new_key", new_key}});
-                res.log.push_back("HKCU\\" + st.reg.subkey + " " + st.reg.name);
                 if (auto r = put(package_id, row); !r) {
                     return std::unexpected(std::move(r.error()));
                 }
+                if (!registry_->write_user(st.reg)) {
+                    return fail(ClientErrc::disk, "zapis HKCU\\" + st.reg.subkey + "\\" + st.reg.name);
+                }
+                res.log.push_back("HKCU\\" + st.reg.subkey + " " + st.reg.name);
                 continue;
             }
             case ScriptStep::Kind::save_path:
@@ -1120,12 +1123,13 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
     for (const RegValue& v : hklm) {
         values.push_back(reg_json(v));
     }
-    Step hk{kHklmIdx, "hklm", json::serialize(values), "{}", true, "pending"};
+    // Poprzednie wartości w bazie przed zmianą rejestru: po awarii odczyt dałby już wartości gry.
+    Step hk{
+        kHklmIdx, "hklm",   json::serialize(values), hklm_undo_json(missing_keys(hklm), previous_hklm(hklm)),
+        true,     "pending"};
     if (auto r = put(package_id, hk); !r) {
         return std::unexpected(std::move(r.error()));
     }
-    const auto fresh = missing_keys(hklm);
-    const auto prev_vals = previous_hklm(hklm);
     auto imported = import_hklm(hklm, false, {}, res.log);
     if (!imported) {
         return std::unexpected(std::move(imported.error()));
@@ -1133,7 +1137,6 @@ ClientResult<void> GogFinalizer::finalize_into(const std::string& package_id, co
     res.hklm_pending = !*imported;
     if (*imported) {
         hk.state = "done";
-        hk.undo_json = hklm_undo_json(fresh, prev_vals);
         if (auto r = put(package_id, hk); !r) {
             return std::unexpected(std::move(r.error()));
         }
@@ -1270,7 +1273,7 @@ ClientResult<std::vector<std::string>> GogFinalizer::undo(const std::string& pac
                        !r || *r != std::optional<bool>(true)) {
                 log.emplace_back("baza zgodności " + std::string(guid->as_string()) + " została w systemie");
             }
-        } else if (st.kind == "hklm" && st.state == "done") {
+        } else if (st.kind == "hklm") {
             std::vector<RegValue> values;
             if (args.is_array()) {
                 for (const auto& j : args.as_array()) {
@@ -1278,6 +1281,13 @@ ClientResult<std::vector<std::string>> GogFinalizer::undo(const std::string& pac
                         values.push_back(std::move(*v));
                     }
                 }
+            }
+            // Bez „done”: odmowa zgody (w rejestrze nie ma tych wartości) albo awaria zaraz po zapisie.
+            if (st.state != "done" && std::ranges::none_of(values, [&](const RegValue& v) {
+                    const auto now = registry_->read(v);
+                    return now && now->type == v.type && now->data == v.data;
+                })) {
+                continue;
             }
             std::vector<RegValue> drop;
             const json::value* nk = undo.is_object() ? undo.as_object().if_contains("new_keys") : nullptr;

@@ -294,7 +294,11 @@ ClientResult<void> RuntimeProvisioner::install_game(const api::RuntimeResolution
             return r;
         }
     }
-    const auto dir = rom_dir(installer_->base_dir(kRomsDirKey, "roms"), runtime);
+    const auto started = installer_->started_dir(runtime.rom);
+    if (!started) {
+        return std::unexpected(started.error());
+    }
+    const auto dir = started->value_or(rom_dir(installer_->base_dir(kRomsDirKey, "roms"), runtime));
     if (auto saved = remember_intent(runtime, dir); !saved) {
         return saved;
     }
