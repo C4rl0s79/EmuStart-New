@@ -52,19 +52,16 @@ TEST_CASE("Serie: swiat, podserie, pojedyncze gry i jedyna podgrupa", "[fast][cl
                                game(9, {"D"}),
                                {"series:D", Names{"Marka"}, {}, 0, false}});
     const auto top = t.level({}, kAll);
-    // „Sama” ma jedną grę: nie ma kafla. „Marka” ma tylko podserię D: kafel prowadzi od razu do niej.
-    CHECK(tiles(top) == std::vector<Path>{{"Marka", "D"}, {"Swiat"}});
+    // „Sama” ma jedną grę: nie ma kafla. Jedyna gra serii C stoi w jej świecie.
+    CHECK(tiles(top) == std::vector<Path>{{"A"}, {"B"}, {"D"}, {"Swiat"}});
     CHECK(top.games.empty());
-    CHECK(top.tiles[1].games == std::vector{0, 1, 2, 3, 4, 5, 6});  // gra 2 idzie za serią A
-    const auto world = t.level({"Swiat"}, kAll);
-    CHECK(tiles(world) == std::vector<Path>{{"Swiat", "A"}, {"Swiat", "B"}});
-    CHECK(world.games == std::vector{5, 6});  // jedyna gra serii C stoi poziom wyżej
-    CHECK(t.games({"Swiat"}).size() == 7);
-    CHECK_FALSE(t.has({"Swiat", "D"}));
+    CHECK(top.tiles[0].games == std::vector{0, 1, 2});
+    CHECK(top.tiles[3].games == std::vector{5, 6});
+    CHECK(t.level({"Swiat"}, kAll).tiles.empty());
 
-    auto odd = kAll;
-    odd.shown = [](int i) { return i % 2 == 1; };
-    CHECK(t.level({}, odd).tiles.size() == 1);
+    auto late = kAll;
+    late.shown = [](int i) { return i >= 3; };
+    CHECK(tiles(t.level({}, late)) == std::vector<Path>{{"B"}, {"D"}, {"Swiat"}});
 }
 
 TEST_CASE("7-22: jedna gra na kilku platformach to nie seria", "[fast][client]") {
@@ -146,92 +143,6 @@ TEST_CASE("7-25: gra bez serii dostaje ja od innych gier", "[fast][client]") {
     CHECK_FALSE(t.has({"Marka"}));  // gra 2 ma już serię
 }
 
-TEST_CASE("7-27: seria dzieli sie na wezsze serie i swiaty", "[fast][client]") {
-    auto items = games(14);
-    const auto put = [&](int i, const char* title) { items[static_cast<std::size_t>(i)].title = title; };
-    const char* const titles[] = {"Zamek",
-                                  "Wieza",
-                                  "Most",
-                                  "Lochy",
-                                  "Las",
-                                  "Rzeka",
-                                  "Statek",
-                                  "Port",
-                                  "Morze",
-                                  "Burza",
-                                  "Marka - Zamek - Opis",
-                                  "Zamek",
-                                  "Obcy",
-                                  "Inne - Zamek"};
-    for (int i = 0; i < 14; ++i) {
-        put(i, titles[i]);
-    }
-    auto own = game(11, {"Moja"});  // gracz: bez nowych grup mimo tego samego tytułu
-    own.manual = true;
-    GroupTree t;
-    t.build_series(items, {game(0, {"Wielka Marka"}, {"Kraina"}),
-                           game(1, {"Wielka Marka"}, {"Kraina"}),
-                           game(2, {"Wielka Marka", "Marka"}, {"Kraina", "Rycerze"}),
-                           game(3, {"Wielka Marka", "Marka"}, {"Kraina", "Rycerze"}),
-                           game(4, {"Wielka Marka", "Marka"}),
-                           game(5, {"Marka"}),
-                           game(6, {"Marka"}),
-                           game(7, {"Marka"}),
-                           game(8, {"Marka"}),
-                           game(9, {"Marka"}),
-                           game(10, {"Marka"}),
-                           own,
-                           game(12, {"Druga"}),
-                           game(13, {"Druga"}),
-                           {"series:Wielka Marka", Names{"Marka"}, {}, 0, false},
-                           {"series:Kraina", Names{"Marka"}, {}, 0, false}});
-
-    // Kraina jest i w węższej serii, i obok niej ze wszystkimi swoimi grami.
-    CHECK(tiles(t.level({"Marka"}, kAll)) ==
-          std::vector<Path>{{"Marka", "Kraina"}, {"Marka", "Wielka Marka"}});
-    const auto inside = t.level({"Marka", "Wielka Marka"}, kAll);
-    CHECK(tiles(inside) == std::vector<Path>{{"Marka", "Wielka Marka", "Kraina"}});
-    CHECK(inside.games == std::vector{4});
-    CHECK(tiles(t.level({"Marka", "Wielka Marka", "Kraina"}, kAll)) ==
-          std::vector<Path>{{"Marka", "Wielka Marka", "Kraina", "Rycerze"}});
-    CHECK(t.games({"Marka", "Kraina"}) == std::vector{0, 1, 2, 3, 10});  // 10: część tytułu
-    CHECK(t.games({"Moja"}) == std::vector{11});
-    CHECK(t.games({"Druga"}) == std::vector{12, 13});  // ta sama część tytułu, seria niespokrewniona
-}
-
-TEST_CASE("7-27: brakujace nalezy do", "[fast][client]") {
-    auto items = games(5);
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        items[i].title = std::string(1, static_cast<char>('A' + i));
-    }
-    GroupTree t;
-    t.build_series(items, {game(0, {"Nowa Seria", "Seria"}), game(1, {"Nowa Seria", "Seria"}),
-                           game(2, {"Seria"}), game(3, {"Seria", "Obca"}), game(4, {"Obca"})});
-    CHECK(tiles(t.level({}, kAll)) == std::vector<Path>{{"Obca"}, {"Seria"}});
-    CHECK(tiles(t.level({"Seria"}, kAll)) == std::vector<Path>{{"Seria", "Nowa Seria"}});
-    CHECK_FALSE(t.has({"Nowa Seria"}));
-}
-
-TEST_CASE("7-27: wielki swiat dzieli serie, obca seria nie", "[fast][client]") {
-    auto items = games(20);
-    std::vector<es::api::GameSeries> s{{"series:Seria", Names{"Marka"}, {}, 0, false},
-                                       {"series:Swiat", Names{"Marka"}, {}, 0, false}};
-    for (int i = 0; i < 20; ++i) {
-        items[static_cast<std::size_t>(i)].title = std::string(1, static_cast<char>('A' + i));
-        // 0-4: seria, z tego 0-1 w większym świecie; 5-12 sam świat; 13-19 obca seria, 4 i 13 łączą obie
-        s.push_back(i < 2    ? game(i, {"Seria"}, {"Swiat"})
-                    : i < 5  ? game(i, i == 4 ? Names{"Seria", "Obca"} : Names{"Seria"})
-                    : i < 13 ? game(i, {}, {"Swiat"})
-                             : game(i, i == 13 ? Names{"Seria", "Obca"} : Names{"Obca"}));
-    }
-    GroupTree t;
-    t.build_series(items, s);
-    CHECK(tiles(t.level({"Marka"}, kAll)) == std::vector<Path>{{"Marka", "Seria"}, {"Marka", "Swiat"}});
-    CHECK(tiles(t.level({"Marka", "Seria"}, kAll)) == std::vector<Path>{{"Marka", "Seria", "Swiat"}});
-    CHECK(t.games({"Marka", "Swiat"}).size() == 10);
-    CHECK(tiles(t.level({"Obca"}, kAll)).empty());
-}
-
 TEST_CASE("Serie: petla w danych i wiele swiatow nie wieszaja programu", "[fast][client]") {
     GroupTree t;
     std::vector<es::api::GameSeries> loop{game(0, {"A"}),
@@ -255,33 +166,6 @@ TEST_CASE("Serie: petla w danych i wiele swiatow nie wieszaja programu", "[fast]
     CHECK(t.level({}, kAll).tiles.size() <= 64);
 }
 
-TEST_CASE("Serie: 8-10 jedyna podgrupa obok gier o zgadnietej serii znika", "[fast][client]") {
-    auto items = games(6);
-    items[0].title = "Alfa";
-    items[1].title = "Alfa II";
-    items[2].title = "Alfa 2000";
-    items[3].title = "Alfa - Wydanie obce";  // serwis nie zna, seria z tytułu
-    items[4].title = "Alfa - Inne wydanie";
-    items[5].title = "Beta";
-    const std::vector series{game(0, {"Alfa"}, {"Swiat Alfy"}), game(1, {"Alfa"}, {"Swiat Alfy"}),
-                             game(3, {}), game(4, {})};
-    GroupTree t;
-    t.build_series(items, series);
-    auto top = t.level({}, kAll);
-    REQUIRE(top.tiles.size() == 1);
-    CHECK(top.tiles[0].games.size() == 5);
-    CHECK(t.level(top.tiles[0].path, kAll).tiles.empty());
-    CHECK(t.level(top.tiles[0].path, kAll).games == std::vector{0, 1, 2, 3, 4});
-
-    // Gra potwierdzona przez serwis stoi poza podgrupą, więc podgrupa zostaje.
-    auto confirmed = series;
-    confirmed.push_back(game(2, {"Alfa"}));
-    t.build_series(items, confirmed);
-    top = t.level({}, kAll);
-    REQUIRE(top.tiles.size() == 1);
-    CHECK(t.level(top.tiles[0].path, kAll).tiles.size() == 1);
-}
-
 TEST_CASE("Serie: 8-27 jedna seria mimo roznej pisowni nazwy", "[fast][client]") {
     GroupTree t;
     t.build_series(games(6), {game(0, {"Swiat"}),
@@ -296,6 +180,52 @@ TEST_CASE("Serie: 8-27 jedna seria mimo roznej pisowni nazwy", "[fast][client]")
     CHECK(t.level({"Swiat"}, kAll).games == std::vector{0, 1, 2, 3});
 }
 
+TEST_CASE("8-90: gra we wlasnej serii, podseria tylko z dwiema markami", "[fast][client]") {
+    const std::vector<std::pair<const char*, es::api::GameSeries>> given{
+        {"Smok", game(0, {"Smok"})},
+        {"Smok 2", game(1, {"Smok"})},
+        {"Smok Zero", game(2, {"Smok Zero"}, {"Smok"})},  // nazwa serii w nazwie podserii
+        {"Smok Zero 2", game(3, {"Smok Zero"}, {"Smok"})},
+        {"Smok's Quest", game(4, {"Smok's Quest"}, {"Smok"})},
+        {"Rycerz", game(5, {"Rycerz"}, {"Smok"})},  // inna nazwa: własny kafel
+        {"Rycerz 2", game(6, {"Rycerz"})},
+        {"Klocki Smok", game(7, {"Klocki Smok"}, {"Klocki", "Smok"})},  // dwie marki
+        {"Klocki Smok 2", game(8, {"Klocki Smok"}, {"Klocki", "Smok"})},
+        {"Klocki", game(9, {"Klocki"})},
+        {"Sport Mix", game(10, {"Sport"}, {"Smok", "Rycerz"})},  // gra z gośćmi
+        {"Sport", game(11, {"Sport"})},
+        {"Hity", game(12, {}, {"Smok", "Rycerz", "Sport", "Klocki"})},  // składanka
+        {"Samotna", game(13, {"Samotna"}, {"Smok"})},                   // jedyna gra serii
+        {"Turniej Smok", game(14, {"Rycerz"}, {"Smok"})},               // marka w tytule
+        {"The Smok", game(15, {"The Smok"}, {"Smok"})},
+        {"Smok Wodny", game(16, {"Smok Wodny"}, {"Smok", "Wodny"})},  // „Wodny” nie ma innych gier
+        {"Smok Wodny 2", game(17, {"Smok Wodny"}, {"Smok", "Wodny"})},
+    };
+    auto items = games(static_cast<int>(given.size()));
+    std::vector<es::api::GameSeries> s;
+    for (std::size_t i = 0; i < given.size(); ++i) {
+        items[i].title = given[i].first;
+        s.push_back(given[i].second);
+    }
+    GroupTree t;
+    t.build_series(items, s);
+    CHECK(tiles(t.level({}, kAll)) == std::vector<Path>{{"Klocki"}, {"Rycerz"}, {"Smok"}, {"Sport"}});
+    CHECK(tiles(t.level({"Smok"}, kAll)) ==
+          std::vector<Path>{{"Smok", "Klocki Smok"}, {"Smok", "Smok Wodny"}});
+    CHECK(tiles(t.level({"Klocki"}, kAll)) == std::vector<Path>{{"Klocki", "Klocki Smok"}});
+    CHECK(t.level({"Klocki"}, kAll).games == std::vector{9});  // nie drugi raz obok podserii
+    CHECK(t.level({"Smok"}, kAll).games == std::vector{0, 1, 2, 3, 4, 13, 14, 15});
+    CHECK(t.games({"Rycerz"}) == std::vector{5, 6, 14});
+    CHECK(t.games({"Sport"}) == std::vector{10, 11});
+
+    // Seria wpisana przez gracza: tylko ona, mimo marki w tytule.
+    s[1] = game(1, {"Moja"});
+    s[1].manual = true;
+    t.build_series(items, s);
+    CHECK(t.games({"Moja"}) == std::vector{1});
+    CHECK_FALSE(std::ranges::contains(t.games({"Smok"}), 1));
+}
+
 TEST_CASE("Kolekcje: wielkosc liter, usuniete wpisy i jedna gra", "[fast][client]") {
     GroupTree t;
     t.build_collections(games(3), {{"RPG", "gog:0", true},
@@ -306,33 +236,6 @@ TEST_CASE("Kolekcje: wielkosc liter, usuniete wpisy i jedna gra", "[fast][client
     const auto top = t.level({}, kAll);
     CHECK(tiles(top) == std::vector<Path>{{"Jedna"}, {"RPG"}});
     CHECK(top.tiles[1].games == std::vector{0, 1});
-}
-
-TEST_CASE("Serie: 8-51 kafel powtorzony wewnatrz innego nie stoi drugi raz na gorze", "[fast][client]") {
-    auto items = games(10);
-    const char* const titles[] = {"Zamek", "Wieza",  "Most", "Lochy", "Las",
-                                  "Rzeka", "Statek", "Port", "Morze", "Burza"};
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        items[i].title = titles[i];
-    }
-    GroupTree t;
-    t.build_series(items, {game(0, {"Marka"}, {"Seria od"}),
-                           game(1, {"Marka"}, {"Seria od"}),
-                           game(2, {"Marka"}, {"Seria od"}),
-                           game(3, {"Marka"}),
-                           game(4, {"Marka"}),
-                           game(5, {"Marka"}),
-                           game(6, {"Marka"}),
-                           game(7, {"Inna"}, {"Seria poza"}),
-                           game(8, {"Inna"}, {"Seria poza"}),
-                           game(9, {}, {"Seria poza"}),
-                           {"series:Inna", Names{"Marka"}, {}, 0, false}});
-    const auto top = tiles(t.level({}, kAll));
-    CHECK(std::ranges::none_of(top, [](const Path& p) { return p.back() == "Seria od"; }));
-    CHECK(t.has({"Marka", "Seria od"}));
-    CHECK(t.games({"Marka"}).size() >= 7);
-    // Ma grę, której w większym nie ma: zostaje na górze.
-    CHECK(t.has({"Seria poza"}));
 }
 
 TEST_CASE("Serie: 8-51 inna pisownia nie wklada marki pod mniejsza serie", "[fast][client]") {
@@ -353,8 +256,7 @@ TEST_CASE("Serie: 8-51 inna pisownia nie wklada marki pod mniejsza serie", "[fas
                            {"series:marvel", Names{"Punisher"}, {}, 0, false},
                            {"series:P", Names{"P RPG"}, {}, 0, false},
                            {"series:P RPG", Names{"P video games"}, {}, 0, false}});
-    CHECK(tiles(t.level({}, kAll)) == std::vector<Path>{{"Marvel"}, {"P"}});
-    CHECK(t.has({"Marvel", "Punisher"}));
+    CHECK(tiles(t.level({}, kAll)) == std::vector<Path>{{"Marvel"}, {"P"}, {"Punisher"}});
 }
 
 TEST_CASE("Serie: 40 tys. gier", "[fast][client]") {
@@ -369,7 +271,7 @@ TEST_CASE("Serie: 40 tys. gier", "[fast][client]") {
     const auto built = std::chrono::steady_clock::now();
     const auto level = t.level({}, kAll);
     const auto done = std::chrono::steady_clock::now();
-    CHECK(level.tiles.size() == 400);
+    CHECK(level.tiles.size() == 8000);
     const auto ms = [](auto d) { return std::chrono::duration_cast<std::chrono::milliseconds>(d).count(); };
     WARN("budowa " << ms(built - from) << " ms, poziom " << ms(done - built) << " ms");
 }

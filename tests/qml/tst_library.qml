@@ -1121,7 +1121,7 @@ TestCase {
         compare(throughSettings().current.title, "Kraina")
         key(Qt.Key_Return)
         key(Qt.Key_Right)
-        compare(throughSettings().current.title, "Saga Morza")
+        compare(throughSettings().current.title, "Kraina Saga Morza")
         compare(AppState.library.crumbs, "Kraina")
         Samples.showGroups(false)
     }
@@ -1178,7 +1178,7 @@ TestCase {
         key(Qt.Key_PageDown); key(Qt.Key_PageDown)
         var page = screen().item
         var lib = AppState.library
-        compare(lib.count, 2)  // „Gra SNES”, „Kraina”
+        compare(lib.count, 3)  // „Gra SNES”, „Kraina”, „Saga”
         compare(page.current.title, "Gra SNES")
         compare(page.current.system, "20 gier")  // 7-25: trzy mają serię, reszta ten sam początek tytułu
         key(Qt.Key_Plus)  // 7-26: następna litera
@@ -1190,7 +1190,7 @@ TestCase {
         compare(lib.count, 2)
         key(Qt.Key_Right)
         key(Qt.Key_Return)
-        compare(lib.crumbs, "Kraina › Saga Morza")
+        compare(lib.crumbs, "Kraina › Kraina Saga Morza")
         compare(lib.count, 15)
         compare(page.current.title, "Gra GOG 30")  // najstarsza pierwsza
         if (Samples.shotDir() !== "") { wait(700); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_seria.png") }
@@ -1200,16 +1200,16 @@ TestCase {
         win.details = null
         tryVerify(function () { return screen().item.flow !== undefined })
         page = screen().item
-        compare(lib.crumbs, "Kraina › Saga Morza")
+        compare(lib.crumbs, "Kraina › Kraina Saga Morza")
         compare(page.current.title, "Gra GOG 29")
         key(Qt.Key_Escape)
-        compare(page.current.title, "Saga Morza")
+        compare(page.current.title, "Kraina Saga Morza")
         key(Qt.Key_Escape)
         compare(page.current.title, "Kraina")
         compare(lib.crumbs, "")
         key(Qt.Key_Escape)
         tryVerify(function () { return screen().item.systems !== undefined })
-        compare(findChild(screen().item, "platformInfo").text, "serie: 2")
+        compare(findChild(screen().item, "platformInfo").text, "serie: 3")
         if (Samples.shotDir() !== "") { wait(700); grabImage(win.contentItem).save(Samples.shotDir() + "/tv_platforma_serie.png") }
         AppState.navigation.showAll()
         Samples.showGroups(false)
@@ -1303,19 +1303,19 @@ TestCase {
         var lib = AppState.library
         page.choose(AppState.navigation.rowOf("grp:series"))
         page.grid.forceActiveFocus()
-        compare(lib.count, 2)
+        compare(lib.count, 3)
         lib.search = "kraina"  // nazwa grupy pokazuje całą grupę
-        compare(lib.count, 1)
+        compare(lib.count, 2)
         compare(lib.get(0).system, "30 gier")
         page.grid.forceLayout()
         verify(page.grid.itemAtIndex(0).children[0].named)  // 7-23
         lib.search = "GOG 0"  // tytuł gry: tylko grupy z trafieniem; jedyna podgrupa otwiera się od razu
-        compare(lib.count, 1)
-        compare(lib.get(0).title, "Saga Lasu")
+        compare(lib.count, 2)
+        compare(lib.get(0).title, "Kraina Saga Lasu")
         lib.search = ""
         page.open(1)
         page.open(0)
-        compare(lib.crumbs, "Kraina › Saga Lasu")
+        compare(lib.crumbs, "Kraina › Kraina Saga Lasu")
         page.grid.forceLayout()
         var tile = page.grid.itemAtIndex(0).children[0]
         verify(tile.badge)  // 7-22: platforma na kafelku serii
@@ -1436,7 +1436,7 @@ TestCase {
         page.runOption("series")
         tryVerify(function () { menu = findChild(page, "groupMenu"); return menu !== null && menu.activeFocus })
         compare(menu.items.map(function (i) { return i.label }).slice(0, 6),
-                ["Automatycznie", "Bez serii", "Wcześniej w serii", "Później w serii", "Saga Lasu", "Gra SNES"])
+                ["Automatycznie", "Bez serii", "Wcześniej w serii", "Później w serii", "Kraina Saga Lasu", "Gra SNES"])
         // 8-54: gra 01 jest najnowsza w swojej serii; przesunięcie nie zamyka menu.
         compare(menu.items[2].value, "15 z 15")
         key(Qt.Key_Down); key(Qt.Key_Down); key(Qt.Key_Return)

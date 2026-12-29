@@ -218,8 +218,11 @@ TEST_CASE("Ukryte serie: wybrane, wszystkie i zadne", "[fast][client]") {
         g.id = "gog:" + std::to_string(i);
         g.title = g.sort_title = "Gra " + std::to_string(i);
         items.push_back(g);
-        // Dwie serie jednego świata i dwie osobne; nazwa z przecinkiem i cudzysłowem.
-        const std::string name = i < 2 ? "Las" : i < 4 ? "Morze" : i < 6 ? "Raz, \"dwa\"" : "Zamek";
+        // Seria złożona z dwóch węższych i dwie osobne; nazwa z przecinkiem i cudzysłowem.
+        const std::string name = i < 2   ? "Kraina Las"
+                                 : i < 4 ? "Kraina Morze"
+                                 : i < 6 ? "Raz, \"dwa\""
+                                         : "Zamek";
         groups->series.push_back({g.id, std::vector<std::string>{name},
                                   i < 4 ? std::vector<std::string>{"Kraina"} : std::vector<std::string>{}, 0,
                                   false});
@@ -248,7 +251,7 @@ TEST_CASE("Ukryte serie: wybrane, wszystkie i zadne", "[fast][client]") {
 
     m.setFilter("grp:series");
     m.setHiddenSeries(R"(["Las"])");
-    CHECK(m.count() == 3);  // podseria: nazwa spoza najwyższego poziomu niczego nie ukrywa
+    CHECK(m.count() == 3);  // nazwa spoza najwyższego poziomu niczego nie ukrywa
     m.setHiddenSeries("nie json");
     CHECK(m.count() == 3);
     m.setHiddenSeries("");
@@ -270,34 +273,34 @@ TEST_CASE("Szukanie 8-11: gra wychodzi takze po tytule innego wydania", "[fast][
     CHECK(m.count() == 1);
 }
 
-TEST_CASE("8-16: seria z dwoch swiatow to jedna zakladka Decka", "[fast][client]") {
+TEST_CASE("8-16: seria z dwoma markami to jedna zakladka Decka", "[fast][client]") {
     LibraryModel m;
     std::vector<es::api::LibraryItem> items;
     auto groups = std::make_shared<es::ui::LibraryGroups>();
-    const auto add = [&](const char* id, const char* system, const char* series, const char* world) {
+    const auto add = [&](const char* id, const char* system, const char* series,
+                         std::vector<std::string> brands = {}) {
         es::api::LibraryItem g;
         g.id = id;
         g.title = g.sort_title = id;
         g.system_id = system;
         items.push_back(g);
-        groups->series.push_back({id, std::vector<std::string>{series}, {world}, 0, false});
+        groups->series.push_back({id, std::vector<std::string>{series}, std::move(brands), 0, false});
     };
-    add("x1", "snes", "Wspolna", "Swiat A");
-    add("x2", "snes", "Wspolna", "Swiat A");
-    add("x3", "snes", "Wspolna", "Swiat B");
-    add("x4", "snes", "Wspolna", "Swiat B");
-    add("a1", "nes", "Seria A", "Swiat A");
-    add("a2", "nes", "Seria A", "Swiat A");
-    add("b1", "nes", "Seria B", "Swiat B");
-    add("b2", "nes", "Seria B", "Swiat B");
+    for (const char* id : {"x1", "x2", "x3", "x4"}) {
+        add(id, "snes", "Alfa Beta", {"Alfa", "Beta"});
+    }
+    add("a1", "nes", "Alfa");
+    add("a2", "nes", "Alfa");
+    add("b1", "nes", "Beta");
+    add("b2", "nes", "Beta");
     m.setItems(items);
     m.setGroups(groups);
     m.setHidden({"sys:nes"});
     m.setFilter("grp:series");
-    REQUIRE(m.count() == 2);  // oba światy zwinięte do tej samej serii
+    REQUIRE(m.count() == 2);  // obie marki zwinięte do tej samej serii
     const auto tabs = m.seriesWith({"x1", "x2", "x3", "x4"});
     REQUIRE(tabs.size() == 1);
-    CHECK(tabs.front().name == "Wspolna");
+    CHECK(tabs.front().name == "Alfa Beta");
     CHECK(tabs.front().games.size() == 4);
 }
 

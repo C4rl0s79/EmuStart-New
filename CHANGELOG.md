@@ -5,6 +5,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-90 — Serie bez podserii, każda gra we własnej serii
+
+Podserie dzieliły duże serie na wiele małych kafelków. Składanki i gry z gośćmi trafiały też do serii swoich gości.
+
+- Podseria z nazwą serii w swojej nazwie znika, a jej gry leżą wprost w serii.
+- Podseria o innej nazwie ma własny kafelek na liście serii.
+- Seria z dwiema markami w nazwie zostaje podserią w obu. Marka, która nie ma innych gier, nie dostaje osobnego kafelka.
+- Składanka i gra z gośćmi są tylko we własnej serii. Druga seria obejmuje grę wtedy, gdy jej nazwa jest w tytule gry.
+- Seria z jedną grą nie ma kafelka, więc taka gra trafia do serii nadrzędnej.
+
+Zmiana nie dotyczy kolekcji, serii ustawionych ręcznie, ukrytych serii ani kolejności gier. Dane na serwerze zostają bez zmian.
+
+Zakres systemowy: układ serii powstaje w jednym miejscu klienta, z którego korzystają pulpit, TV, Deck i strona gry. Porównany cały układ serii przed zmianą i po niej.
+
+Poprzednie wersje: przeczytane `deck/series_order.py` z PyLinksDeck, `pylinks/services/series.py` z PyLinksWeb i `emustart/emustart/igdbseries.py` z EmustartNXT.
+
+- Jeden poziom serii bez podserii: przeniesione, poza seriami dwóch marek.
+- Marka ważniejsza od serii: pominięte, bo składanki trafiałyby do cudzych serii.
+- Jedna seria na grę: pominięte, bo gra dwóch marek należy do obu.
+
+U innych użytkowników: działa bez ustawień i bez ponownego pobierania danych.
+
 ### Plan: 8-89 — Logo platformy na plakacie zamiast napisu
 
 Na plakacie gry w serii i kolekcji platforma była podana skrótem, np. „PSX”.
