@@ -261,6 +261,16 @@ TEST_CASE("8-58: serie gier Steam z serwera, tylko dla pytajacego", "[fast][clie
     REQUIRE_OK(third.save(found));
     CHECK(row("steam:8") == R"(["Z Wikidaty"][]200)");
 
+    // 8-105: pełna synchronizacja nie kasuje serii wybranej przez gracza dla gry Steam.
+    REQUIRE(db.execute("INSERT INTO series(target, manual, series, grps, released, pending) VALUES"
+                       "('steam:7', 1, '[\"Moja\"]', '[]', 0, 0), ('gog:77', 1, '[\"Obca\"]', '[]', 0, 0)")
+                .has_value());
+    REQUIRE(db.execute("INSERT INTO meta(key, value) VALUES('series_full', '1')").has_value());
+    auto fourth = sync();
+    REQUIRE(fourth.begin().has_value());
+    CHECK(db.query_text("SELECT group_concat(target) FROM series WHERE manual = 1").value() ==
+          std::optional<std::string>("steam:7"));
+
     // Wspólna lista zmian nie zdradza gier Steam innych graczy.
     auto res =
         session.send(net::Request{boost::beast::http::verb::get, "/api/v1/me/series", {}, std::nullopt});

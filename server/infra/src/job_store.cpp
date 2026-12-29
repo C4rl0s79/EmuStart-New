@@ -507,7 +507,7 @@ DbResult<bool> JobStore::retry(Id id, UnixMs now) {
 
 DbResult<bool> JobStore::any_started(std::span<const api::ServerJobKind> kinds, UnixMs now) {
     auto s = db_->prepare(
-        "SELECT 1 FROM jobs WHERE kind = ?1 AND (state = 'running' "
+        "SELECT 1 FROM jobs WHERE kind = ?1 AND target IS NOT 'checksums' AND (state = 'running' "
         "OR (state IN ('queued', 'retry_wait') AND next_run_at <= ?2) "
         "OR (state IN ('queued', 'paused', 'retry_wait') AND (attempts > 0 OR progress_phase IS NOT NULL "
         "OR progress_done > 0 OR progress_total > 0 "

@@ -15,7 +15,7 @@ namespace es::srv::app {
 namespace {
 
 constexpr std::array kStoreWriters{api::ServerJobKind::gog_ingest, api::ServerJobKind::emu_ingest,
-                                   api::ServerJobKind::rom_index, api::ServerJobKind::client_release_check};
+                                   api::ServerJobKind::rom_index};
 
 constexpr std::string_view kCheckpoint = "gc";
 constexpr std::size_t kStrayBatch = 1000;

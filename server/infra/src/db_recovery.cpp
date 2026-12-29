@@ -106,6 +106,13 @@ DbResult<void> renumber(Database& db, std::int64_t now_ms) {
         !r) {
         return std::unexpected(std::move(r.error()));
     }
+    // Odłożona baza może wskazywać pliki, których kopia nie zna: usuwanie dopiero po zgodzie, od nowej listy.
+    if (auto r = db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES('gc.held', '1')"); !r) {
+        return r;
+    }
+    if (auto r = db.execute("DELETE FROM job_checkpoints WHERE key = 'gc'"); !r) {
+        return r;
+    }
     return tx->commit();
 }
 
@@ -187,6 +194,7 @@ bool newer_than_program(const fs::path& db_file) {
 std::optional<std::string> stage_backup(const fs::path& backup_dir, const fs::path& db_file) {
     const fs::path out = unpacked(db_file);
     for (std::string& name : list_backups(backup_dir)) {
+        drop_staged_backup(db_file);  // także dziennik po przerwanym przywracaniu
         auto done = extract_database(backup_dir / common::path_of(name), out);
         if (done && !flush_file(out)) {
             done = std::unexpected(std::string("zapis na dysk nie powiódł się"));
@@ -209,7 +217,9 @@ std::optional<std::string> stage_backup(const fs::path& backup_dir, const fs::pa
 }
 
 void drop_staged_backup(const fs::path& db_file) noexcept {
-    DeleteFileW(unpacked(db_file).c_str());
+    for (const wchar_t* suffix : {L"-wal", L"-shm", L""}) {
+        DeleteFileW(with(unpacked(db_file), suffix).c_str());
+    }
 }
 
 std::expected<void, std::string> restore_staged_backup(const fs::path& db_file) {

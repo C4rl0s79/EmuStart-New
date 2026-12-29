@@ -686,7 +686,8 @@ AdminResult<void> AdminService::delete_unused(std::string_view actor) {
     if (content_ == nullptr) {
         return err(ErrorCode::not_found);
     }
-    if (!content_->gc_allow()) {
+    if (!content_->gc_allow() ||
+        !audit(actor, "gc.allow", std::nullopt, std::nullopt, "zgoda na usuwanie nieużywanych plików")) {
         return err(ErrorCode::internal);
     }
     auto job = start_job({api::ServerJobKind::gc, std::nullopt}, actor);

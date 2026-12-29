@@ -1432,7 +1432,11 @@ ContentResult<GcRun> ContentStore::gc_freeze(UnixMs now, const std::function<voi
     const auto step1 = [&]() -> DbResult<void> {
         ES_TRY(expire);
         ES_TRY(expire->bind_int(1, now));
-        return run(expire);
+        ES_TRY(run(expire));
+        // Kawałki nieudanego pobierania znikają, więc „Ponów” zaczyna je od nowa.
+        return db_->execute(
+            "DELETE FROM job_checkpoints WHERE job_id IN (SELECT id FROM jobs WHERE kind = 'gog_ingest' AND "
+            "state = 'failed')");
     };
     ES_TRY(step1().transform_error(from_db));
 

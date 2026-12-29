@@ -115,6 +115,8 @@ TEST_CASE("8-101: po przywroceniu numery zmian sa wyzsze od znanych klientom", "
     run("INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'ola', 'x', 'user', 0)");
     run("INSERT INTO user_collections(user_id, name, game, member) VALUES(1, 'RPG', 'gog:1', 1)");
     run("INSERT INTO change_log(entity, entity_id, op) VALUES('game', 1, 'upsert')");
+    run("INSERT INTO jobs(id, kind, state) VALUES(1, 'gc', 'queued')");
+    run("INSERT INTO job_checkpoints(job_id, key, value) VALUES(1, 'gc', '1 1 0 1')");
     REQUIRE(make_backup({e.db, {}, e.backups}, kNoon).has_value());
     // Zmiany po kopii: klient zna już te numery. Serii w kopii jeszcze nie było.
     run("INSERT INTO user_collections(user_id, name, game, member) VALUES(1, 'RPG', 'gog:2', 1)");
@@ -133,6 +135,9 @@ TEST_CASE("8-101: po przywroceniu numery zmian sa wyzsze od znanych klientom", "
         const auto min_rev = number("SELECT value FROM settings WHERE key = 'library.min_rev'");
         CHECK(min_rev > library);
         CHECK(min_rev == number("SELECT MAX(rev) FROM change_log"));
+        // 8-105: usuwanie plików czeka na zgodę i nie wznawia listy sprzed kopii.
+        CHECK(number("SELECT COUNT(*) FROM settings WHERE key = 'gc.held'") == 1);
+        CHECK(number("SELECT COUNT(*) FROM job_checkpoints") == 0);
     }
 }
 
