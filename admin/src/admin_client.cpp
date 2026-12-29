@@ -550,6 +550,22 @@ AdminResult<void> AdminClient::update_core(const std::string& core) {
     return {};
 }
 
+AdminResult<api::AdminUnused> AdminClient::unused() {
+    auto body = call(bhttp::verb::get, "unused", {}, 200);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return parsed(api::parse_admin_unused(*body), "nieużywane pliki");
+}
+
+AdminResult<void> AdminClient::delete_unused() {
+    auto body = call(bhttp::verb::post, "unused/delete", {}, 204);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<api::AdminBackup> AdminClient::backup() {
     auto body = call(bhttp::verb::get, "backup", {}, 200);
     if (!body) {

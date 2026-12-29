@@ -174,7 +174,7 @@ Zewnętrzne usługi wywołuje serwer: GOG, GitHub (emulatory i wydania klienta),
    - redist: `dependencies/repository?generation=2` (`app.py:2832, 2871`) → pakiety `gogr:*`.
 4. EsManifest na jednostkę → EsIndex → sprawdzenie kompletności (każdy chunk w magazynie i zweryfikowany) → **jedna transakcja**: nowa wersja `current`, stara `retiring` z `retire_after = now + 24 h`.
 5. Błąd: bieżąca wersja zostaje, ponowienie po 1 h, 6 h, 24 h. 401 po odświeżeniu tokenu → `gog_account.state = auth_required` i zdarzenie `gog.auth_required` w panelu lokalnym.
-6. `gc` (codziennie): oznaczenie chunków z wersji `current`, `staging`, niewygasłych `retiring` i dzierżaw odczytu, potem usunięcie reszty w `store/` i w magazynie GOG (`<gog_root>`; nigdy w korzeniach ROM-ów) według zamrożonej listy w dzienniku (koncepcja `_run_cleanup`, GC po referencjach `depot_archive.py:714`).
+6. `gc` (codziennie): oznaczenie chunków z wersji `current`, `staging`, niewygasłych `retiring` i dzierżaw odczytu, potem usunięcie reszty w `store/` i w magazynie GOG (`<gog_root>`; nigdy w korzeniach ROM-ów) według zamrożonej listy w dzienniku; `settings['gc.held']` = czeka na zgodę w panelu (8-102) (koncepcja `_run_cleanup`, GC po referencjach `depot_archive.py:714`).
 
 ### 6.5 Aktualizacja emulatorów (serwer)
 1. `emu_check` (domyślnie co 24 h) dla każdej pozycji katalogu w kanale `stable` (oficjalny kanał wydawcy, także rolling):

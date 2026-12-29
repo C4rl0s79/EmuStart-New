@@ -9,6 +9,7 @@
 #include "es/srv/app/auth.hpp"
 #include "es/srv/infra/account_store.hpp"
 #include "es/srv/infra/audit_store.hpp"
+#include "es/srv/infra/content_store.hpp"
 #include "es/srv/infra/db_backup.hpp"
 #include "es/srv/infra/gog_store.hpp"
 #include "es/srv/infra/job_store.hpp"
@@ -129,6 +130,10 @@ public:
     [[nodiscard]] AdminResult<void> run_backup(std::string_view actor);
     [[nodiscard]] AdminResult<void> set_backup_folder(const api::GogExtrasFolder& req,
                                                       std::string_view actor);
+    // Nieużywane pliki (8-102): co usunie `gc` i zgoda na usuwanie. Bez `set_content`: `not_found`.
+    void set_content(infra::ContentStore* content) noexcept { content_ = content; }
+    [[nodiscard]] AdminResult<api::AdminUnused> unused();
+    [[nodiscard]] AdminResult<void> delete_unused(std::string_view actor);
     // Lista gier GOG w panelu; tytuł i błąd skrócone do 256 znaków.
     [[nodiscard]] AdminResult<api::GogGameList> gog_games();
     // Extras wszystkich gier (5c-12): najpierw czekające na decyzję; nazwy skrócone do 256 znaków.
@@ -151,6 +156,7 @@ private:
     infra::AccountStore* accounts_;
     infra::AuditStore audit_;
     infra::DbBackup* backup_ = nullptr;
+    infra::ContentStore* content_ = nullptr;
     infra::SettingsStore settings_;
     infra::LibraryRootStore roots_;
     infra::GogStore gog_;

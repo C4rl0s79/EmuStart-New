@@ -55,6 +55,9 @@ class AdminState : public QObject {
     // BIOS-y (6b-9b): pliki potrzebne emulatorom; `biosFolder` = folder na serwerze, pusty = nie wybrano.
     Q_PROPERTY(QVariantList bios READ bios NOTIFY biosChanged)
     Q_PROPERTY(QString biosFolder READ biosFolder NOTIFY biosChanged)
+    // Nieużywane pliki (8-102); `unusedInfo`: held, count, size.
+    Q_PROPERTY(QVariantList unused READ unused NOTIFY unusedChanged)
+    Q_PROPERTY(QVariantMap unusedInfo READ unusedInfo NOTIFY unusedChanged)
     // Kopie zapasowe (6b-17); `backupInfo`: folder, running, error.
     Q_PROPERTY(QVariantList backup READ backup NOTIFY backupChanged)
     Q_PROPERTY(QVariantMap backupInfo READ backupInfo NOTIFY backupChanged)
@@ -107,6 +110,8 @@ public:
     [[nodiscard]] QVariantList platforms() const { return platforms_; }
     [[nodiscard]] QVariantList bios() const { return bios_; }
     [[nodiscard]] QString biosFolder() const { return bios_folder_; }
+    [[nodiscard]] QVariantList unused() const { return unused_; }
+    [[nodiscard]] QVariantMap unusedInfo() const { return unused_info_; }
     [[nodiscard]] QVariantList backup() const { return backup_; }
     [[nodiscard]] QVariantMap backupInfo() const { return backup_info_; }
     [[nodiscard]] QVariantMap newCode() const { return new_code_; }
@@ -162,7 +167,7 @@ public:
     Q_INVOKABLE void removeWeb(qint64 id, bool invite);  // zaproszenie albo połączenie konta z Google
     Q_INVOKABLE void revokeCode(qint64 codeId);
     Q_INVOKABLE void revokeDevice(qint64 deviceId);
-    Q_INVOKABLE void startGc();
+    Q_INVOKABLE void deleteUnused();
     // Emulatory (6b-9a): sprawdzenie wydań, zgoda (`sha256` z wiersza), `reject`/`revoke`, nowszy rdzeń.
     Q_INVOKABLE void checkEmulators();
     Q_INVOKABLE void approveEmulator(const QString& id, qint64 releaseId, const QString& sha256);
@@ -233,6 +238,7 @@ signals:
     void emulatorsChanged();
     void platformsChanged();
     void biosChanged();
+    void unusedChanged();
     void backupChanged();
     void newCodeChanged();
     void listenChanged();
@@ -268,8 +274,8 @@ private:
     QVariantMap web_, new_invite_;
     QVariantList web_rows_;
     QVariantList requests_, users_, codes_, devices_, jobs_, settings_, roots_, goggames_, gogextras_,
-        emulators_, platforms_, bios_, backup_;
-    QVariantMap backup_info_, listen_, update_;
+        emulators_, platforms_, bios_, backup_, unused_;
+    QVariantMap unused_info_, backup_info_, listen_, update_;
     QString bios_folder_;
     QVariantMap new_code_;
     QVariantMap secrets_;

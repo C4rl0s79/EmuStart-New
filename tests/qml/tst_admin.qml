@@ -718,6 +718,26 @@ TestCase {
         win.section = 0
     }
 
+    function test_unused_files() {
+        win.open("unused")
+        AdminState.setSection("unusedinfo", [{held: true, count: 1, size: "2 GB"}])
+        AdminState.setSection("unused", [{title: "Gra", kindText: "dodatki GOG", version: "1.0", size: "2 GB", sizeRaw: 2e9, why: "jest nowsza wersja"}])
+        compare(findChild(win.contentItem, "table_unused").rows.length, 1)
+        verify(findChild(win.contentItem, "unusedText").text.indexOf("Do usunięcia: 1, razem najwyżej 2 GB. Serwer czeka") === 0)
+        waitForRendering(win.contentItem)
+        mouseClick(findChild(win.contentItem, "unusedDelete"))
+        verify(win.question !== null)  // najpierw pytanie
+        win.answer(false)
+        verify(AdminState.lastAction !== "deleteUnused")
+        win.ask({title: "x", note: "x", button: "x", run: function () { AdminState.deleteUnused() }})
+        win.answer(true)
+        compare(AdminState.lastAction, "deleteUnused")
+        AdminState.setSection("unused", [])
+        AdminState.setSection("unusedinfo", [{held: false, count: 0, size: "0 B"}])
+        verify(!findChild(win.contentItem, "unusedDelete").visible)
+        win.section = 0
+    }
+
     function test_igdb_section() {
         AdminState.setSection("secrets", [{name: "igdb_client_id", set: false}, {name: "igdb_client_secret", set: false}])
         AdminState.setSection("jobs", [

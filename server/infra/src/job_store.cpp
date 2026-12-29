@@ -481,14 +481,18 @@ DbResult<bool> JobStore::retry(Id id, UnixMs now) {
     return changed_one(*db_, s);
 }
 
-DbResult<bool> JobStore::any_active(std::span<const api::ServerJobKind> kinds) {
+DbResult<bool> JobStore::any_started(std::span<const api::ServerJobKind> kinds, UnixMs now) {
     auto s = db_->prepare(
-        "SELECT 1 FROM jobs WHERE kind = ?1 AND state IN ('queued', 'running', 'paused', 'retry_wait') LIMIT "
-        "1");
+        "SELECT 1 FROM jobs WHERE kind = ?1 AND (state = 'running' "
+        "OR (state IN ('queued', 'retry_wait') AND next_run_at <= ?2) "
+        "OR (state IN ('queued', 'paused', 'retry_wait') AND (attempts > 0 OR progress_phase IS NOT NULL "
+        "OR progress_done > 0 OR progress_total > 0 "
+        "OR EXISTS (SELECT 1 FROM job_checkpoints c WHERE c.job_id = jobs.id)))) LIMIT 1");
     ES_TRY(s);
     for (const api::ServerJobKind kind : kinds) {
         ES_TRY(s->reset());
         ES_TRY(s->bind_text(1, api::to_string(kind)));
+        ES_TRY(s->bind_int(2, now));
         auto row = first_row(s);
         ES_TRY(row);
         if (*row) {

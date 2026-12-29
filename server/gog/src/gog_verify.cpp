@@ -155,7 +155,7 @@ JobStep GogVerify::step(app::JobContext& ctx) {
     }
     // Pobieranie GOG pisze na ten sam dysk: weryfikacja czeka na jego koniec (5d-7).
     static constexpr std::array kIngest{api::ServerJobKind::gog_ingest};
-    const auto ingesting = jobs_->any_active(kIngest);
+    const auto ingesting = jobs_->any_started(kIngest, ctx.now());
     if (!ingesting) {
         return retry("baza danych");
     }

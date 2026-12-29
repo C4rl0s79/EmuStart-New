@@ -131,7 +131,7 @@ public:
         emit connected();
         for (const char* s :
              {"requests", "users", "codes", "web", "devices", "jobs", "settings", "secrets", "gog", "roots",
-              "goggames", "gogextras", "platforms", "emulators", "bios", "backup", "update"}) {
+              "goggames", "gogextras", "platforms", "emulators", "bios", "backup", "unused", "update"}) {
             if (!client_) {
                 break;  // połączenie zerwane w trakcie ładowania — bez rekurencji connectTo -> refresh
             }
@@ -438,6 +438,23 @@ public:
                                 {"stateText", state}});
             }
             emit section_loaded(QStringLiteral("biosfolder"), {r->folder ? qs(*r->folder) : QString()});
+        } else if (section == QStringLiteral("unused")) {
+            auto r = client_->unused();
+            if (!report(r))
+                return;
+            for (const api::AdminUnusedItem& x : r->items) {
+                out.push_back(QVariantMap{{"title", qs(x.title)},
+                                          {"kindText", unused_kind(x.kind)},
+                                          {"version", qs(x.label)},
+                                          {"size", AdminState::sizeText(x.size)},
+                                          {"sizeRaw", QVariant::fromValue<qint64>(x.size)},
+                                          {"why", x.replaced ? QStringLiteral("jest nowsza wersja")
+                                                             : QStringLiteral("usunięte z serwera")}});
+            }
+            emit section_loaded(QStringLiteral("unusedinfo"),
+                                {QVariantMap{{"held", r->held},
+                                             {"count", QVariant::fromValue<qint64>(r->count)},
+                                             {"size", AdminState::sizeText(r->bytes)}}});
         } else if (section == QStringLiteral("backup")) {
             auto r = client_->backup();
             if (!report(r))
@@ -478,6 +495,26 @@ public:
             out.push_back(m);
         }
         emit section_loaded(section, out);
+    }
+
+    static QString unused_kind(api::PackageKind kind) {
+        using K = api::PackageKind;
+        switch (kind) {
+            case K::gog_game:
+                return QStringLiteral("gra GOG");
+            case K::gog_extras:
+                return QStringLiteral("dodatki GOG");
+            case K::emulator:
+                return QStringLiteral("emulator");
+            case K::emu_core:
+                return QStringLiteral("rdzeń RetroArch");
+            case K::bios_set:
+                return QStringLiteral("pliki BIOS");
+            case K::rom:
+                return QStringLiteral("gra na konsolę");
+            default:
+                return QStringLiteral("pliki pomocnicze");
+        }
     }
 
     static QString verify_text(const api::GogVerifyStatus& v) {
@@ -1239,6 +1276,12 @@ void AdminState::applySection(const QString& name, const QVariantList& items) {
     } else if (name == QStringLiteral("biosfolder")) {
         bios_folder_ = items.value(0).toString();
         emit biosChanged();
+    } else if (name == QStringLiteral("unused")) {
+        unused_ = items;
+        emit unusedChanged();
+    } else if (name == QStringLiteral("unusedinfo")) {
+        unused_info_ = items.value(0).toMap();
+        emit unusedChanged();
     } else if (name == QStringLiteral("backup")) {
         backup_ = items;
         emit backupChanged();
@@ -1494,9 +1537,9 @@ void AdminState::revokeDevice(qint64 deviceId) {
          QStringLiteral("revokeDevice:%1").arg(deviceId));
 }
 
-void AdminState::startGc() {
-    post([c = core_] { c->act(c->client_->start_job(api::ServerJobKind::gc), {"jobs"}); },
-         QStringLiteral("startGc"));
+void AdminState::deleteUnused() {
+    post([c = core_] { c->act(c->client_->delete_unused(), {"unused", "jobs"}); },
+         QStringLiteral("deleteUnused"));
 }
 
 void AdminState::checkEmulators() {

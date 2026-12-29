@@ -387,7 +387,13 @@ public:
     // manifesty spoza wersji `current`, `staging`, `retiring` → zamrożona lista `gc/<run_id>.bin` i wiersz
     // `gc_runs`. Wołający zapewnia wyłączność z zapisem magazynu (przesłane, a jeszcze nie w wersji,
     // wyglądają jak śmieci).
-    [[nodiscard]] ContentResult<GcRun> gc_freeze(domain::UnixMs now);
+    // `pause` jest wołane co kilkadziesiąt wersji: wołający może wtedy wpuścić klientów do bazy.
+    [[nodiscard]] ContentResult<GcRun> gc_freeze(domain::UnixMs now, const std::function<void()>& pause = {});
+    // Zgoda na pierwsze usuwanie (8-102): do niej GC nic nie usuwa.
+    [[nodiscard]] ContentResult<bool> gc_held();
+    [[nodiscard]] ContentResult<void> gc_allow();
+    // Wersje, które usunie najbliższy przebieg; lista od największych, liczba i rozmiar dla wszystkich.
+    [[nodiscard]] ContentResult<api::AdminUnused> gc_preview(domain::UnixMs now);
     // Faza 4: do `batch` wpisów od `run.position`. Pomija czytane chunki i treść wersji dodanych po
     // zamrożeniu. Zwraca stan po paczce albo nullopt, gdy lista się skończyła.
     [[nodiscard]] ContentResult<std::optional<GcRun>> gc_delete(const GcRun& run, std::size_t batch);

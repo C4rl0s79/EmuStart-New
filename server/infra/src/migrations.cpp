@@ -6,7 +6,7 @@ namespace es::srv::infra {
 
 namespace {
 
-constexpr std::array<Migration, 40> kMigrations{{
+constexpr std::array<Migration, 41> kMigrations{{
     {1, "schema_serwera", &schema_0001_script},
     {2, "indeks_chunk_md5c_sha256", &schema_0002_script},
     {3, "kontener_sfc", &schema_0003_script},
@@ -48,6 +48,7 @@ constexpr std::array<Migration, 40> kMigrations{{
     {38, "dopasowanie_opisow", &schema_0038_script},
     {39, "poprawki_wydan", &schema_0039_script},
     {40, "tla_z_igdb", &schema_0040_script},
+    {41, "zgoda_na_usuwanie", &schema_0041_script},
 }};
 
 }  // namespace

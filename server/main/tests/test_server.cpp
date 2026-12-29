@@ -248,7 +248,9 @@ TEST_CASE("Serwer: przerwane zadanie wraca do kolejki, watek w tle wykonuje gc i
     (*s)->stop();  // idempotentne
 
     auto db = infra::Database::open(dir.path / "server.sqlite").value();
-    auto st = db.prepare("SELECT COUNT(*) FROM jobs WHERE kind = 'gc' AND state = 'completed'");
+    // Przy pierwszym skanie folderów sprzątanie czeka na jego koniec (8-102): wtedy ma nowy termin.
+    auto st = db.prepare(
+        "SELECT COUNT(*) FROM jobs WHERE kind = 'gc' AND (state = 'completed' OR next_run_at > 0)");
     REQUIRE(st.has_value());
     REQUIRE(st->step().value());
     CHECK(st->column_int(0) >= 1);

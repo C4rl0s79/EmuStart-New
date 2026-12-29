@@ -243,6 +243,9 @@ TEST_CASE("DTO round-trip: panel lokalny (konta, kody, urzadzenia, sekrety)", "[
     check_round_trip(GogExtrasFolder{R"(D:\extras)"}, parse_gog_extras_folder);
     check_round_trip(GogExtrasFolder{std::nullopt}, parse_gog_extras_folder);
     check_round_trip(AdminBackup{}, parse_admin_backup);
+    check_round_trip(AdminUnused{}, parse_admin_unused);
+    check_round_trip(AdminUnused{true, 2, 7, {{"Gra", PackageKind::gog_game, "1.0", 7, true}}},
+                     parse_admin_unused);
     check_round_trip(AdminBackup{R"(D:\kopie)", true, "folder niedostępny", {{"emustart-1.zip", 5, 7, true}}},
                      parse_admin_backup);
     check_round_trip(GogGameList{{GogGame{"1207664663", "Gra", "56473925498463124", 1234, std::nullopt,

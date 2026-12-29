@@ -4105,6 +4105,43 @@ std::string to_json(const AdminBios& v) {
     return dump(json::object{{"folder", opt_value(v.folder)}, {"items", std::move(items)}});
 }
 
+ParseResult<AdminUnused> parse_admin_unused(std::string_view body) noexcept {
+    return parse_dto<AdminUnused>(body, std::size_t{4} << 20U, [](const json::value& v) {
+        Scope o(v, "", {"held", "count", "bytes", "items"});
+        AdminUnused out;
+        out.held = o->boolean("held");
+        out.count = o->unix_ms("count");  // liczba ≥ 0 w zakresie id
+        out.bytes = o->unix_ms("bytes");
+        out.items = o->array("items", 2000, [](const json::value& e, const std::string& ptr) {
+            Scope g(e, ptr, {"title", "kind", "label", "size", "replaced"});
+            AdminUnusedItem x;
+            x.title = g->str("title", valid_display_text, "title");
+            x.kind = g->enum_of<PackageKind>("kind");
+            x.label = g->str("label", valid_display_text, "label");
+            x.size = g->unix_ms("size");
+            x.replaced = g->boolean("replaced");
+            g.done();
+            return x;
+        });
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const AdminUnused& v) {
+    json::array items;
+    items.reserve(v.items.size());
+    for (const AdminUnusedItem& x : v.items) {
+        items.push_back(json::object{{"title", x.title},
+                                     {"kind", std::string(to_string(x.kind))},
+                                     {"label", x.label},
+                                     {"size", x.size},
+                                     {"replaced", x.replaced}});
+    }
+    return dump(
+        json::object{{"held", v.held}, {"count", v.count}, {"bytes", v.bytes}, {"items", std::move(items)}});
+}
+
 ParseResult<AdminBackup> parse_admin_backup(std::string_view body) noexcept {
     return parse_dto<AdminBackup>(body, std::size_t{256} << 10U, [](const json::value& v) {
         Scope o(v, "", {"folder", "running", "error", "copies"});

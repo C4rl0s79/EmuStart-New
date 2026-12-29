@@ -107,7 +107,9 @@ public:
     // `failed` → `queued` od razu, próby od zera (punkty kontrolne zostają).
     [[nodiscard]] DbResult<bool> retry(domain::Id id, domain::UnixMs now);
     // Czy trwa (`queued`, `running`, `paused`, `retry_wait`) zadanie któregoś z rodzajów `kinds`.
-    [[nodiscard]] DbResult<bool> any_active(std::span<const api::ServerJobKind> kinds);
+    // Zadanie trwa, ma ruszyć teraz albo już zaczęło i czeka (także wstrzymane). Samo zaplanowane na później
+    // nie.
+    [[nodiscard]] DbResult<bool> any_started(std::span<const api::ServerJobKind> kinds, domain::UnixMs now);
     // Przy starcie serwera: każde `running` (przerwane awarią) → `queued`. Zwraca liczbę zadań.
     [[nodiscard]] DbResult<int> recover_running(domain::UnixMs now);
 

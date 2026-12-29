@@ -1595,6 +1595,7 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
                 cfg.data_dir},
             [raw] { return raw->now(); });
         impl->admin->set_backup(impl->backup.get());
+        impl->admin->set_content(&impl->content);
         impl->admin_dispatcher = std::make_unique<http::AdminDispatcher>(
             *impl->admin, impl->gog_auth.get(), impl->gog_sync.get(), impl->gog_verify.get(), &impl->media);
         impl->emulator_admin =
