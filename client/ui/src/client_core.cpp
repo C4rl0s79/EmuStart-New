@@ -684,8 +684,8 @@ void ClientCore::openSession() {
     prefs_.reset();
     session_ = std::make_shared<app::Session>(std::move(*id));
     session_->hold(verifying_account_);
-    const auto link =
-        std::make_shared<Link>(session_, std::move(*player_db), std::move(*back_db), client_root_->data());
+    const auto link = std::make_shared<Link>(session_, std::move(*player_db), std::move(*back_db),
+                                             client_root_->data(), client_root_->account_dir());
     link->player = makeServices(link->player_db);
     link->back = makeServices(link->back_db);
     link_ = link;
@@ -800,6 +800,19 @@ bool ClientCore::mixedServers(const std::string& server) {
         const auto device = infra::load_device(accounts_->folder(player.id) / "device.bin");
         return device ? device->server_id != server : device.error().code != infra::DeviceFileErrc::missing;
     });
+}
+
+app::ClientResult<void> ClientCore::Link::copyChoices(db::Database& db, const std::filesystem::path& folder) {
+    const auto copy = infra::copy_choices(db, folder);
+    if (!copy) {
+        return std::unexpected(app::ClientError{app::ClientErrc::storage, copy.error().message});
+    }
+    if (*copy) {
+        remember_problem(
+            QStringLiteral("Serwer przysłał wszystkie dane od nowa"),
+            QStringLiteral("Twoje wcześniejsze wybory są w pliku: ") + qs(common::utf8_of(**copy)));
+    }
+    return {};
 }
 
 void ClientCore::startLibrarySync() {
@@ -1611,6 +1624,11 @@ void ClientCore::syncSettings() {
         back_net_,
         [](Link& l) {
             l.settings_asked = false;
+            // Najpierw biblioteka: to ona wykrywa bazę z kopii i zapisuje wybory gracza, zanim serwer je
+            // nadpisze (8-119). Po powrocie połączenia ustawienia wyprzedzałyby jej `hello`.
+            if (auto library = l.sync.sync(); !library) {
+                return app::ClientResult<bool>(std::unexpected(std::move(library.error())));
+            }
             return app::sync_settings(*l.session, l.back_db, valid_setting);
         },
         [this](const app::ClientResult<bool>& changed) {

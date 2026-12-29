@@ -67,6 +67,34 @@ TEST_CASE("Grafiki: kopia metadanych po utracie bazy, zgodność konta i poprzed
     CHECK(text(fallback, "SELECT ref FROM art_choice") == "pierwszy");
 }
 
+TEST_CASE("8-119: kopia wyborow gracza przed pobraniem calosci", "[fast][client]") {
+    const TempDir dir;
+    auto db = open_client_db(dir.path / "client.sqlite").value();
+    const auto folder = dir.path / "kopie";
+    REQUIRE(db.execute("INSERT INTO collections(name, game, member) VALUES('RPG', 'gog:1', 1)").has_value());
+    CHECK_FALSE(copy_choices(db, folder).value().has_value());  // serwer niczego jeszcze nie potwierdził
+    for (const Sql sql :
+         {Sql("INSERT INTO meta(key, value) VALUES('collections_rev', '7')"),
+          Sql("INSERT INTO series(target, manual, series, grps, released) VALUES('gog:1', 1, '[\"Moja\"]', "
+              "'[]', 0), ('gog:2', 0, '[\"Automat\"]', '[]', 0)"),
+          Sql("INSERT INTO art_choice(target, kind, animated, manual, provider, ref) "
+              "VALUES('gog:1', 'cover', 0, 1, 'steamgriddb', 'x')"),
+          Sql("INSERT INTO settings(key, value) VALUES('library.hidden', 'PS1'), ('private', 'secret')")}) {
+        REQUIRE(db.execute(sql).has_value());
+    }
+    const auto file = copy_choices(db, folder).value();
+    REQUIRE(file.has_value());
+    CHECK(file->parent_path() == folder);
+    auto copy = Database::open_read_only(*file).value();
+    CHECK(text(copy, "SELECT name || game FROM collections") == "RPGgog:1");
+    CHECK(text(copy, "SELECT group_concat(target) FROM series") == "gog:1");
+    CHECK(text(copy, "SELECT ref FROM art_choice") == "x");
+    CHECK(text(copy, "SELECT group_concat(key) FROM settings") == "library.hidden");
+
+    std::ofstream(dir.path / "plik") << "x";  // folderu nie da się utworzyć
+    CHECK_FALSE(copy_choices(db, dir.path / "plik" / "kopie").has_value());
+}
+
 TEST_CASE("6d-1: dane gracza sa osobne, gry i foldery wspolne", "[fast][client]") {
     const TempDir dir;
     auto db = open_client_db(dir.path / "client.sqlite").value();

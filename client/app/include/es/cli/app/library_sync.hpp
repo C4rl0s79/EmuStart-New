@@ -12,12 +12,17 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
+#include <utility>
 
 namespace es::cli::app {
 
 class LibrarySync {
 public:
-    LibrarySync(Session& session, infra::LibraryCache& cache) noexcept : session_(&session), cache_(&cache) {}
+    // `before_full`: przed zastąpieniem lokalnych danych całością z serwera; błąd wstrzymuje zastąpienie.
+    LibrarySync(Session& session, infra::LibraryCache& cache,
+                std::function<ClientResult<void>()> before_full = {}) noexcept
+        : session_(&session), cache_(&cache), before_full_(std::move(before_full)) {}
 
     // Delta od lokalnego `rev` (albo migawka, gdy go nie ma). Wynik: `rev` po synchronizacji.
     [[nodiscard]] ClientResult<std::int64_t> sync();
@@ -33,6 +38,7 @@ private:
 
     Session* session_;
     infra::LibraryCache* cache_;
+    std::function<ClientResult<void>()> before_full_;
 };
 
 enum class EventsState { running, revoked };

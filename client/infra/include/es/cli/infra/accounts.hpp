@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,11 @@ namespace es::cli::infra {
                                             const std::string& server, const std::string& user);
 [[nodiscard]] db::DbResult<void> restore_art(db::Database& db, const std::filesystem::path& folder,
                                              const std::string& server, const std::string& user);
+
+// Kopia wyborów gracza (kolekcje, poprawki serii i grafik, wspólne ustawienia) w nowym pliku w `folder`,
+// przed zastąpieniem ich danymi serwera (8-119). Wynik: plik; nullopt = nic jeszcze nie przyszło z serwera.
+[[nodiscard]] db::DbResult<std::optional<std::filesystem::path>> copy_choices(
+    db::Database& db, const std::filesystem::path& folder);
 
 struct Account {
     std::int64_t id = 0;
