@@ -2,6 +2,7 @@ import QtQuick
 
 // Nakładka zatwierdzania nowego urządzenia (konto admin, ARCHITECTURE §6.8 pkt 3): pierwsze zgłoszenie z listy,
 // ZEZWÓL / ODRZUĆ. Fokus uwięziony w nakładce, dopóki są zgłoszenia; lewo/prawo między przyciskami.
+// Okno pojawia się samo: zaczyna na ODRZUĆ, a klawisz wciśnięty przed chwilą na co innego niczego nie rozstrzyga.
 FocusScope {
     id: overlay
     readonly property bool tabFence: true  // Input.tab
@@ -9,10 +10,17 @@ FocusScope {
     readonly property var request: AppState.pendingDevices.length > 0 ? AppState.pendingDevices[0] : null
     readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real size: AppState.tv ? Theme.tvText * u : 18
-    visible: request !== null
+    readonly property int requestId: request ? request.id : 0
+    readonly property alias settling: settle.running
+    visible: request !== null && Input.keyboards === 0
 
-    onVisibleChanged: if (visible) allow.forceActiveFocus()
-    Component.onCompleted: if (visible) allow.forceActiveFocus()
+    function present() { if (visible) { settle.restart(); deny.forceActiveFocus() } }
+    function decide(allowed) { if (!settling) AppState.decideDevice(request.id, allowed) }
+    onVisibleChanged: present()
+    onRequestIdChanged: present()  // numer, nie obiekt: odświeżenie listy nie przestawia wyboru
+    Component.onCompleted: present()
+    // Strzałka albo kliknięcie z tej chwili mogły przestawić wybór: decyzja zawsze zaczyna się od ODRZUĆ.
+    Timer { id: settle; interval: 800; onTriggered: if (overlay.visible) deny.forceActiveFocus() }
 
     Keys.onPressed: (event) => {
         var a = Input.action(event)
@@ -68,7 +76,7 @@ FocusScope {
                     objectName: "allow"
                     text: "ZEZWÓL"
                     size: overlay.size
-                    onActivated: AppState.decideDevice(overlay.request.id, true)
+                    onActivated: overlay.decide(true)
                 }
                 ActionButton {
                     id: deny
@@ -76,7 +84,7 @@ FocusScope {
                     text: "ODRZUĆ"
                     primary: false
                     size: overlay.size
-                    onActivated: AppState.decideDevice(overlay.request.id, false)
+                    onActivated: overlay.decide(false)
                 }
             }
         }

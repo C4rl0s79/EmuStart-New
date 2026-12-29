@@ -36,7 +36,8 @@ FocusScope {
         else text += shift ? key.toUpperCase() : key
     }
 
-    Component.onCompleted: forceActiveFocus()
+    Component.onCompleted: { ++Input.keyboards; forceActiveFocus() }
+    Component.onDestruction: --Input.keyboards
     Keys.onPressed: (event) => {
         event.accepted = true  // nic nie wychodzi pod klawiaturę
         if (event.nativeScanCode !== 0) {

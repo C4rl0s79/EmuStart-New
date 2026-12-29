@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <functional>
 #include <random>
 #include <string>
 
@@ -28,7 +29,13 @@ const std::string kSekret = "wartosc-sekretu-github";  // skipcq: SCT-A000
 
 class FakeHasher final : public PasswordHasher {
 public:
-    std::string hash(std::string_view p) override { return "h:" + std::string(p); }
+    std::function<void()> during_hash;  // zmiana innego konta w trakcie haszowania bez blokady bazy
+    std::string hash(std::string_view p) override {
+        if (during_hash) {
+            during_hash();
+        }
+        return "h:" + std::string(p);
+    }
     bool verify(std::string_view stored, std::string_view p) override {
         return stored == "h:" + std::string(p);
     }
@@ -116,6 +123,29 @@ TEST_CASE("Panel: pierwsze konto administratora i ochrona ostatniego administrat
     CHECK(code_of(f.admin.delete_user(second, kActor)) == ErrorCode::conflict);  // jedyny aktywny
     CHECK(code_of(f.admin.create_user({"root", kHaslo, UserRole::user, std::nullopt}, kActor)) ==
           ErrorCode::conflict);
+}
+
+TEST_CASE("8-100: zmiana konta nie zostawia serwera bez administratora i zapisuje sie w calosci",
+          "[fast][admin]") {
+    Fixture f;
+    const Id root = f.add("root", UserRole::admin);
+    const Id second = f.add("drugi", UserRole::admin);
+    const std::string other = "inne-dlugie-haslo";  // skipcq: SCT-A000
+    f.hasher.during_hash = [&] {
+        REQUIRE(f.admin.patch_user(second, {UserRole::user, {}, {}, {}}, kActor).has_value());
+    };
+    CHECK(code_of(f.admin.patch_user(root, {UserRole::user, other, {}, {}}, kActor)) == ErrorCode::conflict);
+    f.hasher.during_hash = nullptr;
+    CHECK(f.store.count_active_admins().value() == 1);
+    CHECK(f.store.find_user_by_login("root").value()->second == "h:" + kHaslo);
+
+    // Zajęte konto Steam cofa też hasło z tego samego żądania.
+    const std::string steam = "76561198000000001";
+    REQUIRE(f.admin.patch_user(second, {{}, {}, std::optional<std::string>(steam), {}}, kActor).has_value());
+    CHECK(code_of(f.admin.patch_user(root, {{}, other, std::optional<std::string>(steam), {}}, kActor)) ==
+          ErrorCode::conflict);
+    CHECK(f.store.find_user_by_login("root").value()->second == "h:" + kHaslo);
+    CHECK(f.audit_count("user.password") == 0);
 }
 
 TEST_CASE("8-85: numer usunietego konta nie wraca do nowego", "[fast][admin]") {

@@ -77,6 +77,8 @@ public:
     [[nodiscard]] AuthResult<Id> create_user(std::string_view login, std::string_view password,
                                              api::UserRole role);
     [[nodiscard]] AuthResult<void> set_password(Id user_id, std::string_view password);
+    // Sam skrót: przed transakcją, bo haszowanie zwalnia blokadę bazy (`UnlockedHasher`).
+    [[nodiscard]] AuthResult<std::string> hash_password(std::string_view password);
     [[nodiscard]] AuthResult<void> set_disabled(Id user_id, bool disabled);
     // `ttl_ms` puste = `AuthConfig::enroll_ttl_ms`.
     [[nodiscard]] AuthResult<EnrollCode> create_enroll_code(Id user_id, std::string_view created_by,
@@ -126,6 +128,9 @@ private:
         std::string addr;
         std::string login;
     };
+    // Konto o tym loginie i haśle albo nic; stan konta czytany ponownie po haszowaniu.
+    [[nodiscard]] AuthResult<std::optional<domain::User>> verified_user(std::string_view login,
+                                                                        std::string_view password);
     [[nodiscard]] AuthResult<bool> blocked(const Peer& peer, const std::vector<Key>& keys);
     [[nodiscard]] AuthResult<void> record_failure(const Peer& peer, const std::vector<Key>& keys);
     [[nodiscard]] static std::vector<Key> keys_for(const Peer& peer, std::string_view login,

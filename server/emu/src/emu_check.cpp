@@ -59,6 +59,29 @@ std::expected<Known, std::string> known_release(db::Database& db, const std::str
                 : Known{};
 }
 
+// Zgoda na skok wersji liczy się od ostatniego zatwierdzonego wydania, nie od czekającego.
+std::expected<ReleaseDecision, std::string> decide_release(db::Database& db, const EmulatorDef& def,
+                                                           api::ReleaseChannel channel,
+                                                           const std::string& version) {
+    auto s = db.prepare(
+        "SELECT (SELECT version FROM emulator_releases WHERE emulator_id = ?1 AND channel = ?2 AND "
+        "state IN ('approved', 'current') ORDER BY id DESC LIMIT 1), "
+        "EXISTS(SELECT 1 FROM emulator_releases WHERE emulator_id = ?1 AND channel = ?2)");
+    if (!s || !s->bind_text(1, def.id) || !s->bind_text(2, api::to_string(channel))) {
+        return std::unexpected("baza: zatwierdzona wersja emulatora");
+    }
+    auto row = s->step();
+    if (!row || !*row) {
+        return std::unexpected("baza: zatwierdzona wersja emulatora");
+    }
+    const std::string approved = s->column_text(0);
+    if (approved.empty() && s->column_int(1) != 0) {  // wcześniejsze wydania są, ale żadne nie ma zgody
+        return ReleaseDecision{api::EmulatorReleaseState::pending_approval,
+                               api::ReleaseHoldReason::manual_policy};
+    }
+    return evaluate_release(def, approved, version, {}, {});
+}
+
 }  // namespace
 
 std::expected<std::string, std::string> fetch_text(const EmuNet& net, const std::string& url) {
@@ -297,8 +320,14 @@ std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const Em
     if (!sha) {
         return std::unexpected(sha.error());
     }
-    const std::string prev = known->version == latest->version ? std::string{} : known->version;
-    const ReleaseDecision decision = evaluate_release(*def, prev, latest->version, {}, {});
+    const bool again = known->version == latest->version;  // ta sama wersja pobrana od nowa: stan zostaje
+    auto decision =
+        again
+            ? std::expected<ReleaseDecision, std::string>(evaluate_release(*def, {}, latest->version, {}, {}))
+            : decide_release(db, *def, channel, latest->version);
+    if (!decision) {
+        return std::unexpected(decision.error());
+    }
     ReleaseRecord rec;
     rec.emulator_id = def->id;
     rec.channel = channel;
@@ -307,14 +336,14 @@ std::expected<EmuCheckResult, std::string> check_item(db::Database& db, const Em
     rec.sha256 = *sha;
     rec.verified_by =
         latest->digest ? api::VerificationMethod::github_digest : api::VerificationMethod::tofu_pinned;
-    rec.state = decision.state;
-    rec.hold_reason = decision.hold_reason;
+    rec.state = decision->state;
+    rec.hold_reason = decision->hold_reason;
     auto id = record_emulator_release(db, rec, now_ms);
     if (!id) {
         return std::unexpected(id.error());
     }
     // Nowsza wersja zastępuje poprzednią, która wciąż czekała na zgodę: jej paczka nie zostaje na dysku.
-    if (!prev.empty() && known->pending) {
+    if (!again && known->pending) {
         auto old = db.prepare("UPDATE emulator_releases SET state = 'retired' WHERE id = ?1");
         if (!old || !old->bind_int(1, known->id) || !old->step()) {
             return std::unexpected("baza: poprzednie wydanie");

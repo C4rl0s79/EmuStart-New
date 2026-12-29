@@ -15,6 +15,8 @@ QtObject {
         return buttons.split(" ").map(function (b) { return names[b] || b }).join(" ")
     }
 
+    property int keyboards: 0  // otwarte klawiatury ekranowe; okna wyskakujące same czekają na ich zamknięcie
+
     function action(event) {
         switch (event.key) {
         case Qt.Key_Up: return "up"

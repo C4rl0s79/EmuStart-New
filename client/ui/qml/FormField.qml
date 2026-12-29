@@ -16,6 +16,7 @@ FocusScope {
     // A na padzie otwiera klawiaturę ekranową; po „Gotowe” pole dostaje Enter jak z prawdziwej klawiatury.
     property Item keyboard: null
     function openKeyboard() {
+        if (keyboard) return
         keyboard = keyboardC.createObject(field.Window.contentItem, {title: caption.text || field.placeholder, text: field.text, password: field.password, size: field.size})
     }
     function closeKeyboard(typed) {

@@ -67,6 +67,28 @@ TEST_CASE("6b-8c: emulator - folder nadrzedny, keep, tryb przenosny, druga wersj
     CHECK(st->column_text(0) == "v1=retired,v2=retired,v3=current");
 }
 
+TEST_CASE("8-100: czekajace wydanie nie omija zgody na skok wersji", "[fast][server][emu]") {
+    Fixture f;
+    const NeededItem cemu{"cemu", {}, {"wiiu"}};
+    f.asset = "cemu-1.0.0-windows-x64.zip";
+    write_zip(f.dir / "a.zip", {{"Cemu.exe", "x"}});
+    f.files["windows-x64.zip"] = f.dir / "a.zip";
+    f.tag = "1.0.0";
+    REQUIRE(f.check(cemu) == "nowe wydanie, zatwierdzone");
+    f.tag = "3.0.0";
+    CHECK(f.check(cemu) == "nowe wydanie, czeka na zatwierdzenie");
+    f.tag = "3.0.1";  // krok od czekającej, ale skok od zatwierdzonej
+    CHECK(f.check(cemu) == "nowe wydanie, czeka na zatwierdzenie");
+    REQUIRE(
+        f.db.execute("UPDATE emulator_releases SET state = 'approved' WHERE version = '3.0.1'").has_value());
+    f.tag = "3.0.2";
+    CHECK(f.check(cemu) == "nowe wydanie, zatwierdzone");
+    // Same odrzucone: następna wersja nie jest „pierwszą”.
+    REQUIRE(f.db.execute("UPDATE emulator_releases SET state = 'rejected'").has_value());
+    f.tag = "3.0.3";
+    CHECK(f.check(cemu) == "nowe wydanie, czeka na zatwierdzenie");
+}
+
 TEST_CASE("6b-8c: uszkodzona paczka i przerwane pobranie nie daja pakietu", "[fast][server][emu]") {
     Fixture f;
     f.asset = "duckstation-windows-x64-release.zip";

@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-100 — Zgoda na urządzenia i konta
+
+- Okno nowego urządzenia zaczyna na „ODRZUĆ” i przez chwilę po pojawieniu się nie przyjmuje decyzji. Czeka, aż klawiatura ekranowa się zamknie.
+- Zamknięcie jednego okna oddaje sterowanie temu, które jest jeszcze otwarte.
+- Zmiana konta w panelu zapisuje się w całości albo wcale.
+- Nowa wersja emulatora jest porównywana z ostatnią zatwierdzoną, a nie z tą, która czeka na zgodę.
+- Drobne poprawki sprawdzania kont.
+
+Zakres systemowy: wszystkie okna nad ekranem klienta (wyjście, nowa wersja, zapisy, menu gry, zgoda) oddają sterowanie jedną funkcją; obie klawiatury ekranowe liczone w jednym miejscu; reguła wersji dotyczy wszystkich emulatorów.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/srvadmin.py` (zgody, konta) i `emustore.py` (wstrzymane wersje emulatorów) z EmustartNXT.
+- przeniesione: nowa wersja emulatora porównywana z używaną, nie z wstrzymaną
+- pominięte: nic
+
+U innych użytkowników: działa tak samo na każdym komputerze i serwerze; istniejące konta, urządzenia i wydania emulatorów zostają.
+
 ### Plan: 8-99 — Cztery poprawki okien
 
 - Po zamknięciu emulatora otwartego bez gry znika napis „Emulator otwarty”. Dotąd zostawał, a na stronach gier zamiast GRAJ był przycisk ANULUJ.

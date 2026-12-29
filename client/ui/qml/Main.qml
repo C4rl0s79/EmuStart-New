@@ -101,6 +101,18 @@ Window {
     }
     Shortcut { sequence: "F11"; onActivated: root.fullscreen = !root.fullscreen }
 
+    // Okna od góry: zamknięcie jednego oddaje sterowanie następnemu otwartemu, na końcu ekranowi.
+    function focusTop() {
+        if (gameMenu.active && gameMenu.item) gameMenu.item.forceActiveFocus()
+        else if (approval.visible) approval.forceActiveFocus()
+        else {
+            var open = [saveConflictDialog, updateDialog, exitDialog].filter(function (d) { return d.active && d.item })
+            if (open.length > 0) open[0].item.forceActiveFocus()
+            else screen.forceActiveFocus()
+        }
+    }
+    function focusDialog(item) { if (item) { item.focusStart(); root.focusTop() } }
+
     Loader {
         id: screen
         objectName: "screen"
@@ -168,11 +180,12 @@ Window {
             onConfirmed: Qt.exit(0)  // nie `quit`: ono pyta okna, a przy Decku to okno tylko się chowa
             onCanceled: root.exitOpen = false
         }
-        onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
-        onActiveChanged: if (!active) screen.forceActiveFocus()
+        onLoaded: Qt.callLater(function () { root.focusDialog(item) })
+        onActiveChanged: if (!active) root.focusTop()
     }
 
     Loader {
+        id: updateDialog
         objectName: "updateDialog"
         anchors.fill: parent
         active: root.updateOpen
@@ -186,12 +199,13 @@ Window {
             onConfirmed: { root.updateOpen = false; AppState.installProgram() }
             onCanceled: root.updateOpen = false
         }
-        onLoaded: { root.offeredVersion = AppState.newVersion; Qt.callLater(function () { if (item) item.focusStart() }) }
-        onActiveChanged: if (!active) screen.forceActiveFocus()
+        onLoaded: { root.offeredVersion = AppState.newVersion; Qt.callLater(function () { root.focusDialog(item) }) }
+        onActiveChanged: if (!active) root.focusTop()
     }
 
     // Zapisy gry zmienione tutaj i na innym urządzeniu (6c-2): gra rusza po wyborze, druga wersja zostaje w kopii.
     Loader {
+        id: saveConflictDialog
         objectName: "saveConflictDialog"
         anchors.fill: parent
         active: !!AppState.saveConflict.gameId
@@ -211,8 +225,8 @@ Window {
             onConfirmed: (chosen) => AppState.play(conflict.gameId, chosen.saves[0], conflict.state || "")
             onCanceled: AppState.saveConflict = ({})
         }
-        onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
-        onActiveChanged: if (!active) screen.forceActiveFocus()
+        onLoaded: Qt.callLater(function () { root.focusDialog(item) })
+        onActiveChanged: if (!active) root.focusTop()
     }
 
     // Home w grze, której emulator nie ma własnego menu (6b-21).
@@ -236,7 +250,7 @@ Window {
             onClosed: AppState.chooseGameMenu("back")
         }
         onLoaded: item.forceActiveFocus()
-        onActiveChanged: if (!active) screen.forceActiveFocus()
+        onActiveChanged: if (!active) root.focusTop()
     }
 
     // Wyjście awaryjne z widoku TV (8-37): mysz niczym nie steruje, ale dwa kliknięcia wracają do widoku komputerowego.
@@ -282,7 +296,7 @@ Window {
         objectName: "approval"
         anchors.fill: parent
         z: 10
-        onVisibleChanged: if (!visible) screen.forceActiveFocus()
+        onVisibleChanged: if (!visible) root.focusTop()
     }
 
     Component {
