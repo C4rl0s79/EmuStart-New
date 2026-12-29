@@ -33,13 +33,6 @@ std::optional<int> width_of(api::MediaVariant v) {
 
 }  // namespace
 
-std::vector<api::MediaVariant> variants_for(api::MediaKind kind) {
-    if (kind == api::MediaKind::background || kind == api::MediaKind::screenshot) {
-        return {api::MediaVariant::orig, api::MediaVariant::w1920, api::MediaVariant::w3840};
-    }
-    return {api::MediaVariant::orig};
-}
-
 std::optional<ImageSize> variant_size(api::MediaVariant variant, ImageSize source) {
     if (source.w <= 0 || source.h <= 0) {
         return std::nullopt;

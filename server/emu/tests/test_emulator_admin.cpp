@@ -74,6 +74,15 @@ TEST_CASE("6b-9a: lista, zgoda ze skrotem, odrzucenie, wycofanie", "[fast][serve
     REQUIRE(f.store.gc_freeze(std::int64_t{400} * 24 * 3600 * 1000).has_value());
     CHECK(item(admin.list().value(), "duckstation", false)->previous_version == "v1");
 
+    // 8-86: wycofanie, którego nie da się dokończyć, niczego nie zmienia.
+    REQUIRE(
+        f.db.execute("CREATE TRIGGER pelny BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'x'); END")
+            .has_value());
+    CHECK(admin.revoke("duckstation", v2, "t").error() == ErrorCode::internal);
+    CHECK(item(admin.list().value(), "duckstation", false)->version == "v2");
+    CHECK(item(admin.list().value(), "duckstation", false)->previous_version == "v1");
+    REQUIRE(f.db.execute("DROP TRIGGER pelny").has_value());
+
     // Wycofanie: wraca v1, a v2 nie jest pobierane od nowa.
     REQUIRE(admin.revoke("duckstation", v2, "t").has_value());
     CHECK(item(admin.list().value(), "duckstation", false)->version == "v1");

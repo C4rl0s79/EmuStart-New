@@ -36,10 +36,6 @@ enum class KeyCheck { saved, malformed, rejected, unavailable, not_saved };
 using catalog::ArtSend;
 // Czy dostawca przyjmuje klucz (`saved` = tak); niczego nie zapisuje.
 [[nodiscard]] KeyCheck check_key(api::ArtProvider provider, std::string_view key, const ArtSend& send);
-// Pyta dostawcę, czy przyjmuje klucz, i dopiero wtedy zapisuje go w sejfie. Każdy inny wynik zostawia
-// poprzedni klucz.
-[[nodiscard]] KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provider,
-                                          std::string_view key, const ArtSend& send);
 
 // Pobieranie plików (8-53): pliki iiDB tylko dla gracza z własnym kluczem, który serwis właśnie przyjmuje
 // (sprawdzane co 10 minut), a SteamGridDB i TheGamesDB dla gracza, który podał do nich klucz (8-65). Bez

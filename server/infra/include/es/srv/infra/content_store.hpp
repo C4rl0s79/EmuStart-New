@@ -21,6 +21,7 @@
 #include <expected>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <list>
 #include <map>
 #include <memory>
@@ -297,7 +298,9 @@ public:
     // `revoke now` (T-86): wersja → `retired` z `revoked_at`, od razu niedostępna. Jeśli była `current`,
     // najnowsza niewycofana `retiring` wraca do `current`; bez niej pakiet nie ma `current`. Jedna
     // transakcja.
-    [[nodiscard]] ContentResult<void> revoke_now(domain::Id version_id, domain::UnixMs now);
+    // `also` = zmiany, które mają wejść razem z wycofaniem; `false` cofa całość.
+    [[nodiscard]] ContentResult<void> revoke_now(domain::Id version_id, domain::UnixMs now,
+                                                 const std::function<bool()>& also = {});
     // Usunięcie pakietu z magazynu: wersja `current` przechodzi w `retiring` z okresem łaski (trwające
     // pobieranie się dokończy), pakiet bez `current` (klienci dostają `gone`); pliki usuwa potem GC.
     [[nodiscard]] ContentResult<void> retire_package(std::string_view package_id, domain::UnixMs now,

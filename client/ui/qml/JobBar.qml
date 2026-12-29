@@ -20,7 +20,7 @@ Item {
         return bar.mb(AppState.jobDone) + " z " + bar.mb(AppState.jobTotal) + " MB"
     }
     function mb(bytes) {
-        return (bytes / (1024 * 1024)).toLocaleString(Qt.locale("pl_PL"), "f", 1)
+        return (bytes / 1e6).toLocaleString(Qt.locale("pl_PL"), "f", 1)
     }
     // Nie `left`: to stała (FINAL) właściwość Item, funkcja o tej nazwie jest ignorowana.
     function etaText(seconds) {

@@ -18,8 +18,6 @@ struct ImageSize {
     friend bool operator==(const ImageSize&, const ImageSize&) = default;
 };
 
-[[nodiscard]] std::vector<api::MediaVariant> variants_for(api::MediaKind kind);
-
 // Wymiary wariantu dla obrazu źródłowego; `nullopt` = wariant zbędny (np. `w3840` dla obrazu węższego niż
 // 1920: byłby identyczny z mniejszym). Wymiary źródła muszą być dodatnie.
 [[nodiscard]] std::optional<ImageSize> variant_size(api::MediaVariant variant, ImageSize source);

@@ -22,10 +22,6 @@ bool can_issue_access_token(const DeviceRecord& device, const User& owner) noexc
            device.user_id == owner.id;
 }
 
-bool can_manage_enrollments(const User& user) noexcept {
-    return user.is_admin();
-}
-
 api::UserSelf to_dto(const User& user) {
     return api::UserSelf{user.id, user.login, user.role};
 }

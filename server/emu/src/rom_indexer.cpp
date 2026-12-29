@@ -1313,24 +1313,4 @@ std::int64_t known_files(db::Database& db, std::int64_t root_id, std::string_vie
     return row && *row ? st->column_int(0) : 0;
 }
 
-std::expected<std::vector<RootSystemCount>, std::string> root_systems(db::Database& db,
-                                                                      std::int64_t root_id) {
-    auto st = db.prepare(
-        "SELECT v.system_id, COUNT(DISTINCT v.game_id) FROM rom_variants v WHERE v.root_id = ?1 "
-        "GROUP BY v.system_id ORDER BY v.system_id");
-    if (!st || !st->bind_int(1, root_id)) {
-        return std::unexpected("systemy korzenia: prepare");
-    }
-    std::vector<RootSystemCount> out;
-    for (;;) {
-        const auto row = st->step();
-        if (!row) {
-            return std::unexpected("systemy korzenia: odczyt");
-        }
-        if (!*row) {
-            return out;
-        }
-        out.push_back({st->column_text(0), static_cast<std::uint64_t>(st->column_int(1))});
-    }
-}
 }  // namespace es::srv::emu

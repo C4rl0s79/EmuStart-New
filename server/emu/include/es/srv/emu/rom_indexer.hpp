@@ -44,11 +44,6 @@ struct RomFileHashes {
 // 0 = jeszcze nieskanowany.
 [[nodiscard]] std::int64_t known_files(db::Database& db, std::int64_t root_id, std::string_view system_id);
 
-struct RootSystemCount {
-    std::string system_id;
-    std::uint64_t games = 0;
-};
-
 struct ScanStats {
     std::uint64_t paths_seen = 0;
     std::uint64_t objects_new = 0;      // nowe pliki (sumy kontrolne dopiero przy pierwszym pobraniu)
@@ -75,9 +70,5 @@ struct ScanStats {
 
 // Cel zadania `rom_index` dla jednej platformy: `system:<id>`.
 inline constexpr std::string_view kSystemScanTarget = "system:";
-
-// Gry i systemy korzenia (panel): liczba gier na system, w kolejności id systemu.
-[[nodiscard]] std::expected<std::vector<RootSystemCount>, std::string> root_systems(db::Database& db,
-                                                                                    std::int64_t root_id);
 
 }  // namespace es::srv::emu

@@ -1,5 +1,6 @@
 #include "es/archive/archive_extractor.hpp"
 
+#include "es/common/cmdline.hpp"
 #include "es/common/path.hpp"
 
 #include <windows.h>
@@ -20,19 +21,6 @@ namespace {
 
 namespace fs = std::filesystem;
 namespace json = boost::json;
-
-std::wstring quote_arg(const std::wstring& s) {
-    std::wstring out = L"\"";
-    for (const wchar_t c : s) {
-        if (c == L'"') {
-            out += L"\\\"";
-        } else {
-            out += c;
-        }
-    }
-    out += L'"';
-    return out;
-}
 
 struct Handle {
     HANDLE h = nullptr;
@@ -175,7 +163,7 @@ std::expected<RunOutput, std::string> run_isolated(const fs::path& exe, const st
 
 std::expected<std::vector<ArchiveEntry>, std::string> ArchiveExtractor::list(
     const fs::path& archive_path, std::chrono::milliseconds timeout) const {
-    const std::wstring cmd = quote_arg(exe_.wstring()) + L" list " + quote_arg(archive_path.wstring());
+    const std::wstring cmd = common::quote_argv({exe_.wstring(), L"list", archive_path.wstring()});
     auto run = run_isolated(exe_, cmd, timeout);
     if (!run) {
         return std::unexpected(std::move(run.error()));
@@ -212,11 +200,10 @@ std::expected<std::vector<ArchiveEntry>, std::string> ArchiveExtractor::list(
 std::expected<ExtractStats, std::string> ArchiveExtractor::extract(const fs::path& archive_path,
                                                                    const fs::path& dest_dir,
                                                                    const ExtractLimits& limits) const {
-    const std::wstring cmd = quote_arg(exe_.wstring()) + L" extract " + quote_arg(archive_path.wstring()) +
-                             L" " + quote_arg(dest_dir.wstring()) + L" --max-bytes " +
-                             std::to_wstring(limits.max_bytes) + L" --max-files " +
-                             std::to_wstring(limits.max_files) + L" --max-ratio " +
-                             std::to_wstring(limits.max_ratio);
+    const std::wstring cmd = common::quote_argv(
+        {exe_.wstring(), L"extract", archive_path.wstring(), dest_dir.wstring(), L"--max-bytes",
+         std::to_wstring(limits.max_bytes), L"--max-files", std::to_wstring(limits.max_files), L"--max-ratio",
+         std::to_wstring(limits.max_ratio)});
     auto run = run_isolated(exe_, cmd, limits.timeout);
     if (!run) {
         return std::unexpected(std::move(run.error()));

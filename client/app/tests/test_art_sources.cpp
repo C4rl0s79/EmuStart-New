@@ -13,6 +13,18 @@ namespace net = es::net;
 using es::api::ArtProvider;
 using es::storage::SecretStore;
 
+namespace {
+// Jak klient: klucz trafia do sejfu dopiero po przyjęciu przez dostawcę.
+app::KeyCheck check_and_save(SecretStore& keys, ArtProvider provider, std::string_view key,
+                             const app::ArtSend& send) {
+    const auto found = app::check_key(provider, key, send);
+    return found != app::KeyCheck::saved ||
+                   keys.set(app::art_key_name(provider), es::storage::SecretValue(std::string(key)))
+               ? found
+               : app::KeyCheck::not_saved;
+}
+}  // namespace
+
 TEST_CASE("7-4: klucz dostawcy zapisany dopiero po przyjeciu, inaczej zostaje poprzedni", "[fast][client]") {
     const es_cli_test::Dir t;
     const auto file = t.path / "keys.bin";
@@ -32,7 +44,7 @@ TEST_CASE("7-4: klucz dostawcy zapisany dopiero po przyjeciu, inaczej zostaje po
         return res;
     };
     const auto check = [&](std::string_view key) {
-        return app::check_and_save_key(keys, ArtProvider::steamgriddb, key, send);
+        return check_and_save(keys, ArtProvider::steamgriddb, key, send);
     };
     CHECK(check("klucz-1") == app::KeyCheck::saved);
     status = 401;
@@ -70,9 +82,7 @@ TEST_CASE("7-10: TheGamesDB na zly klucz odpowiada 200 - klucz nie jest zapisywa
         res.body() = body;
         return res;
     };
-    const auto check = [&] {
-        return app::check_and_save_key(keys, ArtProvider::thegamesdb, "klucz&x", send);
-    };
+    const auto check = [&] { return check_and_save(keys, ArtProvider::thegamesdb, "klucz&x", send); };
     CHECK(check() == app::KeyCheck::rejected);
     body = "<html>";
     CHECK(check() == app::KeyCheck::rejected);

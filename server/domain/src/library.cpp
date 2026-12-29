@@ -70,14 +70,6 @@ api::LibraryItem to_item(const Game& game) {
     return item;
 }
 
-std::uint32_t flags_mask(const std::vector<api::GameFlag>& flags) noexcept {
-    std::uint32_t mask = 0;
-    for (const api::GameFlag f : flags) {
-        mask |= api::mask_bit(f);
-    }
-    return mask;
-}
-
 std::string encode_cursor(const LibraryCursor& cursor) {
     if (const auto* s = std::get_if<SnapshotCursor>(&cursor)) {
         return "s" + std::to_string(s->rev) + "-" + std::to_string(s->after_id);

@@ -1,5 +1,6 @@
 #include "es/imgdec/image_decoder.hpp"
 
+#include "es/common/cmdline.hpp"
 #include "es/common/diag.hpp"
 #include "es/crypto/hash.hpp"
 
@@ -213,24 +214,6 @@ void ensure_access(const std::filesystem::path& exe) {
     }
 }
 
-// Cytowanie argumentu wg reguł CommandLineToArgvW.
-std::wstring quote(const std::wstring& arg) {
-    std::wstring out = L"\"";
-    std::size_t slashes = 0;
-    for (const wchar_t c : arg) {
-        if (c == L'\\') {
-            ++slashes;
-            continue;
-        }
-        out.append(c == L'"' ? (slashes * 2) + 1 : slashes, L'\\');
-        slashes = 0;
-        out.push_back(c);
-    }
-    out.append(slashes * 2, L'\\');
-    out.push_back(L'"');
-    return out;
-}
-
 bool is_webp(std::string_view b) {
     return b.size() >= 12 && b.substr(0, 4) == "RIFF" && b.substr(8, 4) == "WEBP";
 }
@@ -332,10 +315,9 @@ MediaResult<ProcessRun> ImageDecoder::run(std::span<const std::uint8_t> input,
     si.StartupInfo.hStdOutput = out_w.get();
     si.StartupInfo.hStdError = nul.get();
     si.lpAttributeList = attrs;
-    std::wstring cmd = quote(exe_.native());
-    for (const std::wstring& a : args) {
-        cmd += L" " + quote(a);
-    }
+    std::vector<std::wstring> argv{exe_.native()};
+    argv.insert(argv.end(), args.begin(), args.end());
+    std::wstring cmd = common::quote_argv(argv);
     const std::wstring cwd = exe_.parent_path().native();
     PROCESS_INFORMATION pi{};
     // Animacja zajmuje wszystkie przydzielone rdzenie na kilka sekund: tylko wydajne i z niższym priorytetem.

@@ -1,4 +1,4 @@
-// Etap 5a-9: opisy GOG (ADR 0012) — GogApi::description / description_v2, próba na żywo formatu odwołań
+// Etap 5a-9: opisy GOG (ADR 0012) — GogApi::description, próba na żywo formatu odwołań
 // „Product Description N” na posiadanych grach (tylko liczby i id, bez treści opisów).
 #include "fake_gog.hpp"
 
@@ -33,7 +33,6 @@ using namespace es_gog_test;
 namespace {
 
 const std::string kDescUrl = "https://api.gog.com/products/10?expand=description&locale=en-US";
-const std::string kV2Url = "https://api.gog.com/v2/games/10?locale=pl-PL";
 
 struct Fixture {
     Dir dir;
@@ -74,15 +73,11 @@ TEST_CASE("GogApi description: pola opisu, 404, v2 i odrzucane dane", "[fast][go
         f.gog.pages[kDescUrl] = "{\"description\":{\"full\":\"a\\u0001b\"}}";
         CHECK_FALSE(f.api.description("10", "en-US").value()->full.has_value());
     }
-    SECTION("v2: pole description") {
-        f.gog.pages[kV2Url] = R"({"description":"<p>opis</p>"})";
-        CHECK(f.api.description_v2("10", "pl-PL").value() == "<p>opis</p>");
-    }
     SECTION("zły identyfikator albo język: bez żądania") {
         const std::size_t before = f.gog.requests.size();
         CHECK(f.api.description("1a", "en-US").error() == es::api::ErrorCode::validation_failed);
         CHECK(f.api.description("10", "es-ES").error() == es::api::ErrorCode::validation_failed);
-        CHECK(f.api.description_v2("10", "en-US&x=1").error() == es::api::ErrorCode::validation_failed);
+        CHECK(f.api.description("10", "en-US&x=1").error() == es::api::ErrorCode::validation_failed);
         CHECK(f.gog.requests.size() == before);
     }
 }

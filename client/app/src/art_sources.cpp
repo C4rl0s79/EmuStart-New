@@ -97,15 +97,6 @@ KeyCheck check_key(api::ArtProvider provider, std::string_view key, const ArtSen
     return KeyCheck::saved;
 }
 
-KeyCheck check_and_save_key(storage::SecretStore& keys, api::ArtProvider provider, std::string_view key,
-                            const ArtSend& send) {
-    const KeyCheck found = check_key(provider, key, send);
-    return found != KeyCheck::saved ||
-                   keys.set(art_key_name(provider), storage::SecretValue(std::string(key)))
-               ? found
-               : KeyCheck::not_saved;
-}
-
 ArtSend art_files(const storage::SecretStore* keys, ArtSend api, ArtSend files,
                   std::function<std::chrono::steady_clock::time_point()> now) {
     struct Access {

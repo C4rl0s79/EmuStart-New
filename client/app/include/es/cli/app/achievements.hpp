@@ -37,9 +37,6 @@ struct RaFound {
 // Logowanie bez zapisu.
 [[nodiscard]] std::expected<RaAccount, KeyCheck> ra_check(std::string_view user, std::string_view password,
                                                           const ArtSend& send);
-// Loguje i zapisuje token w sejfie. Każdy wynik inny niż `saved` zostawia poprzednie konto.
-[[nodiscard]] KeyCheck ra_login(storage::SecretStore& keys, std::string_view user, std::string_view password,
-                                const ArtSend& send);
 [[nodiscard]] bool ra_save(storage::SecretStore& keys, const RaAccount& account);
 [[nodiscard]] std::optional<RaAccount> ra_account(const storage::SecretStore& keys);
 [[nodiscard]] bool ra_logout(storage::SecretStore& keys);

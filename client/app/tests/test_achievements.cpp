@@ -46,7 +46,13 @@ TEST_CASE("7-16: logowanie zapisuje token, nigdy hasla, a blad zostawia poprzedn
         res.body() = body;
         return res;
     };
-    const auto login = [&] { return app::ra_login(keys, "gracz", "tajne&haslo", send); };
+    const auto log_in = [&](std::string_view user, std::string_view password) {
+        const auto found = app::ra_check(user, password, send);
+        return !found                       ? found.error()
+               : app::ra_save(keys, *found) ? app::KeyCheck::saved
+                                            : app::KeyCheck::not_saved;
+    };
+    const auto login = [&] { return log_in("gracz", "tajne&haslo"); };
     CHECK(login() == app::KeyCheck::saved);
     CHECK(app::ra_account(keys)->user == "Gracz");
     CHECK(app::ra_account(keys)->token.reveal() == "tokentokentoken");
@@ -64,8 +70,8 @@ TEST_CASE("7-16: logowanie zapisuje token, nigdy hasla, a blad zostawia poprzedn
     CHECK(login() == app::KeyCheck::unavailable);
     CHECK(app::ra_account(keys)->user == "Gracz");
     CHECK(calls == 5);
-    CHECK(app::ra_login(keys, "a\nb", "x", send) == app::KeyCheck::malformed);
-    CHECK(app::ra_login(keys, "gracz", "", send) == app::KeyCheck::malformed);
+    CHECK(log_in("a\nb", "x") == app::KeyCheck::malformed);
+    CHECK(log_in("gracz", "") == app::KeyCheck::malformed);
     CHECK(calls == 5);
 
     CHECK(app::ra_logout(keys));

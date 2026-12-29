@@ -217,7 +217,7 @@ TestCase {
              error: "GOG niedostępny: chunk ae4b95379ed8f65a00e99f852efde3d3", progress: "—"},
             {id: 27, kind: "gog_ingest", state: "failed", done: 0, total: 0, target: "1423049311",
              error: "niepoprawny adres meta buildu", progress: "—"},
-            {id: 31, kind: "gog_ingest", state: "running", done: 1073741824, total: 10737418240, phase: "chunks",
+            {id: 31, kind: "gog_ingest", state: "running", done: 1e9, total: 10e9, phase: "chunks",
              target: "1719198803", error: "", progress: ""}])
         var jobs = AdminState.jobs
         compare(jobs[0].what, "Pobieranie gry GOG: Kingdom Come: Deliverance")
@@ -265,9 +265,9 @@ TestCase {
         compare(AdminState.gogGameText("excluded", ""), "usunięta z magazynu")
         compare(AdminState.sizeText(-1), "—")
         compare(AdminState.sizeText(0), "0 B")
-        compare(AdminState.sizeText(5 * 1024 * 1024), "5 MB")
+        compare(AdminState.sizeText(5e6), "5 MB")
         compare(AdminState.sizeText(100), "1 MB")
-        compare(AdminState.sizeText(3 * 1024 * 1024 * 1024), "3.0 GB")
+        compare(AdminState.sizeText(3e9), "3.0 GB")
         AdminState.setSection("goggames", [{title: "Wiedźmin", productId: "1207664663", build: "111", size: "3.0 GB",
                                             state: "ingested", stateText: "pobrana"}])
         var table = findChild(win.contentItem, "table_goggames")
@@ -433,11 +433,11 @@ TestCase {
     function test_gog_extras_pending_filter() {
         AdminState.setSection("gogextras", [
             {productId: "1495134320", extraId: "1", game: "Wiedźmin 3", name: "Witcher 3 GOTY Classic Part2",
-             bytes: 4096 * 1024 * 1024, size: "4.0 GB", decision: "pending", pending: true, stateText: "czeka na decyzję"},
+             bytes: 4e9, size: "4.0 GB", decision: "pending", pending: true, stateText: "czeka na decyzję"},
             {productId: "1423049311", extraId: "2", game: "Cyberpunk 2077", name: "Cyberpunk 2077 Legacy 1.63",
-             bytes: 2048 * 1024 * 1024, size: "2.0 GB", decision: "pending", pending: true, stateText: "czeka na decyzję"},
+             bytes: 2e9, size: "2.0 GB", decision: "pending", pending: true, stateText: "czeka na decyzję"},
             {productId: "1423049311", extraId: "3", game: "Cyberpunk 2077", name: "Soundtrack (MP3)",
-             bytes: 300 * 1024 * 1024, size: "300 MB", decision: "include", pending: false, stateText: "pobierane"}])
+             bytes: 300e6, size: "300 MB", decision: "include", pending: false, stateText: "pobierane"}])
         win.section = win.sections.findIndex(function (s) { return s.key === "gogextras" })
         var table = findChild(win.contentItem, "table_gogextras")
         verify(table !== null)
