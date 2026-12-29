@@ -102,6 +102,40 @@ TEST_CASE("Uszkodzona baza: wykryta, a z kopii wraca najnowsza sprawna", "[fast]
     CHECK(e.set_aside() >= 1);
 }
 
+TEST_CASE("8-101: po przywroceniu numery zmian sa wyzsze od znanych klientom", "[fast][infra][recovery]") {
+    const Env e;
+    const auto run = [&](es::db::Sql sql) {
+        auto d = open_and_migrate(e.db).value();
+        REQUIRE(d.execute(sql).has_value());
+    };
+    const auto number = [&](es::db::Sql sql) {
+        return std::stoll(open_and_migrate(e.db).value().query_text(sql).value().value_or("0"));
+    };
+    e.put("dobra");
+    run("INSERT INTO users(id, login, pw_hash, role, created_at) VALUES(1, 'ola', 'x', 'user', 0)");
+    run("INSERT INTO user_collections(user_id, name, game, member) VALUES(1, 'RPG', 'gog:1', 1)");
+    run("INSERT INTO change_log(entity, entity_id, op) VALUES('game', 1, 'upsert')");
+    REQUIRE(make_backup({e.db, {}, e.backups}, kNoon).has_value());
+    // Zmiany po kopii: klient zna już te numery. Serii w kopii jeszcze nie było.
+    run("INSERT INTO user_collections(user_id, name, game, member) VALUES(1, 'RPG', 'gog:2', 1)");
+    run("INSERT INTO game_series(user_id, target, series, grps, released) VALUES(0, 'gog:1', '[]', '[]', 0)");
+    const auto collections = number("SELECT MAX(rev) FROM user_collections");
+    const auto series = number("SELECT MAX(rev) FROM game_series");
+    const auto library = number("SELECT MAX(rev) FROM change_log");
+    for (int round = 0; round < 2; ++round) {  // także drugie przywrócenie
+        REQUIRE(stage_backup(e.backups, e.db).has_value());
+        REQUIRE(restore_staged_backup(e.db).has_value());
+        CHECK(number("SELECT MIN(rev) FROM user_collections") > collections);
+        CHECK(number("SELECT COUNT(*) FROM user_collections") == 1);
+        run("INSERT INTO game_series(user_id, target, series, grps, released) VALUES(0, 'gog:9', '[]', '[]', "
+            "0)");
+        CHECK(number("SELECT MAX(rev) FROM game_series") > series);
+        const auto min_rev = number("SELECT value FROM settings WHERE key = 'library.min_rev'");
+        CHECK(min_rev > library);
+        CHECK(min_rev == number("SELECT MAX(rev) FROM change_log"));
+    }
+}
+
 TEST_CASE("Przywracanie przerwane zanikiem pradu konczy nastepny start", "[fast][infra][recovery]") {
     const Env e;
     e.put("dobra");

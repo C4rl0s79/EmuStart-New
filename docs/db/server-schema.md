@@ -120,6 +120,7 @@ change_log(rev INTEGER PK AUTOINCREMENT, entity TEXT, entity_id INTEGER, op TEXT
 ```
 - `change_log`: przy zmianie usuń stary wiersz `(entity, entity_id)` i wstaw nowy z nowym `rev`. Rozmiar ≤ liczba encji, `since` kosztuje O(zmienione).
 - Gry `deleted = 1` czyszczone po `library.tombstone_days` (domyślnie 90). Potem `settings['library.min_rev']` = najmniejszy `rev` po czyszczeniu; `since < library.min_rev` → `reset = true` (C-8).
+- Przywrócenie bazy z kopii (8-101): numery w `change_log`, `art_choice`, `game_series` i `user_collections` oraz ich liczniki rosną o bieżący czas w ms, a `library.min_rev` = najwyższy `rev` dziennika.
 - Zmiana `games.flags` lub `cover_sha256` podnosi `games.rev` i wpis w `change_log`.
 
 ## Pakiety i magazyn treści

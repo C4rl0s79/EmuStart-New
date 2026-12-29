@@ -39,6 +39,76 @@ bool is_damage(const DbError& e) {
     return code == kCorrupt || code == kNotADatabase;
 }
 
+DbResult<bool> run(Database& db, Sql sql, std::int64_t value) {
+    auto s = db.prepare(sql);
+    if (!s) {
+        return std::unexpected(std::move(s.error()));
+    }
+    if (auto b = s->bind_int(1, value); !b) {
+        return std::unexpected(std::move(b.error()));
+    }
+    return s->step();
+}
+
+// Numery zmian w kopii są niższe od tych, które klienci już widzieli: następne zmiany dostałyby numery uznane
+// za znane. Przesunięcie o zegar (ms, jak w `save_versions`) jest większe niż liczba zmian utraconych od
+// kopii, więc klient dostaje wszystko od nowa, a bibliotekę jako pełną migawkę (`library.min_rev`).
+DbResult<void> renumber(Database& db, std::int64_t now_ms) {
+    struct Stream {
+        Sql exists;
+        Sql shift;
+    };
+    const Stream streams[] = {
+        {"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'change_log'",
+         "UPDATE change_log SET rev = rev + ?1"},
+        {"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'art_choice'",
+         "UPDATE art_choice SET rev = rev + ?1"},
+        {"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'game_series'",
+         "UPDATE game_series SET rev = rev + ?1"},
+        {"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_collections'",
+         "UPDATE user_collections SET rev = rev + ?1"}};
+    auto tx = db.begin();
+    if (!tx) {
+        return std::unexpected(std::move(tx.error()));
+    }
+    for (const Stream& s : streams) {
+        const auto known = db.query_text(s.exists);
+        if (!known) {
+            return std::unexpected(known.error());
+        }
+        if (!*known) {
+            continue;  // kopia sprzed tej tabeli
+        }
+        if (auto r = run(db, s.shift, now_ms); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+    }
+    // Pusta tabela nie ma jeszcze licznika, a po kopii mogła już coś zawierać.
+    if (auto r = db.execute(
+            "INSERT INTO sqlite_sequence(name, seq) SELECT name, 0 FROM sqlite_master WHERE type = 'table' "
+            "AND "
+            "name IN ('change_log', 'art_choice', 'game_series', 'user_collections') AND name NOT IN "
+            "(SELECT name FROM sqlite_sequence)");
+        !r) {
+        return r;
+    }
+    if (auto r = run(db,
+                     "UPDATE sqlite_sequence SET seq = seq + ?1 WHERE name IN "
+                     "('change_log', 'art_choice', 'game_series', 'user_collections')",
+                     now_ms);
+        !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    if (auto r = run(db,
+                     "INSERT OR REPLACE INTO settings(key, value) SELECT 'library.min_rev', "
+                     "CAST(COALESCE(MAX(rev), ?1) AS TEXT) FROM change_log",
+                     now_ms);
+        !r) {
+        return std::unexpected(std::move(r.error()));
+    }
+    return tx->commit();
+}
+
 std::expected<std::optional<std::string>, std::string> outcome(const DbError& e) {
     if (is_damage(e)) {
         return std::optional(e.message);
@@ -143,7 +213,19 @@ void drop_staged_backup(const fs::path& db_file) noexcept {
 }
 
 std::expected<void, std::string> restore_staged_backup(const fs::path& db_file) {
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch());
+    {
+        auto copy = Database::open(unpacked(db_file));
+        const auto done = copy ? renumber(*copy, now.count()) : std::unexpected(copy.error());
+        if (!done) {
+            return std::unexpected("przywracanie kopii: " + done.error().message);
+        }
+    }
     std::error_code ec;
+    if (fs::exists(with(unpacked(db_file), L"-wal"), ec) || ec || !flush_file(unpacked(db_file))) {
+        return std::unexpected("przywracanie kopii: zapis na dysk nie powiódł się");
+    }
     fs::rename(unpacked(db_file), approved(db_file), ec);
     if (ec) {
         return std::unexpected("przywracanie kopii: " + common::error_text(ec));

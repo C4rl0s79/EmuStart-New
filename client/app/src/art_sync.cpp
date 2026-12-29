@@ -225,6 +225,15 @@ ClientResult<void> ArtSync::pull() {
         if (!tx) {
             return from_db(tx.error());
         }
+        const auto full = detail::take_full(*db_, "art");
+        if (!full) {
+            return from_db(full.error());
+        }
+        if (*full) {  // od zera: ręczne wybory ma serwer; automatyczne zostają, bo działają bez niego
+            if (auto r = db_->execute("DELETE FROM art_choice WHERE pending = 0 AND manual = 1"); !r) {
+                return from_db(r.error());
+            }
+        }
         for (const api::ArtChoice& c : page->items) {
             if (auto r = save_choice(*db_, c, false); !r) {
                 return r;

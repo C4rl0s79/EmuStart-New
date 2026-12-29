@@ -376,7 +376,15 @@ db::DbResult<void> LibraryCache::clear() {
     if (auto r = db_->execute("DELETE FROM library WHERE source <> 'steam'"); !r) {
         return r;
     }
-    return db_->execute("DELETE FROM meta WHERE key = 'library_rev'");
+    // Serwer zaczyna numerację od nowa (np. baza przywrócona z kopii): pozostałe strumienie też od zera.
+    if (auto r =
+            db_->execute("INSERT OR REPLACE INTO meta(key, value) SELECT replace(key, '_rev', '_full'), '1' "
+                         "FROM meta WHERE key IN ('art_rev', 'series_rev', 'collections_rev')");
+        !r) {
+        return r;
+    }
+    return db_->execute(
+        "DELETE FROM meta WHERE key IN ('library_rev', 'art_rev', 'series_rev', 'collections_rev')");
 }
 
 // Pakiet gry GOG ma ten sam klucz co gra, gra z ROM-u wskazuje swój pakiet w `runtime_bindings`.

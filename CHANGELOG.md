@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-101 — Pełna synchronizacja po przywróceniu bazy z kopii
+
+- Po przywróceniu bazy serwera z kopii każdy klient pobiera od nowa listę gier, kolekcje, serie i wybrane grafiki. Wcześniej mógł na stałe pominąć część zmian.
+- Kolekcje, serie i własne wybory grafik, których serwer po przywróceniu już nie ma, znikają także z klientów. Zmiany jeszcze niewysłane zostają i trafiają na serwer.
+- Bez zmian: treść kopii, pytanie przed przywróceniem, format wymiany danych.
+
+Zakres systemowy: wszystkie cztery strumienie zmian z numerem (`change_log`, `art_choice`, `game_series`, `user_collections`); zapisy gier mają to od początku; ustawienia i sejf kluczy nie używają takich numerów.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/libsync.py` z EmustartNXT (lista zmian od podanej chwili).
+- przeniesione: numer zmiany oparty na zegarze, który po przywróceniu się nie cofa
+- pominięte: nic
+
+U innych użytkowników: działa na każdym serwerze; starszy klient też dostanie wszystkie wpisy, ale nie usunie tych, których serwer już nie ma, dopóki nie zostanie zaktualizowany.
+
 ### Plan: 8-100 — Zgoda na urządzenia i konta
 
 - Okno nowego urządzenia zaczyna na „ODRZUĆ” i przez chwilę po pojawieniu się nie przyjmuje decyzji. Czeka, aż klawiatura ekranowa się zamknie.

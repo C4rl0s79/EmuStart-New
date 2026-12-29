@@ -133,6 +133,20 @@ ClientResult<void> SeriesSync::pull() {
         if (!tx) {
             return from_db(tx.error());
         }
+        const auto full = detail::take_full(*db_, "series");
+        if (!full) {
+            return from_db(full.error());
+        }
+        if (*full) {  // od zera: serwer ma całość poza grami Steam, które rozpoznaje tylko klient
+            for (const db::Sql sql :
+                 {db::Sql(
+                      "DELETE FROM series WHERE pending = 0 AND (manual <> 0 OR target NOT LIKE 'steam:%')"),
+                  db::Sql("DELETE FROM series_search WHERE game NOT LIKE 'steam:%'")}) {
+                if (auto r = db_->execute(sql); !r) {
+                    return from_db(r.error());
+                }
+            }
+        }
         for (const api::GameSeries& e : page->items) {
             auto r = detail::write_row(
                 *db_,
