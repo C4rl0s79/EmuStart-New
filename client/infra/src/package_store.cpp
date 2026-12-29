@@ -400,6 +400,24 @@ db::DbResult<void> PackageStore::commit_update(const std::string& package_id, st
     return tx->commit();
 }
 
+db::DbResult<void> PackageStore::abandon_update(const std::string& package_id, std::int64_t job_id) {
+    auto tx = db_->begin();
+    if (!tx) {
+        return std::unexpected(std::move(tx.error()));
+    }
+    auto s = db_->prepare("UPDATE packages_installed SET index_sha256 = zeroblob(32) WHERE package_id = ?1");
+    if (!s || !s->bind_text(1, package_id)) {
+        return std::unexpected(bind_error());
+    }
+    if (auto r = run(s); !r) {
+        return r;
+    }
+    if (auto r = drop_job(job_id); !r) {
+        return r;
+    }
+    return tx->commit();
+}
+
 db::DbResult<std::vector<PackageStore::UpdateJob>> PackageStore::update_jobs() {
     auto s = db_->prepare(
         "SELECT id, package_id, EXISTS(SELECT 1 FROM update_journal WHERE job_id = jobs.id) FROM jobs "

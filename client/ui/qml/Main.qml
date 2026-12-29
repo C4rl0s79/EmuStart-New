@@ -288,7 +288,9 @@ Window {
     Component {
         id: loadingPage
         Text {
-            text: "ŁĄCZĘ Z SERWEREM…"
+            text: AppState.notice || "ŁĄCZĘ Z SERWEREM…"
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
             color: Theme.accentPixel
             font.family: Theme.displayFont
             font.pixelSize: 32

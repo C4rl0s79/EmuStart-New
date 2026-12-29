@@ -126,6 +126,103 @@ TEST_CASE("Aktualizacja: plik zablokowany przy podmianie, recover() konczy z dzi
     REQUIRE(c.installer.recover().has_value());  // nic do zrobienia
 }
 
+namespace {
+
+// Zajęty plik zatrzymuje podmianę: dziennik i pliki `.es-new` zostają.
+HANDLE hold(const fs::path& p) {
+    HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);  // NOLINT(performance-no-int-to-ptr)
+    return h;
+}
+
+}  // namespace
+
+TEST_CASE("8-97: ponowna proba po zajetym pliku nie psuje przygotowanych plikow", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    install_v1(f, c);
+    publish(f, v2(), "2");
+    const fs::path exe = c.game() / "bin" / "game.exe";
+    HANDLE h = hold(exe);
+    CHECK_FALSE(c.installer.update("gog:7").has_value());
+    // Druga próba przerwana w połowie: dawniej zaczynała te same pliki od zera i zostawiała je niepełne.
+    int seen = 0;
+    app::InstallOptions half;
+    half.pause = [&] { return ++seen > 1; };
+    half.workers = 1;
+    CHECK_FALSE(c.installer.update("gog:7", half).has_value());
+    CloseHandle(h);
+    REQUIRE_OK(c.installer.recover());
+    CHECK(c.installer.verify("gog:7").value().empty());
+    if (c.installer.check().value().changed.empty()) {
+        CHECK(read_file(exe) == kBig + "nowy koniec");
+    } else {
+        CHECK(read_file(exe) == kBig + "stary koniec");
+    }
+}
+
+TEST_CASE("8-97: niepelny albo brakujacy przygotowany plik nie wchodzi do gry", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    install_v1(f, c);
+    publish(f, v2(), "2");
+    const fs::path exe = c.game() / "bin" / "game.exe";
+    HANDLE h = hold(exe);
+    CHECK_FALSE(c.installer.update("gog:7").has_value());
+    CloseHandle(h);
+    const fs::path ready = c.game() / "bin" / "game.exe.es-new";
+    REQUIRE(fs::exists(ready));
+    SECTION("niepelny") {
+        fs::resize_file(ready, 10);
+    }
+    SECTION("brakujacy") {
+        fs::remove(ready);
+    }
+    REQUIRE_OK(c.installer.recover());
+    CHECK(read_file(exe) == kBig + "stary koniec");
+    CHECK(c.installer.check().value().changed.size() == 1);  // nie udaje nowej wersji
+    REQUIRE_OK(c.installer.update("gog:7"));
+    CHECK(read_file(exe) == kBig + "nowy koniec");
+    CHECK_FALSE(fs::exists(ready));
+    CHECK(c.installer.verify("gog:7").value().empty());
+    CHECK(c.installer.check().value().changed.empty());
+}
+
+TEST_CASE("8-97: zaczeta podmiana konczy sie przed nastepna wersja", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    install_v1(f, c);
+    publish(f, v2(), "2");
+    const fs::path exe = c.game() / "bin" / "game.exe";
+    HANDLE h = hold(exe);
+    CHECK_FALSE(c.installer.update("gog:7").has_value());
+    CloseHandle(h);
+    publish(f, {{"bin/game.exe", {kBig, "trzeci koniec"}, true}}, "3");
+    REQUIRE_OK(c.installer.update("gog:7"));
+    CHECK(read_file(exe) == kBig + "trzeci koniec");
+    CHECK_FALSE(fs::exists(c.game() / "new.txt"));  // plik tylko z wersji 2
+    CHECK(c.installer.check().value().changed.empty());
+    CHECK(c.store.update_jobs().value().empty());
+}
+
+TEST_CASE("8-97: podmiana pliku tylko do odczytu i sprzatanie resztek", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    install_v1(f, c);
+    publish(f, v2(), "2");
+    const fs::path exe = c.game() / "bin" / "game.exe";
+    REQUIRE(SetFileAttributesW(exe.c_str(), FILE_ATTRIBUTE_READONLY) != 0);
+    const fs::path left = c.game() / "docs" / "readme.txt.es-new";
+    std::ofstream(left) << "resztka";
+    REQUIRE_OK(c.installer.update("gog:7"));
+    CHECK(read_file(exe) == kBig + "nowy koniec");
+    CHECK_FALSE(fs::exists(left));
+}
+
 TEST_CASE("Aktualizacja: recover() konczy pozostale pakiety mimo zajetego pliku", "[fast][client]") {
     Fixture f;
     fs::create_directories(f.dir.path / "klient" / "data");

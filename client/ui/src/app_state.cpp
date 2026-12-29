@@ -643,6 +643,7 @@ void AppState::cancelEnroll() {
         changePlayer();  // niedokończonego gracza usuwa następny start
         return;
     }
+    setNotice({});  // ekran łączenia pokazuje komunikat, a ten był o rejestracji
     setPhase(QStringLiteral("loading"));
     post([c = core_] { c->cancelEnroll(); });
 }

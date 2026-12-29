@@ -112,8 +112,8 @@ public:
     [[nodiscard]] std::filesystem::path root_dir() const;
 
     // Po awarii: kończy aktualizacje z zapisanym dziennikiem; zadania bez dziennika porzuca (pliki bez
-    // zmian).
-    [[nodiscard]] ClientResult<void> recover();
+    // zmian). Najpierw sprawdza sumy przygotowanych plików (`options.progress`, `options.pause`).
+    [[nodiscard]] ClientResult<void> recover(const InstallOptions& options = {});
 
     // Tuż przed podmianą plików gry przy aktualizacji i zmianie składników; błąd przerywa, stare pliki
     // zostają.
@@ -129,6 +129,9 @@ private:
                                                   const InstallOptions& options);
     [[nodiscard]] ClientResult<void> update_once(const std::string& package_id, const InstallOptions& options,
                                                  const manifest::Selection* chosen);
+    // Dziennik poprzedniej podmiany: dokończony, a gdy jego pliki są niepełne, porzucony.
+    [[nodiscard]] ClientResult<void> finish_journal(const std::string& package_id, std::int64_t job_id,
+                                                    const InstallOptions& options);
     [[nodiscard]] ClientResult<void> replay(const std::string& package_id, std::int64_t job_id);
 
     Session* session_;
