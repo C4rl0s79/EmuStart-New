@@ -31,6 +31,7 @@ Folder zapisów na komputerze nosił nazwę loginu. Dwa serwery z takim samym lo
 - Stary folder przejmuje tylko jeden gracz. Drugi gracz o tym samym loginie zaczyna od zapisów ze swojego serwera.
 - Przerwane kopiowanie zaczyna się od nowa. Nieudane zostawia grę na starym folderze, a program mówi dlaczego.
 - Bez połączenia gra używa ostatnio znanego folderu gracza.
+- Serwer nie nadaje nowemu kontu numeru, który miało konto usunięte. Dzięki temu nowy gracz nie trafi na folder poprzedniego.
 - Kopia powiązań grafik rozpoznaje właściciela po identyfikatorze konta.
 
 Zmiana nie dotyczy zapisów na serwerze, ich historii ani wyglądu ekranów.

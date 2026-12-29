@@ -58,8 +58,8 @@ struct Old {
 
 TEST_CASE("8-85: stary folder jest kopiowany do folderu gracza i zostaje jako kopia", "[fast][client]") {
     Old c;
-    CHECK(app::known_save_folder(c.db).value() == "konto_alice");  // bez połączenia jak dotąd
-    CHECK(c.own(kFirst, false).value() == "konto_alice");          // gra jeszcze trwa
+    CHECK(app::known_save_folder(c.db, c.root).value() == "konto_alice");  // bez połączenia jak dotąd
+    CHECK(c.own(kFirst, false).value() == "konto_alice");                  // gra jeszcze trwa
     CHECK_FALSE(fs::exists(c.root / "saves" / app::save_folder(kFirst)));
     const auto when = fs::last_write_time(c.root / "saves/konto_alice" / kSave) - std::chrono::hours(5);
     fs::last_write_time(c.root / "saves/konto_alice" / kSave, when);
@@ -69,7 +69,7 @@ TEST_CASE("8-85: stary folder jest kopiowany do folderu gracza i zostaje jako ko
     CHECK(text(c.root / "saves" / mine / kSave) == "postep");
     CHECK(fs::last_write_time(c.root / "saves" / mine / kSave) == when);
     CHECK(text(c.root / "saves/konto_alice" / kSave) == "postep");
-    CHECK(app::known_save_folder(c.db).value() == mine);
+    CHECK(app::known_save_folder(c.db, c.root).value() == mine);
     CHECK(c.db.query_text("SELECT group_concat(account) FROM save_sync").value() == mine);
     CHECK(c.db.query_text("SELECT account || slot || pending FROM save_slot").value() == mine + "21");
     CHECK(c.owner_of("zapisy-gog/123.json").contains(mine));
@@ -87,7 +87,7 @@ TEST_CASE("8-85: ten sam login na drugim serwerze nie dostaje cudzych zapisow", 
     infra::AccountStore accounts(c.db, c.root / "data");
     fs::create_directories(c.root / "data");
     REQUIRE(accounts.create().has_value());
-    CHECK(app::known_save_folder(c.db).value().empty());
+    CHECK(app::known_save_folder(c.db, c.root).value().empty());
     REQUIRE(c.db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES('save_account', 'alice')")
                 .has_value());
     const std::string second = c.own(kSecond).value();
@@ -95,7 +95,7 @@ TEST_CASE("8-85: ten sam login na drugim serwerze nie dostaje cudzych zapisow", 
     CHECK_FALSE(fs::exists(c.root / "saves" / second));
     CHECK(c.db.query_text("SELECT group_concat(account) FROM save_sync").value() == first);
     REQUIRE(accounts.activate(1).has_value());
-    CHECK(app::known_save_folder(c.db).value() == first);
+    CHECK(app::known_save_folder(c.db, c.root).value() == first);
 }
 
 TEST_CASE("8-85: zmiana serwera nie przenosi zapisow, a powrot je zastaje", "[fast][client]") {
@@ -103,7 +103,7 @@ TEST_CASE("8-85: zmiana serwera nie przenosi zapisow, a powrot je zastaje", "[fa
     infra::LibraryCache cache(c.db);
     const std::string first = c.own(kFirst).value();
     REQUIRE(cache.forget().has_value());
-    CHECK(app::known_save_folder(c.db).value().empty());
+    CHECK(app::known_save_folder(c.db, c.root).value().empty());
     CHECK_FALSE(fs::exists(c.root / "saves" / c.own(kSecond).value()));
     REQUIRE(cache.forget().has_value());
     CHECK(c.own(kFirst).value() == first);
@@ -127,7 +127,7 @@ TEST_CASE("8-85: nieudane kopiowanie zostawia stary folder, przerwane zaczyna si
         std::ofstream busy(c.root / "saves" / (mine + ".tmp"));  // zajęta nazwa kopii
         CHECK_FALSE(c.own(kFirst).has_value());
     }
-    CHECK(app::known_save_folder(c.db).value() == "konto_alice");
+    CHECK(app::known_save_folder(c.db, c.root).value() == "konto_alice");
     CHECK(c.owner_of("zapisy-gog/123.json").contains("konto_alice"));
     CHECK_FALSE(fs::exists(c.root / "saves" / mine));
     // Program zniknął po skopiowaniu, a przed zapisem w bazie; potem gracz grał bez połączenia.
@@ -135,6 +135,35 @@ TEST_CASE("8-85: nieudane kopiowanie zostawia stary folder, przerwane zaczyna si
     put(c.root / "saves/konto_alice" / kSave, "nowszy postep");
     CHECK(c.own(kFirst).value() == mine);
     CHECK(text(c.root / "saves" / mine / kSave) == "nowszy postep");
+}
+
+TEST_CASE("8-85: drugi gracz tego samego konta zastaje nowszy postep, nie stara kopie", "[fast][client]") {
+    Old c;
+    const std::string mine = c.own(kFirst).value();
+    put(c.root / "saves" / mine / kSave, "dalej");
+    fs::create_directories(c.root / "data");
+    REQUIRE(infra::AccountStore(c.db, c.root / "data").create().has_value());
+    REQUIRE(c.db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES('save_account', 'alice')")
+                .has_value());
+    CHECK(c.own(kFirst).value() == mine);
+    CHECK(text(c.root / "saves" / mine / kSave) == "dalej");
+}
+
+TEST_CASE("8-85: przejecie przerwane przed zapisem w bazie wraca w calosci do starego folderu",
+          "[fast][client]") {
+    Old c;
+    const std::string mine = app::save_folder(kFirst);
+    put(c.root / "saves" / mine / kSave, "wczesniejsze");
+    REQUIRE(c.db.execute("CREATE TRIGGER pelny BEFORE UPDATE ON accounts BEGIN SELECT RAISE(ABORT, 'x'); END")
+                .has_value());
+    CHECK_FALSE(c.own(kFirst).has_value());
+    CHECK(text(c.root / "saves" / mine / kSave) == "wczesniejsze");  // odsunięty folder wrócił
+    CHECK(c.owner_of("zapisy-gog/123.json").contains("konto_alice"));
+
+    // Zanik prądu: dzienniki już nowe, baza jeszcze stara, a gracz gra bez połączenia.
+    put(c.root / "data/zapisy-gog/123.json", R"({"account":")" + mine + R"(","files":{}})");
+    CHECK(app::known_save_folder(c.db, c.root).value() == "konto_alice");
+    CHECK(c.owner_of("zapisy-gog/123.json").contains("konto_alice"));
 }
 
 TEST_CASE("8-85: dwa serwery, jeden login, jeden komputer - zapisy sie nie mieszaja", "[fast][client]") {

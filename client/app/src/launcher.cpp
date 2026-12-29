@@ -490,6 +490,9 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
     if (!game) {
         return std::unexpected(game.error());
     }
+    // Najpierw ewentualne przeniesienie zapisów, potem jego blokada, a dopiero wtedy folder do gry.
+    [[maybe_unused]] const auto moved = save_account();
+    const Playing lasts;
     auto account = save_account();
     if (!account) {
         return std::unexpected(std::move(account.error()));
@@ -506,7 +509,6 @@ ClientResult<PlayResult> Launcher::play(const std::string& package_id, const std
     if (infra::running_under(dir)) {
         return fail(ClientErrc::protocol, "ta gra już działa; zamknij ją, zanim uruchomisz ją ponownie");
     }
-    const Playing lasts;
     const SaveGame mine{std::move(*account), "gog", "_", files.product};
     shown("Sprawdzanie zapisów gry");
     const auto taken = collect_gog_saves(files, mine.account);
@@ -652,7 +654,7 @@ ClientResult<std::string> Launcher::save_account(const std::function<void(const 
     const std::lock_guard lock(account_mu);
     const SaveOwner owner{session_->identity().server_id, session_->user_id(), session_->login()};
     if (owner.login.empty() || owner.user_id == 0 || !account_problem_.empty()) {
-        return known_save_folder(*db_);
+        return known_save_folder(*db_, installer_->root_dir());
     }
     const fs::path& root = installer_->root_dir();
     // Dziennik podmienionych zapisów (6c-4) wskazuje stary folder, więc najpierw one.
@@ -660,7 +662,7 @@ ClientResult<std::string> Launcher::save_account(const std::function<void(const 
     auto folder = own_save_folder(*db_, root, owner, idle, stage);
     if (!folder && folder.error().code == ClientErrc::disk) {
         account_problem_ = folder.error().message;  // do końca działania programu zostaje stary folder
-        return known_save_folder(*db_);
+        return known_save_folder(*db_, installer_->root_dir());
     }
     return folder;
 }
@@ -737,6 +739,9 @@ ClientResult<void> Launcher::open_emulator(const std::string& package_id,
     if (!emulator) {
         return std::unexpected(std::move(emulator.error()));
     }
+    // Najpierw ewentualne przeniesienie zapisów, potem jego blokada, a dopiero wtedy folder do gry.
+    [[maybe_unused]] const auto moved = save_account();
+    const Playing lasts;
     const auto login = save_account();
     if (!login) {
         return std::unexpected(login.error());
@@ -745,7 +750,6 @@ ClientResult<void> Launcher::open_emulator(const std::string& package_id,
         return fail(ClientErrc::protocol,
                     "połącz się raz z serwerem, żeby ustawienia trafiły na właściwe konto");
     }
-    const Playing lasts;
     const std::string& account = *login;
     const fs::path root = installer_->root_dir();
     const fs::path work = root / "data" / "tmp" / "gra";
@@ -895,11 +899,13 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     req.rom_path = prepared->rom;
     req.multi_disc_paths = prepared->discs;
 
+    // Najpierw ewentualne przeniesienie zapisów, potem jego blokada, a dopiero wtedy folder do gry.
+    [[maybe_unused]] const auto moved = save_account();
+    const Playing lasts;
     const auto found_saves = save_game(runtime);
     if (!found_saves) {
         return std::unexpected(found_saves.error());
     }
-    const Playing lasts;
     const SaveGame& played_saves = *found_saves;
     if (!state.empty() && other_slot_shown(played_saves)) {
         return fail(ClientErrc::protocol, std::string(kOtherSlot));

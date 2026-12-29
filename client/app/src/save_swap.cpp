@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <vector>
@@ -138,6 +139,8 @@ std::expected<void, std::string> copy_unit(const fs::path& from, const fs::path&
         fs::rename(part, to, ec);
     }
     if (ec) {
+        std::error_code ignored;
+        fs::remove_all(part, ignored);  // pełny dysk: połówka nie może zabierać miejsca grze
         return std::unexpected("kopia zapisu: " + common::utf8_of(to.filename()) + ": " + ec.message());
     }
     return {};
@@ -335,12 +338,16 @@ std::expected<void, std::string> clean(const fs::path& root, const Journal& j) {
 
 }  // namespace
 
+// Zapisy podmienia jeden wątek naraz: gra, ekran zapisów i wysyłka po starcie trafiają tu niezależnie.
+static std::recursive_mutex swap_mu;
+
 bool has_shared_saves(std::string_view family) {
     return std::ranges::contains(kRules, family, &Rule::family);
 }
 
 std::expected<void, std::string> enter_saves(const fs::path& root, std::string_view family,
                                              const fs::path& emulator, const fs::path& saves) {
+    const std::lock_guard lock(swap_mu);
     if (auto r = leave_saves(root); !r) {
         return r;
     }
@@ -401,6 +408,7 @@ std::expected<void, std::string> enter_saves(const fs::path& root, std::string_v
 }
 
 std::expected<void, std::string> leave_saves(const fs::path& root) {
+    const std::lock_guard lock(swap_mu);
     auto read_journal = read(root);
     if (!read_journal) {
         return std::unexpected(read_journal.error());

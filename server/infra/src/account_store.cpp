@@ -81,7 +81,11 @@ std::string_view zone_name(api::NetworkZone z) noexcept {
 // ---------------------------------------------------------------------------------------------------- konta
 DbResult<Id> AccountStore::create_user(std::string_view login, std::string_view pw_hash, api::UserRole role,
                                        UnixMs now) {
-    auto s = db_->prepare("INSERT INTO users(login, pw_hash, role, created_at) VALUES(?1, ?2, ?3, ?4)");
+    // Numer konta nazywa folder zapisów u klienta, więc nie wraca po usunięciu konta ani po przywróceniu
+    // starszej kopii bazy: poza pierwszym kontem jest nie mniejszy niż czas utworzenia w s.
+    auto s = db_->prepare(
+        "INSERT INTO users(id, login, pw_hash, role, created_at) "
+        "SELECT CASE COUNT(*) WHEN 0 THEN 1 ELSE MAX(MAX(id) + 1, ?4 / 1000) END, ?1, ?2, ?3, ?4 FROM users");
     ES_TRY(s);
     ES_TRY(s->bind_text(1, login));
     ES_TRY(s->bind_text(2, pw_hash));

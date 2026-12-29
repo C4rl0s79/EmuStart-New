@@ -73,9 +73,10 @@ bool is_enroll(const api::EventFrame& f) {
 TEST_CASE("Zdarzenia panelu: device.enroll_requested do panelu i admina, nie do zwyklego konta; job.progress",
           "[fast][client]") {
     Fixture f;
-    REQUIRE(f.call(bhttp::verb::post, "users",
-                   R"({"login":"szef","password":")" + kHaslo + R"(","role":"admin"})")
-                .result() == bhttp::status::created);
+    const auto boss = f.call(bhttp::verb::post, "users",
+                             R"({"login":"szef","password":")" + kHaslo + R"(","role":"admin"})");
+    REQUIRE(boss.result() == bhttp::status::created);
+    const auto boss_id = std::to_string(api::parse_admin_user(boss.body()).value().id);
     auto panel_client =
         ipc::PipeClient::connect(f.pipe, ipc::current_process_image(), std::chrono::seconds(5));
     REQUIRE(panel_client.has_value());
@@ -83,10 +84,10 @@ TEST_CASE("Zdarzenia panelu: device.enroll_requested do panelu i admina, nie do 
     INFO((panel ? std::string("ok") : panel.error().message));
     REQUIRE(panel.has_value());
 
-    // Urządzenie admina (kod dla konta 2) i zwykłe urządzenie alice.
-    auto code =
-        api::parse_enroll_code_created(f.call(bhttp::verb::post, "enroll-codes", R"({"user_id":2})").body())
-            .value();
+    // Urządzenie admina (kod dla konta szefa) i zwykłe urządzenie alice.
+    auto code = api::parse_enroll_code_created(
+                    f.call(bhttp::verb::post, "enroll-codes", R"({"user_id":)" + boss_id + "}").body())
+                    .value();
     auto target = app::parse_enroll_uri(code.enroll_uri).value();
     target.endpoints.front().port = f.port();
     app::EnrollOptions o;
