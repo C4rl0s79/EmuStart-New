@@ -57,7 +57,7 @@ Stan: Etap 1, rewizja 2026-11-25 (z PODSUMOWANIE częściami 7–8). Jedno źró
 | `ArtProvider` | `steamgriddb`, `iidb`, `igdb`, `libretro`, `arcadedb`, `thegamesdb` | `art_choice.provider`, `/me/art-choices` (ADR 0020) |
 | `MediaFetchSource` | `server`, `steamgriddb`, `launchbox`, `igdb` | `/me/media-plan`, `/devices/me/media` (ADR 0020) |
 | `SaveKind` | `saves`, `states` | `/me/saves` (6c, ADR 0022) |
-| `ServerJobAction` | `pause`, `resume`, `cancel`, `retry` | panel lokalny `/admin/jobs/{id}/{action}` |
+| `ServerJobAction` | `pause`, `resume`, `cancel`, `retry`, `start` | panel lokalny `/admin/jobs/{id}/{action}`; `start` = zaplanowane zadanie rusza teraz |
 | `GameChangedField` | `meta`, `description`, `media`, `packages`, `dlcs`, `runtime` | `game.changed.fields` |
 | `ResyncReason` | `delta_too_large`, `queue_overflow`, `bulk_change` | `library.resync_hint.reason` |
 | `UpdateCheckInterval` | `daily`, `weekly` | ustawienie klienta |

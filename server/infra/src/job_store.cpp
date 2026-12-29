@@ -183,14 +183,14 @@ DbResult<void> JobStore::set_progress(Id id, std::int64_t done, std::int64_t tot
     return run(s);
 }
 
-DbResult<void> JobStore::run_now(Id id, UnixMs now) {
+DbResult<bool> JobStore::run_now(Id id, UnixMs now) {
     auto s = db_->prepare(
         "UPDATE jobs SET next_run_at = ?2, updated_at = ?2 "
         "WHERE id = ?1 AND state IN ('queued', 'retry_wait') AND next_run_at > ?2");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, id));
     ES_TRY(s->bind_int(2, now));
-    return run(s);
+    return changed_one(*db_, s);
 }
 
 DbResult<void> JobStore::raise_priority(Id id, int priority) {

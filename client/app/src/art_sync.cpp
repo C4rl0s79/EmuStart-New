@@ -104,7 +104,7 @@ ClientResult<void> save_found(db::Database& db, const api::ArtChoice& c) {
 
 bool replaces_store(std::string_view target, MediaKind kind) {
     return ((kind == MediaKind::logo || kind == MediaKind::hero) && target.starts_with("gog:")) ||
-           (kind == MediaKind::cover && target.starts_with("emu:"));
+           ((kind == MediaKind::cover || kind == MediaKind::hero) && target.starts_with("emu:"));
 }
 
 // Wybory skopiowane od pierwszego gracza (6d-1): konto, które ma już własne na serwerze, zostaje przy swoich.

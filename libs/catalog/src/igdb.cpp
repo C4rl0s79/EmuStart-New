@@ -33,7 +33,7 @@ constexpr std::string_view kGameFields =
     "id,slug,name,alternative_names.name,platforms,collections,franchises,franchise,first_release_date,"
     "version_parent,game_type";
 
-constexpr std::chrono::milliseconds kInterval{300};
+constexpr std::chrono::milliseconds kInterval{350};  // limit IGDB: 4 zapytania na sekundę
 
 // Wspólny odstęp zapytań: grafiki i serie używają jednego klucza.
 void wait_turn() {
@@ -917,6 +917,20 @@ std::expected<SeriesFound, ArtFail> find_series(const IgdbQuery& query,
     return out;
 }
 
+namespace {
+
+// Adres pliku grafiki; „” = brak. Numer z odpowiedzi trafia do adresu: tylko znaki, których IGDB używa.
+std::string image_url(const json::value* art, std::string_view size) {
+    const auto* o = art == nullptr ? nullptr : art->if_object();
+    const std::string image = o == nullptr ? "" : text(*o, "image_id");
+    const bool safe = !image.empty() && image.size() <= 64 && std::ranges::all_of(image, [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    });
+    return safe ? concat({"https://", kIgdbImageHost, "/igdb/image/upload/", size, "/", image, ".jpg"}) : "";
+}
+
+}  // namespace
+
 std::expected<std::map<std::string, IgdbExtras>, ArtFail> igdb_extras(const IgdbQuery& query,
                                                                       const std::vector<std::string>& slugs) {
     std::map<std::string, IgdbExtras> out;
@@ -935,8 +949,9 @@ std::expected<std::map<std::string, IgdbExtras>, ArtFail> igdb_extras(const Igdb
     for (const std::string& slug : ask) {
         list += concat({list.empty() ? "\"" : ",\"", slug, "\""});
     }
-    const auto rows = query("games", concat({"fields slug,summary,storyline,cover.image_id; where slug = (",
-                                             list, "); limit 500;"}));
+    const auto rows = query(
+        "games", concat({"fields slug,summary,storyline,cover.image_id,artworks.image_id; where slug = (",
+                         list, "); limit 500;"}));
     if (!rows) {
         return std::unexpected(rows.error());
     }
@@ -947,18 +962,15 @@ std::expected<std::map<std::string, IgdbExtras>, ArtFail> igdb_extras(const Igdb
             if (!story.empty() && !summary.contains(story)) {
                 summary += (summary.empty() ? "" : "\n\n") + story;
             }
-            const auto* art = o->if_contains("cover") == nullptr ? nullptr : o->at("cover").if_object();
-            const std::string image = art == nullptr ? "" : text(*art, "image_id");
-            // Numer z odpowiedzi trafia do adresu: tylko znaki, których IGDB używa.
-            const bool safe = !image.empty() && image.size() <= 64 && std::ranges::all_of(image, [](char c) {
-                return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
-            });
-            if (!summary.empty() || safe) {
-                out.emplace(text(*o, "slug"),
-                            IgdbExtras{std::move(summary),
-                                       safe ? concat({"https://", kIgdbImageHost,
-                                                      "/igdb/image/upload/t_cover_big_2x/", image, ".jpg"})
-                                            : std::string()});
+            const json::value* cover = o->if_contains("cover");
+            const json::value* arts = o->if_contains("artworks");
+            const json::array* pictures = arts == nullptr ? nullptr : arts->if_array();
+            IgdbExtras extra{
+                std::move(summary), image_url(cover, "t_cover_big_2x"),
+                image_url(pictures == nullptr || pictures->empty() ? nullptr : &pictures->front(),
+                          "t_1080p")};
+            if (!extra.text.empty() || !extra.cover.empty() || !extra.hero.empty()) {
+                out.emplace(text(*o, "slug"), std::move(extra));
             }
         }
     }

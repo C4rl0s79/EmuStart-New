@@ -55,7 +55,7 @@ public:
     [[nodiscard]] DbResult<std::optional<JobRecord>> active(api::ServerJobKind kind, std::string_view target);
     // Ręczne zlecenie: zadanie `queued`/`retry_wait` zaplanowane na później przesunięte na `now`; inne stany
     // bez zmian.
-    [[nodiscard]] DbResult<void> run_now(domain::Id id, domain::UnixMs now);
+    [[nodiscard]] DbResult<bool> run_now(domain::Id id, domain::UnixMs now);
     // Raise an active job priority without lowering an already explicit request.
     [[nodiscard]] DbResult<void> raise_priority(domain::Id id, int priority);
     // Zbiorcze zakolejkowanie listy celów w jednej transakcji (deduplikacja + raise_priority + run_now).

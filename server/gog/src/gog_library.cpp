@@ -259,7 +259,8 @@ std::optional<crypto::Sha256Digest> GogLibrary::fetch_image(const std::string& p
             return std::nullopt;
         }
         auto current = media_.store->default_source(*game_id, kind);
-        if (!current || *current) {
+        // Grafika zapasowa (IGDB) ustępuje sklepowej, tak jak przy nowym adresie.
+        if (!current || *current == api::MediaSource::manual || *current == api::MediaSource::gog) {
             return std::nullopt;
         }
         if (auto r = media_.store->link(*game_id, kind, (*known)->media_id, api::MediaSource::gog, true);

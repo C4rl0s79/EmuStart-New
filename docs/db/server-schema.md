@@ -99,7 +99,7 @@ game_series(rev INTEGER PK AUTOINCREMENT, user_id NOT NULL,     -- 0 = wspólny 
             grps TEXT NOT NULL,                                 -- tablica JSON: światy i marki gry
             released INTEGER NOT NULL,                          -- premiera oryginału, sekundy UTC
             UNIQUE(target, user_id))                            -- 7-7c; najwyżej 20 000 serii na user_id
-igdb_search(game TEXT PK, retry_at INTEGER NULL) WITHOUT ROWID   -- 8-56, migracja 35: gry, o które serwer już pytał IGDB;
+igdb_search(game TEXT PK, retry_at INTEGER NULL) WITHOUT ROWID   -- 8-56, migracja 35: gry, o które serwer już pytał IGDB; 8-83, migracja 40: wszystkie jeszcze raz (tła);
                                                                 -- NULL = rozpoznana, inaczej kiedy zapytać ponownie
 igdb_titles(game TEXT PK, title, asked_at) WITHOUT ROWID         -- 8-58, migracja 36: gry Steam, o które pytali klienci (≤ 20 000);
                                                                 -- usunięcie kasuje też wynik w game_series i igdb_search

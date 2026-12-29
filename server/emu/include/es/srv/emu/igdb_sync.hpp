@@ -18,8 +18,8 @@ namespace es::srv::emu {
 // Zadanie `description_resolve` z tym celem: dane gier z IGDB.
 inline constexpr std::string_view kIgdbTarget = "igdb";
 
-// Okładki gier, które żadnej nie mają (8-60). `fetch` pobiera i dekoduje plik; `invalid` = plik nie do
-// użycia, każdy inny błąd = serwer obrazów nie odpowiada.
+// Okładki i tła gier, które ich nie mają (8-60, 8-83). `fetch` pobiera i dekoduje plik; `invalid` = plik nie
+// do użycia, każdy inny błąd = serwer obrazów nie odpowiada.
 struct IgdbCovers {
     infra::MediaStore* store = nullptr;
     std::function<imgdec::MediaResult<imgdec::ReencodedImage>(const std::string& url)> fetch;

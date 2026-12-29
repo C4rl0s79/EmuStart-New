@@ -22,6 +22,7 @@ struct EmuNet {
     std::function<net::NetResult<net::Response>(const net::PublicRequest&, const std::filesystem::path&,
                                                 std::uint64_t)>
         send_to_file;
+    std::function<void(const std::string& version)> found;  // nowa wersja programu, tuż przed pobraniem
 };
 
 inline constexpr std::uint64_t kMaxEmulatorDownload = std::uint64_t{2} << 30U;  // 2 GiB na paczkę

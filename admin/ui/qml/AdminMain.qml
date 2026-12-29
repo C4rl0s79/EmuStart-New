@@ -771,6 +771,8 @@ Window {
         case "igdb":
         case "jobs":
             var a = []
+            if (row.waiting)
+                a.push({label: "URUCHOM TERAZ", primary: true, run: function () { AdminState.jobAction(row.id, "start") }})
             if (row.state === "queued" || row.state === "running" || row.state === "retry_wait")
                 a.push({label: "PAUZA", primary: false, run: function () { AdminState.jobAction(row.id, "pause") }})
             if (row.state === "paused")

@@ -392,6 +392,19 @@ TEST_CASE("GogLibrary grafiki: okladka domyslna, bez ponownych pobran, manual zo
         CHECK(img.fetches == 4);  // tylko tło (nie zapisane)
         CHECK(f.library.find_game(id).value()->rev == rev1);
     }
+    SECTION("8-83: grafika z IGDB ustepuje sklepowej o znanym adresie") {
+        auto igdb = f.media.add(
+            es::srv::infra::ReencodedImage{es::crypto::sha256(std::string("igdb")),
+                                           "image/webp",
+                                           5,
+                                           5,
+                                           false,
+                                           {{es::api::MediaVariant::orig, std::vector<std::uint8_t>{3, 4}}}});
+        REQUIRE(igdb.has_value());
+        REQUIRE(f.media.link(id, es::api::MediaKind::cover, *igdb, es::api::MediaSource::igdb, true));
+        REQUIRE(f.lib.refresh("1000001", id).has_value());
+        CHECK(f.media.default_source(id, es::api::MediaKind::cover).value() == es::api::MediaSource::gog);
+    }
     SECTION("grafika manual zostaje domyslna") {
         auto manual = f.media.add(
             es::srv::infra::ReencodedImage{es::crypto::sha256(std::string("reczna")),

@@ -79,6 +79,7 @@ void drop_ancestors(std::vector<std::string>& names, const std::vector<std::stri
 struct IgdbExtras {
     std::string text;
     std::string cover;  // adres pliku; „” = brak
+    std::string hero;   // tło, tak samo
 };
 [[nodiscard]] std::expected<std::map<std::string, IgdbExtras>, ArtFail> igdb_extras(
     const IgdbQuery& query, const std::vector<std::string>& slugs);

@@ -244,6 +244,11 @@ TEST_CASE("Panel: zadania - uruchomienie gc, rodzaj bez obslugi, akcje i 409", "
           es::api::ServerJobState::paused);
     CHECK(f.admin.job_action(id, es::api::ServerJobAction::resume, kActor).value().state ==
           es::api::ServerJobState::queued);
+    // 8-83: zadanie zaplanowane na później rusza od razu; bez terminu w przyszłości nie ma czego
+    // przyspieszać.
+    REQUIRE(f.db.execute("UPDATE jobs SET next_run_at = 9000000 WHERE kind = 'gc'").has_value());
+    CHECK(f.admin.job_action(id, es::api::ServerJobAction::start, kActor).value().next_run_at == f.clock);
+    CHECK(code_of(f.admin.job_action(id, es::api::ServerJobAction::start, kActor)) == ErrorCode::conflict);
     // GC w trakcie usuwania (punkt kontrolny listy) nie daje się wstrzymać.
     // Checkpoints are only persisted for running jobs, not queued jobs.
     const auto running = f.jobs.claim_due(f.clock);

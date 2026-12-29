@@ -743,6 +743,12 @@ TestCase {
         // 7-24: termin także w tabeli Zadania
         compare(AdminState.jobs[0].stateText, "zaplanowane")
         compare(AdminState.jobs[0].progressText, "ruszy " + AdminState.jobStartText(later))
+        // 8-83: czekające na swoją godzinę można uruchomić od razu, a czas liczy się dopiero od uruchomienia
+        verify(AdminState.jobs[0].waiting && !AdminState.jobs[1].waiting)
+        compare(win.actionsFor("jobs", AdminState.jobs[0])[0].label, "URUCHOM TERAZ")
+        compare(win.actionsFor("jobs", AdminState.jobs[1])[0].label, "PAUZA")
+        win.actionsFor("jobs", AdminState.jobs[0])[0].run()
+        compare(AdminState.lastAction, "jobAction:1:start")
         verify(AdminState.jobStartText(Date.now() + 3 * 86400 * 1000).length > 8)
         compare(AdminState.jobStartText(Date.now()), "")
         AdminState.setSection("jobs", [{id: 1, kind: "gog_verify", state: "running", done: 1, total: 9, phase: "scan", target: "", next: 0},

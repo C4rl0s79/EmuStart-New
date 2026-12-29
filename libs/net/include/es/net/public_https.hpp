@@ -52,6 +52,9 @@ struct PublicRequest {
     // `keep_alive`: żądanie innej grupy niż poprzednie zamyka wolne połączenia (pobieranie GOG: osobne
     // połączenia dla każdej gry).
     std::string connection_group;
+    // Postęp treści odpowiedzi 200 o znanym rozmiarze (pobrane, całość); w wątku wywołującym, po każdej
+    // porcji.
+    std::function<void(std::uint64_t, std::uint64_t)> progress;
 };
 
 // Adres w internecie publicznym: nie loopback, RFC 1918, CGNAT 100.64/10, link-local, multicast,

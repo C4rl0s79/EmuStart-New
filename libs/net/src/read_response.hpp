@@ -11,14 +11,16 @@
 #include <boost/system/error_code.hpp>
 
 #include <chrono>
+#include <cstdint>
+#include <functional>
 
 namespace es::net::detail {
 
 template <class Stream, class Buffer, class Parser>
-boost::asio::awaitable<boost::system::error_code> read_response(Stream& stream, Buffer& buffer,
-                                                                Parser& parser,
-                                                                std::chrono::milliseconds timeout,
-                                                                std::chrono::milliseconds total = {}) {
+boost::asio::awaitable<boost::system::error_code> read_response(
+    Stream& stream, Buffer& buffer, Parser& parser, std::chrono::milliseconds timeout,
+    std::chrono::milliseconds total = {},
+    const std::function<void(std::uint64_t, std::uint64_t)>& progress = {}) {
     const auto end = std::chrono::steady_clock::now() + total;
     while (!parser.is_done()) {
         const auto quiet = std::chrono::steady_clock::now() + timeout;
@@ -27,6 +29,9 @@ boost::asio::awaitable<boost::system::error_code> read_response(Stream& stream, 
             stream, buffer, parser, boost::asio::as_tuple(boost::asio::use_awaitable));
         if (ec) {
             co_return ec;
+        }
+        if (const auto size = parser.content_length(); progress && size && parser.get().result_int() == 200) {
+            progress(*size - parser.content_length_remaining().value_or(0), *size);
         }
     }
     co_return boost::system::error_code{};
