@@ -63,7 +63,7 @@ Column {
         spacing: 8
         ActionButton {
             objectName: "backupPick"
-            text: "WYBIERZ FOLDER…"; size: 13
+            text: "WYBIERZ FOLDER NA KOPIE…"; size: 13
             primary: !panel.hasFolder
             onActivated: picker.open()
         }

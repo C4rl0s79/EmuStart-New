@@ -155,20 +155,25 @@ public:
             if (!report(r))
                 return;
             for (const auto& x : *r) {
-                out.push_back(QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
-                                          {"login", qs(x.login)},
-                                          {"role", qs(std::string(api::to_string(x.role)))},
-                                          {"devices", x.devices},
-                                          {"disabled", x.disabled_at.has_value()},
-                                          {"disabledText", x.disabled_at ? "wyłączone" : "aktywne"}});
+                out.push_back(
+                    QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
+                                {"login", qs(x.login)},
+                                {"role", x.role == api::UserRole::admin ? "administrator" : "gracz"},
+                                {"devices", x.devices},
+                                {"disabled", x.disabled_at.has_value()},
+                                {"disabledText", x.disabled_at ? "wyłączone" : "aktywne"}});
             }
         } else if (section == QStringLiteral("codes")) {
             auto r = client_->enroll_codes();
             if (!report(r))
                 return;
+            const auto users = client_->users();
+            if (!report(users))
+                return;
             for (const auto& x : *r) {
+                const auto owner = std::ranges::find(*users, x.user_id, &api::AdminUser::id);
                 out.push_back(QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
-                                          {"userId", QVariant::fromValue<qint64>(x.user_id)},
+                                          {"login", owner != users->end() ? qs(owner->login) : QString()},
                                           {"expires", when(x.expires_at)},
                                           {"used", x.used_at.has_value()},
                                           {"usedText", x.used_at ? "użyty" : "ważny"}});
@@ -198,11 +203,15 @@ public:
             if (!report(r))
                 return;
             for (const auto& x : *r) {
-                out.push_back(QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
-                                          {"login", qs(x.login)},
-                                          {"name", qs(x.name)},
-                                          {"state", qs(std::string(api::to_string(x.state)))},
-                                          {"lastSeen", x.last_seen ? when(*x.last_seen) : QString()}});
+                out.push_back(
+                    QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
+                                {"login", qs(x.login)},
+                                {"name", qs(x.name)},
+                                {"state", qs(std::string(api::to_string(x.state)))},
+                                {"stateText", x.state == api::DeviceState::active    ? "ma dostęp"
+                                              : x.state == api::DeviceState::pending ? "czeka na zgodę"
+                                                                                     : "dostęp odebrany"},
+                                {"lastSeen", x.last_seen ? when(*x.last_seen) : QString()}});
             }
         } else if (section == QStringLiteral("jobs")) {
             auto r = client_->jobs();
@@ -239,10 +248,13 @@ public:
             for (const auto& spec : api::kSettings) {
                 const std::string key(spec.key);
                 const auto v = r->values.find(key);
+                const int value = v != r->values.end() ? v->second : spec.def;
+                const QString unit =
+                    value == 1 && spec.unit == "dni" ? QStringLiteral("dzień") : qs(std::string(spec.unit));
                 out.push_back(QVariantMap{{"key", qs(key)},
                                           {"text", qs(std::string(spec.text))},
-                                          {"unit", qs(std::string(spec.unit))},
-                                          {"value", v != r->values.end() ? v->second : spec.def},
+                                          {"valueText", QStringLiteral("%1 %2").arg(value).arg(unit)},
+                                          {"value", value},
                                           {"min", spec.min},
                                           {"max", spec.max},
                                           {"def", spec.def},
@@ -270,15 +282,15 @@ public:
             for (const auto& x : *r) {
                 const bool gog = x.kind == api::LibraryRootKind::gog;
                 const QString state = QStringLiteral("—");
-                out.push_back(
-                    QVariantMap{{"id", QVariant::fromValue<qint64>(x.id)},
-                                {"kind", qs(std::string(api::to_string(x.kind)))},
-                                {"kindText", gog ? QStringLiteral("GOG") : QStringLiteral("ROM-y")},
-                                {"path", qs(x.path)},
-                                {"files", x.files},
-                                {"games", gog ? QString() : QString::number(x.games)},
-                                {"systemsText", gog ? QString() : systems_text(x.systems, x.unknown)},
-                                {"stateText", state}});
+                out.push_back(QVariantMap{
+                    {"id", QVariant::fromValue<qint64>(x.id)},
+                    {"kind", qs(std::string(api::to_string(x.kind)))},
+                    {"kindText", gog ? QStringLiteral("gry GOG") : QStringLiteral("gry na konsole")},
+                    {"path", qs(x.path)},
+                    {"files", x.files},
+                    {"games", gog ? QString() : QString::number(x.games)},
+                    {"systemsText", gog ? QString() : systems_text(x.systems, x.unknown)},
+                    {"stateText", state}});
             }
         } else if (section == QStringLiteral("updates")) {
             refresh(QStringLiteral("goggames"));
@@ -349,13 +361,13 @@ public:
                     if (x.choice == o.choice)
                         chosen = qs(o.display);
                 }
-                out.push_back(QVariantMap{{"id", qs(x.system_id)},
-                                          {"title", qs(x.title)},
-                                          {"options", options},
-                                          {"choice", x.choice ? key(*x.choice) : QString()},
-                                          {"emulatorText", chosen.isEmpty() ? standard : chosen},
-                                          {"sourceText", chosen.isEmpty() ? QStringLiteral("z katalogu")
-                                                                          : QStringLiteral("Twój wybór")}});
+                out.push_back(QVariantMap{
+                    {"id", qs(x.system_id)},
+                    {"title", qs(x.title)},
+                    {"options", options},
+                    {"choice", x.choice ? key(*x.choice) : QString()},
+                    {"emulatorText", chosen.isEmpty() ? standard : chosen},
+                    {"sourceText", chosen.isEmpty() ? QStringLiteral("program") : QStringLiteral("Ty")}});
             }
         } else if (section == QStringLiteral("emulators")) {
             auto r = client_->emulators();
@@ -441,15 +453,12 @@ public:
                 m.insert(QStringLiteral("store"), verify_text(*v));
             } else if (v.error().status == 404) {  // brak magazynu GOG
                 m.insert(QStringLiteral("store"),
-                         QStringLiteral(
-                             "brak — powstanie przy pierwszym POBIERZ albo przy przejęciu archiwum GogGui"));
+                         QStringLiteral("brak — folder powstanie przy pobraniu pierwszej gry"));
             }
             if (auto e = client_->gog_extras_folder()) {
                 m.insert(
                     QStringLiteral("extras"),
-                    e->path ? qs(*e->path)
-                            : QStringLiteral(
-                                  "nie wybrano — wybierz FOLDER EXTRAS…, inaczej extras nie będą pobierane"));
+                    e->path ? qs(*e->path) : QStringLiteral("nie wybrano, więc dodatki nie są pobierane"));
             }
             if (auto s = client_->settings()) {
                 const auto v = s->values.find("gog.auto_download");
@@ -462,14 +471,14 @@ public:
     }
 
     static QString verify_text(const api::GogVerifyStatus& v) {
-        QString t = QStringLiteral("sprawdzone %1 z %2, naprawy: %3, nieużywane pliki: %4 (%5 GB)")
+        QString t = QStringLiteral("sprawdzone %1 z %2, naprawione: %3, nieużywane: %4 (%5 GB)")
                         .arg(v.chunks_verified)
                         .arg(v.chunks_total)
                         .arg(v.bad_total)
                         .arg(v.orphan_files)
                         .arg(static_cast<double>(v.orphan_bytes) / 1e9, 0, 'f', 1);
         if (v.micro_deleted > 0) {
-            t += QStringLiteral(", mikrochunki usunięte: %1 (%2 MB)")
+            t += QStringLiteral(", usunięte drobne resztki: %1 (%2 MB)")
                      .arg(v.micro_deleted)
                      .arg(static_cast<double>(v.micro_bytes) / 1e6, 0, 'f', 1);
         }
@@ -628,14 +637,11 @@ void AdminState::showSection(const QString& section) {
 QString AdminState::autoDownloadText(int mode) {
     switch (mode) {
         case 0:
-            return QStringLiteral("nic — serwer sam niczego nie pobiera; grę pobiera przycisk POBIERZ");
+            return QStringLiteral("nic, gry pobierasz przyciskiem");
         case 1:
-            return QStringLiteral("tylko aktualizacje pobranych gier; nową grę pobiera przycisk POBIERZ");
+            return QStringLiteral("nowe wersje gier, które już ma");
         default:
-            return QStringLiteral(
-                "wszystkie posiadane gry; nowe gry z listy przy zaplanowanym sprawdzeniu buildów albo od "
-                "razu "
-                "przyciskiem POBIERZ");
+            return QStringLiteral("wszystkie gry z konta i ich nowe wersje");
     }
 }
 
@@ -668,7 +674,7 @@ QString AdminState::jobNoteText(const QString& detail) {
     };
     static constexpr std::array<Rule, 14> kRules{{
         {"GOG niedostępny", "GOG nie odpowiada albo odmówił pobrania pliku"},
-        {"konto GOG wymaga logowania", "konto GOG wymaga ponownego logowania (sekcja GOG → ZALOGUJ)"},
+        {"konto GOG wymaga logowania", "konto GOG wymaga ponownego logowania (dział „Konto GOG”)"},
         {"baza", "błąd bazy danych serwera"},
         {"zapis", "nie udało się zapisać na dysku serwera"},
         {"magazyn", "nie udało się zapisać na dysku serwera"},
@@ -677,7 +683,7 @@ QString AdminState::jobNoteText(const QString& detail) {
         {"niepoprawny adres meta", "GOG podał nieznany adres opisu wersji gry"},
         {"meta buildu", "nie udało się pobrać opisu wersji gry"},
         {"lista buildów", "nie udało się pobrać listy wersji gry"},
-        {"build zniknął", "GOG wycofał tę wersję gry; sprawdź build jeszcze raz"},
+        {"build zniknął", "GOG wycofał tę wersję gry; sprawdź nowe wersje jeszcze raz"},
         {"chunk", "pobrany plik jest uszkodzony"},
         {"wycinek SFC", "pobrany plik jest uszkodzony"},
         {"extras", "nie udało się pobrać dodatków"},
@@ -713,15 +719,15 @@ QString AdminState::gogGameText(const QString& state, const QString& error) {
         return QStringLiteral("w kolejce do pobrania");
     }
     if (state == QStringLiteral("excluded")) {
-        return QStringLiteral("usunięta z magazynu");
+        return QStringLiteral("usunięta z serwera");
     }
     if (state == QStringLiteral("update_available")) {
-        return QStringLiteral("nowy build do pobrania");
+        return QStringLiteral("jest nowa wersja");
     }
     if (state == QStringLiteral("failed")) {
         return QStringLiteral("błąd: ") + jobNoteText(error);
     }
-    return QStringLiteral("nie pobrana");
+    return QStringLiteral("niepobrana");
 }
 
 QString AdminState::sizeText(qint64 bytes) {
@@ -745,7 +751,7 @@ QString AdminState::gogSyncText(bool check, int jobs, int status, const QString&
     if (!check) {
         return QStringLiteral("Pobieram listę gier GOG");
     }
-    return jobs == 0 ? QStringLiteral("Brak gier GOG do sprawdzenia — najpierw SPRAWDŹ AKTUALIZACJE")
+    return jobs == 0 ? QStringLiteral("Brak gier GOG do sprawdzenia — najpierw SPRAWDŹ NOWE WERSJE")
                      : QStringLiteral("Sprawdzam gry GOG: %1").arg(jobs);
 }
 
@@ -1364,7 +1370,7 @@ void AdminState::eventsLoop() {
                     QMetaObject::invokeMethod(
                         this,
                         [this] {
-                            setMessage(QStringLiteral("GOG wymaga ponownego logowania (sekcja GOG)"));
+                            setMessage(QStringLiteral("GOG wymaga ponownego logowania (dział „Konto GOG”)"));
                             refresh(QStringLiteral("gog"));
                         },
                         Qt::QueuedConnection);

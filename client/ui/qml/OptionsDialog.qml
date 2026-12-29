@@ -18,6 +18,7 @@ FocusScope {
     property bool allowEmpty: false  // potwierdzenie także bez zaznaczonych pól
     property bool showTotal: true  // suma zaznaczonych pozycji
     property bool careful: false  // zmienia albo usuwa coś na dysku: na start zaznaczone jest ANULUJ
+    property bool danger: false  // potwierdzenie usuwa albo odbiera dostęp: przycisk ostrzegawczy
     property real size: 18
     signal confirmed(var chosen)
     signal canceled()
@@ -280,7 +281,7 @@ FocusScope {
             ButtonRow {
                 id: buttons
                 spacing: dialog.size
-                ActionButton { id: confirmButton; objectName: "dialogConfirm"; text: dialog.confirmText
+                ActionButton { id: confirmButton; objectName: "dialogConfirm"; text: dialog.confirmText; danger: dialog.danger
                                size: dialog.size * 1.1; visible: dialog.canConfirm
                                onActivated: dialog.confirmed(dialog.chosen) }
                 ActionButton { id: cancelButton; objectName: "dialogCancel"; text: "ANULUJ"; primary: false

@@ -17,23 +17,45 @@ Window {
     // Otwarta sekcja odświeża się sama (AdminState.showSection), bez przycisku „Odśwież”.
     onSectionChanged: AdminState.showSection(sections[section].key)
     Component.onCompleted: AdminState.showSection(sections[section].key)
+    // `about`: jedno zdanie pod nagłówkiem, do czego służy dział (8-88).
     readonly property var sections: [
-        {key: "requests", label: "Zgłoszenia"}, {key: "users", label: "Konta"}, {key: "codes", label: "Kody"},
-        {key: "web", label: "Strona"},
-        {key: "devices", label: "Urządzenia"}, {key: "jobs", label: "Zadania"}, {key: "settings", label: "Ustawienia"},
-        {key: "roots", label: "Biblioteka"}, {key: "gog", label: "GOG"}, {key: "goggames", label: "Gry GOG"},
-        {key: "gogextras", label: "Extras GOG"}, {key: "updates", label: "Aktualizacje"},
-        {key: "platforms", label: "Platformy"},
-        {key: "emulators", label: "Emulatory"}, {key: "bios", label: "BIOS-y"}, {key: "igdb", label: "Serie z IGDB"},
-        {key: "backup", label: "Kopie"}]
-    property var confirmRoot: -1  // USUŃ korzeń: drugie naciśnięcie potwierdza
-    property string confirmGame: ""  // USUŃ Z MAGAZYNU grę GOG: drugie naciśnięcie potwierdza
-    property real confirmEmulator: 0  // cofnięcie emulatora: drugie naciśnięcie potwierdza
+        {key: "requests", label: "Prośby o dostęp",
+         about: "Urządzenia, które chcą połączyć się z serwerem. Zezwól tylko tym, które znasz."},
+        {key: "users", label: "Konta",
+         about: "Każdy gracz ma swoje konto. Tu dodasz gracza i utworzysz kod, którym połączy swój komputer."},
+        {key: "codes", label: "Kody dostępu",
+         about: "Jednorazowe kody do połączenia nowego komputera z kontem gracza."},
+        {key: "web", label: "Zaproszenia Google",
+         about: "Zaproś gracza, który ma się logować kontem Google zamiast kodem."},
+        {key: "devices", label: "Urządzenia",
+         about: "Komputery połączone z serwerem. Tu odbierzesz dostęp zgubionemu albo nieużywanemu."},
+        {key: "jobs", label: "Co robi serwer",
+         about: "Zadania, które trwają, czekają albo się nie udały. Możesz je wstrzymać, uruchomić od razu albo anulować."},
+        {key: "settings", label: "Ustawienia serwera",
+         about: "Wersja i adres serwera, logowanie Google oraz to, jak często serwer sprawdza nowości."},
+        {key: "roots", label: "Foldery z grami",
+         about: "Foldery na dysku serwera, w których leżą gry. Usunięcie folderu z listy nie kasuje plików."},
+        {key: "gog", label: "Konto GOG",
+         about: "Konto, z którego serwer pobiera gry, oraz to, co ma pobierać sam."},
+        {key: "goggames", label: "Gry GOG",
+         about: "Wszystkie gry z konta GOG. Tu pobierzesz, naprawisz albo usuniesz grę z serwera."},
+        {key: "gogextras", label: "Dodatki GOG",
+         about: "Ścieżki dźwiękowe, instrukcje i inne pliki dołączone do gier. Zdecyduj, które pobrać."},
+        {key: "updates", label: "Nowe wersje GOG",
+         about: "Sprawdź, które gry GOG mają nowszą wersję, i pobierz je razem."},
+        {key: "platforms", label: "Domyślne emulatory",
+         about: "Emulator, którym domyślnie uruchamiają się gry danej platformy. Gracz może wybrać inny u siebie."},
+        {key: "emulators", label: "Wersje emulatorów",
+         about: "Emulatory, które serwer pobrał dla graczy. Tu zatwierdzisz nową wersję albo wrócisz do poprzedniej."},
+        {key: "bios", label: "Pliki BIOS",
+         about: "Pliki systemowe konsol, bez których część gier się nie uruchomi."},
+        {key: "igdb", label: "Serie i daty gier",
+         about: "Serwer pyta serwis IGDB, do jakiej serii należy gra i kiedy wyszła."},
+        {key: "backup", label: "Kopie zapasowe",
+         about: "Kopie bazy serwera: konta, ustawienia i lista gier. Pliki gier nie są kopiowane."}]
+    function open(key) { section = sections.findIndex(function (s) { return s.key === key }) }
     property string platformId: ""  // platforma, której domyślny emulator się wybiera
     property bool showAllJobs: false
-    property bool confirmCancelQueue: false
-    property bool confirmServerRestart: false
-    property bool confirmUpdate: false
 
     function count(key) {
         if (key === "gog" || key === "igdb") return 0
@@ -41,6 +63,17 @@ Window {
         return rowsFor(key).length
     }
 
+    // Pytanie przed czynnością, której nie da się cofnąć albo która coś przerywa: {title, note, button, run, safe}.
+    // `safe` = niczego nie usuwa, więc przycisk potwierdzenia jest zwykły.
+    property var question: null
+    property Item askedFrom: null
+    function ask(q) { askedFrom = activeFocusItem; question = q }
+    function answer(yes) {
+        var q = question
+        question = null
+        if (askedFrom) askedFrom.forceActiveFocus()
+        if (yes) q.run()
+    }
     // Wyszukiwanie gier po tytule: bez wielkości liter i polskich znaków; każde słowo w dowolnym miejscu tytułu.
     property string gameQuery: ""
     function fold(t) {
@@ -60,6 +93,8 @@ Window {
             })
         }
         if (key === "gogextras") return onlyPending && pendingExtras.length > 0 ? pendingExtras : AdminState.gogextras
+        if (key === "settings")  // pobieranie z GOG ma jedno miejsce: „Konto GOG”
+            return AdminState.settings.filter(function (x) { return x.key !== "gog.auto_download" })
         if (key !== "goggames" || gameQuery.trim() === "") return AdminState[key]
         var words = fold(gameQuery).split(/\s+/).filter(function (w) { return w.length > 0 })
         return AdminState.goggames.filter(function (g) {
@@ -82,10 +117,10 @@ Window {
         Text {
             id: logo
             x: 20; y: 18
-            text: "ES ADMIN"
+            text: "EmuStart"
             color: Theme.accentPixel
             font.family: Theme.displayFont
-            font.pixelSize: 26
+            font.pixelSize: 24
         }
 
         Item {  // na każdej stronie: czeka nowa wersja serwera
@@ -101,7 +136,7 @@ Window {
                 text: "NOWA WERSJA " + (AdminState.update.available || "")
                 primary: true
                 size: 13
-                onActivated: root.section = root.sections.findIndex(s => s.key === "settings")
+                onActivated: root.open("settings")
             }
         }
 
@@ -194,57 +229,75 @@ Window {
             font.pixelSize: 24
         }
 
+        Text {
+            id: about
+            objectName: "about"
+            anchors.top: heading.bottom
+            anchors.topMargin: 6
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: root.sections[root.section].about
+            color: Theme.textMuted
+            font.family: Theme.bodyFont
+            font.pixelSize: 15
+            textFormat: Text.PlainText
+        }
+
         ButtonRow {
             id: jobsBar
             objectName: "jobsBar"
             visible: root.sections[root.section].key === "jobs"
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 12
             height: visible ? implicitHeight : 0
             spacing: 8
 
             ActionButton {
                 objectName: "jobsToggleHistory"
-                text: root.showAllJobs ? "TYLKO AKTYWNE" : "POKAŻ ANULOWANE / ZAKOŃCZONE"
+                text: root.showAllJobs ? "UKRYJ ZAKOŃCZONE" : "POKAŻ TEŻ ZAKOŃCZONE"
                 size: 13
+                primary: false
                 onActivated: root.showAllJobs = !root.showAllJobs
             }
             ActionButton {
                 objectName: "jobsPurgeFinished"
-                text: "WYCZYŚĆ ZAKOŃCZONE I ANULOWANE"
+                text: "WYCZYŚĆ LISTĘ ZAKOŃCZONYCH"
                 size: 13
-                onActivated: { root.confirmCancelQueue = false; AdminState.purgeJobs(false) }
+                primary: false
+                onActivated: AdminState.purgeJobs(false)
             }
             ActionButton {
                 objectName: "jobsCancelQueue"
-                text: root.confirmCancelQueue ? "POTWIERDŹ ANULOWANIE KOLEJKI" : "ANULUJ KOLEJKĘ"
+                text: "ANULUJ CZEKAJĄCE"
                 size: 13
-                onActivated: {
-                    if (root.confirmCancelQueue) { AdminState.purgeJobs(true); root.confirmCancelQueue = false }
-                    else root.confirmCancelQueue = true
-                }
+                danger: true
+                onActivated: root.ask({title: "Anulować czekające zadania?", button: "ANULUJ ZADANIA",
+                    note: "Zadania, które czekają albo są wstrzymane, znikną z kolejki. Trwające dokończy się, a pobrane pliki zostają.",
+                    run: function () { AdminState.purgeJobs(true) }})
             }
             ActionButton {
                 id: tools
                 objectName: "jobsRunGc"
-                text: "URUCHOM GC"; primary: false; size: 13
-                onActivated: AdminState.startGc()
+                text: "USUŃ NIEUŻYWANE PLIKI"; danger: true; size: 13
+                onActivated: root.ask({title: "Usunąć nieużywane pliki?", button: "USUŃ PLIKI",
+                    note: "Serwer skasuje ze swojego dysku pliki, z których nie korzysta żadna gra ani emulator. Gry na liście i foldery z grami zostają.",
+                    run: function () { AdminState.startGc() }})
             }
         }
 
         Column {
             id: emulatorsBar
             visible: root.sections[root.section].key === "emulators"
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
             width: parent.width
             height: visible ? implicitHeight : 0
             spacing: 10
             ActionButton {
                 objectName: "emulatorsCheck"
-                text: "SPRAWDŹ TERAZ"; size: 13
+                text: "SPRAWDŹ NOWE WERSJE"; size: 13
                 onActivated: AdminState.checkEmulators()
             }
             // Pełny opis zaznaczonej pozycji: w tabeli zasłaniają go przyciski, a to on mówi, na co się zgadzasz.
@@ -266,7 +319,7 @@ Window {
             objectName: "platformsBar"
             readonly property var row: AdminState.platforms.find(function (p) { return p.id === root.platformId })
             visible: root.sections[root.section].key === "platforms"
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
             width: parent.width
             height: visible ? implicitHeight : 0
@@ -275,8 +328,8 @@ Window {
                 objectName: "platformNote"
                 width: parent.width
                 wrapMode: Text.Wrap
-                text: platformsBar.row ? platformsBar.row.title + ": wybierz domyślny emulator. Gracz z własnym wyborem zostaje przy swoim."
-                                       : "Domyślny emulator platformy i skan samych jej ROM-ów. Emulator, którego serwer jeszcze nie ma, pobierze się sam."
+                text: platformsBar.row ? platformsBar.row.title + ": wybierz domyślny emulator."
+                                       : "Emulator, którego serwer jeszcze nie ma, pobierze się sam."
                 color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15
                 textFormat: Text.PlainText
             }
@@ -285,7 +338,7 @@ Window {
                 width: parent.width
                 spacing: 8
                 Repeater {
-                    model: platformsBar.row ? [{key: "", label: "Kolejność z katalogu"}].concat(platformsBar.row.options) : []
+                    model: platformsBar.row ? [{key: "", label: "Domyślnie"}].concat(platformsBar.row.options) : []
                     ActionButton {
                         required property var modelData
                         objectName: "platformOption"
@@ -300,7 +353,7 @@ Window {
         // Folder BIOS-ów na dysku serwera (6b-9b); ścieżkę sprawdza serwer.
         FolderDialog {
             id: biosPicker
-            title: "Wybierz folder z BIOS-ami"
+            title: "Wybierz folder z plikami BIOS"
             onAccepted: AdminState.setBiosFolder(
                 decodeURIComponent(selectedFolder.toString().replace(/^file:\/{2,3}/, "")).replace(/\//g, "\\"))
         }
@@ -308,7 +361,7 @@ Window {
             id: biosBar
             objectName: "biosBar"
             visible: root.sections[root.section].key === "bios"
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
             width: parent.width
             height: visible ? implicitHeight : 0
@@ -319,7 +372,7 @@ Window {
                 wrapMode: Text.Wrap
                 text: AdminState.biosFolder.length > 0
                       ? "Folder: " + AdminState.biosFolder
-                      : "Wybierz folder z BIOS-ami, np. „bios” z RetroBata albo Batocery. Pliki trafią same na wszystkie urządzenia."
+                      : "Wybierz folder z plikami BIOS, np. „bios” z RetroBata albo Batocery. Pliki trafią same na wszystkie urządzenia."
                 color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15
                 textFormat: Text.PlainText
             }
@@ -328,14 +381,14 @@ Window {
                 spacing: 8
                 ActionButton {
                     objectName: "biosPick"
-                    text: "WYBIERZ FOLDER…"; size: 13
+                    text: "WYBIERZ FOLDER Z BIOS…"; size: 13
                     primary: AdminState.biosFolder.length === 0
                     onActivated: biosPicker.open()
                 }
                 ActionButton {
                     objectName: "biosRefresh"
                     visible: AdminState.biosFolder.length > 0
-                    text: "SPRAWDŹ PONOWNIE"; size: 13
+                    text: "SPRAWDŹ PLIKI PONOWNIE"; size: 13
                     onActivated: AdminState.refreshBios()
                 }
             }
@@ -345,7 +398,7 @@ Window {
             id: newUser
             width: parent.width
             visible: root.sections[root.section].key === "users"
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
         }
 
@@ -353,7 +406,7 @@ Window {
             id: backupPanel
             width: parent.width
             visible: root.sections[root.section].key === "backup"
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
         }
 
@@ -361,7 +414,7 @@ Window {
             id: webPanel
             width: parent.width
             visible: root.sections[root.section].key === "web"
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
         }
 
@@ -369,7 +422,7 @@ Window {
             id: newRoot
             width: parent.width
             visible: root.sections[root.section].key === "roots"
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
         }
 
@@ -377,7 +430,7 @@ Window {
             id: newCode
             objectName: "newCode"
             visible: root.sections[root.section].key === "codes" && AdminState.newCode.link !== undefined
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
             width: parent.width
             spacing: 8
@@ -404,7 +457,7 @@ Window {
                 textFormat: Text.PlainText
                 color: Theme.text
                 font.family: Theme.bodyFont; font.pixelSize: 15
-                text: "Serwer działa tylko na tym komputerze, więc inne urządzenie się nie połączy. Zmień adres w Ustawieniach i utwórz nowy kod."
+                text: "Serwer działa tylko na tym komputerze, więc inne urządzenie się nie połączy. Zmień adres w Ustawieniach serwera i utwórz nowy kod."
             }
             TextEdit {  // niewidoczny nośnik schowka: QML nie ma innego dostępu do schowka
                 id: linkClip
@@ -426,7 +479,7 @@ Window {
             visible: root.sections[root.section].key === "settings"
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
             spacing: 10
             height: visible ? implicitHeight : 0
@@ -443,7 +496,6 @@ Window {
                 text: "Wersja serwera: " + (u.version || "") + "."
                       + (u.failed ? " Wersja " + u.failed + " nie uruchomiła się, więc wróciła poprzednia. Zamknij inne okna panelu oraz inne programy EmuStart z tego folderu i spróbuj ponownie." : "")
                       + (u.available ? " Nowa wersja " + u.available + " jest gotowa do zainstalowania." : "")
-                      + (root.confirmUpdate ? " Serwer dokończy bieżący krok pracy, zamknie się i sam uruchomi ponownie. W tym czasie gry nie da się pobrać." : "")
             }
             ButtonRow {
                 visible: !!AdminState.update.version
@@ -451,18 +503,18 @@ Window {
                 ActionButton {
                     objectName: "serverUpdateBtn"
                     visible: !!AdminState.update.available
-                    text: root.confirmUpdate ? "POTWIERDŹ INSTALACJĘ" : "ZAINSTALUJ " + (AdminState.update.available || "")
+                    text: "ZAINSTALUJ " + (AdminState.update.available || "")
                     primary: true
                     size: 13
-                    onActivated: {
-                        if (root.confirmUpdate) AdminState.installServerUpdate()
-                        root.confirmUpdate = !root.confirmUpdate
-                    }
+                    onActivated: root.ask({title: "Zainstalować wersję " + AdminState.update.available + "?", button: "ZAINSTALUJ", safe: true,
+                        note: "Serwer dokończy bieżący krok pracy, zamknie się i sam uruchomi ponownie. W tym czasie gry nie da się pobrać.",
+                        run: function () { AdminState.installServerUpdate() }})
                 }
                 ActionButton {
                     objectName: "serverUpdateCheck"
-                    text: "SPRAWDŹ NOWĄ WERSJĘ"
+                    text: "SPRAWDŹ NOWĄ WERSJĘ SERWERA"
                     size: 13
+                    primary: false
                     onActivated: AdminState.checkServerUpdate()
                 }
             }
@@ -476,38 +528,32 @@ Window {
                     visible: !!AdminState.listen.address
                     text: listenPanel.open ? "ANULUJ ZMIANĘ ADRESU" : "ZMIEŃ ADRES SERWERA"
                     size: 13
+                    primary: false
                     onActivated: listenPanel.open = !listenPanel.open
                 }
                 ActionButton {
                     objectName: "serverReloadBtn"
-                    text: "PRZEŁADUJ KONFIGURACJĘ"
-                    primary: true
+                    text: "WCZYTAJ USTAWIENIA Z PLIKU"
+                    primary: false
                     size: 13
-                    onActivated: {
-                        root.confirmServerRestart = false
-                        AdminState.reloadServer()
-                    }
+                    onActivated: AdminState.reloadServer()
                 }
                 ActionButton {
                     objectName: "serverRestartBtn"
-                    text: root.confirmServerRestart ? "POTWIERDŹ RESTART" : "RESTART SERWERA"
+                    text: "URUCHOM SERWER PONOWNIE"
                     size: 13
-                    onActivated: {
-                        if (root.confirmServerRestart) {
-                            root.confirmServerRestart = false
-                            AdminState.restartServer()
-                        } else {
-                            root.confirmServerRestart = true
-                        }
-                    }
+                    danger: true
+                    onActivated: root.ask({title: "Uruchomić serwer ponownie?", button: "URUCHOM PONOWNIE",
+                        note: "Trwające pobierania zostaną przerwane, a gracze na chwilę stracą połączenie. Dane zostają.",
+                        run: function () { AdminState.restartServer() }})
                 }
             }
 
             Text {
-                text: "AUTORYZACJA GOOGLE (DPAPI) — Client ID: "
-                      + (AdminState.secrets["google_client_id"] ? "skonfigurowano" : "brak")
-                      + " · Client Secret: "
-                      + (AdminState.secrets["google_client_secret"] ? "skonfigurowano" : "brak")
+                text: "Logowanie Google (dane z Google Cloud, zaszyfrowane na serwerze). Client ID: "
+                      + (AdminState.secrets["google_client_id"] ? "zapisany" : "brak")
+                      + ". Client Secret: "
+                      + (AdminState.secrets["google_client_secret"] ? "zapisany" : "brak")
                 color: Theme.textMuted
                 font.family: Theme.bodyFont
                 font.pixelSize: 14
@@ -521,9 +567,8 @@ Window {
             }
             ActionButton {
                 objectName: "importGoogleJson"
-                text: "WCZYTAJ PLIK JSON I GO USUŃ…"
+                text: "WCZYTAJ DANE GOOGLE Z PLIKU…"
                 size: 14
-                primary: true
                 onActivated: googleJsonPicker.open()
             }
             FormField {
@@ -531,7 +576,7 @@ Window {
                 objectName: "googleIdField"
                 width: Math.min(parent.width, 460)
                 size: 14
-                label: "Google Client ID"
+                label: "Client ID"
                 Keys.onDownPressed: googleSecretField.forceActiveFocus()
                 Keys.onEscapePressed: nav.forceActiveFocus()
             }
@@ -539,9 +584,9 @@ Window {
                 spacing: 10
                 ActionButton {
                     objectName: "saveGoogleId"
-                    text: "ZAPISZ ID"
+                    text: "ZAPISZ CLIENT ID"
                     size: 14
-                    primary: true
+                    primary: false
                     onActivated: {
                         AdminState.saveSecret("google_client_id", googleIdField.text)
                         googleIdField.text = ""
@@ -549,9 +594,12 @@ Window {
                 }
                 ActionButton {
                     objectName: "deleteGoogleId"
-                    text: "USUŃ ID"
+                    text: "USUŃ CLIENT ID"
                     size: 14
-                    onActivated: AdminState.deleteSecret("google_client_id")
+                    danger: true
+                    onActivated: root.ask({title: "Usunąć Client ID?", button: "USUŃ",
+                        note: "Nikt nie zaloguje się kontem Google, dopóki nie zapiszesz nowych danych. Konta graczy i ich gry zostają.",
+                        run: function () { AdminState.deleteSecret("google_client_id") }})
                 }
             }
             FormField {
@@ -559,7 +607,7 @@ Window {
                 objectName: "googleSecretField"
                 width: Math.min(parent.width, 460)
                 size: 14
-                label: "Google Client Secret"
+                label: "Client Secret"
                 password: true
                 Keys.onUpPressed: googleIdField.forceActiveFocus()
                 Keys.onDownPressed: pages.itemAt(root.section).forceActiveFocus()
@@ -569,9 +617,9 @@ Window {
                 spacing: 10
                 ActionButton {
                     objectName: "saveGoogleSecret"
-                    text: "ZAPISZ SEKRET"
+                    text: "ZAPISZ CLIENT SECRET"
                     size: 14
-                    primary: true
+                    primary: false
                     onActivated: {
                         AdminState.saveSecret("google_client_secret", googleSecretField.text)
                         googleSecretField.text = ""
@@ -579,9 +627,12 @@ Window {
                 }
                 ActionButton {
                     objectName: "deleteGoogleSecret"
-                    text: "USUŃ SEKRET"
+                    text: "USUŃ CLIENT SECRET"
                     size: 14
-                    onActivated: AdminState.deleteSecret("google_client_secret")
+                    danger: true
+                    onActivated: root.ask({title: "Usunąć Client Secret?", button: "USUŃ",
+                        note: "Nikt nie zaloguje się kontem Google, dopóki nie zapiszesz nowych danych. Konta graczy i ich gry zostają.",
+                        run: function () { AdminState.deleteSecret("google_client_secret") }})
                 }
             }
         }
@@ -590,7 +641,7 @@ Window {
             id: extrasFilter
             objectName: "extrasFilter"
             visible: root.sections[root.section].key === "gogextras"
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
             height: visible ? implicitHeight : 0
             size: 14
@@ -605,7 +656,7 @@ Window {
         Rectangle {  // wyszukiwanie w liście gier GOG (ok. 900 pozycji)
             id: gameSearch
             visible: root.sections[root.section].key === "goggames"
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
             width: Math.min(parent.width, 420); height: visible ? 40 : 0; radius: 6; color: Theme.surface
             border.color: search.activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
@@ -631,7 +682,7 @@ Window {
             visible: root.sections[root.section].key === "igdb"
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
             height: visible ? implicitHeight : 0
             onDown: pages.itemAt(root.section).forceActiveFocus()
@@ -644,7 +695,7 @@ Window {
             visible: root.sections[root.section].key === "gog"
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 20
             anchors.bottom: parent.bottom
             onLeave: nav.forceActiveFocus()
@@ -656,7 +707,7 @@ Window {
             visible: root.sections[root.section].key === "updates"
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: heading.bottom
+            anchors.top: about.bottom
             anchors.topMargin: 16
             anchors.bottom: parent.bottom
             onLeave: nav.forceActiveFocus()
@@ -681,42 +732,41 @@ Window {
                               : modelData.key === "igdb" ? igdbPanel
                               : modelData.key === "backup" ? backupPanel
                               : modelData.key === "jobs" ? jobsBar
-                              : modelData.key === "settings" ? googleSecrets : heading).bottom
+                              : modelData.key === "settings" ? googleSecrets : about).bottom
                 anchors.topMargin: 20
                 anchors.bottom: parent.bottom
                 rows: (index === root.section && modelData.key !== "gog" && modelData.key !== "updates")
                       ? root.rowsFor(modelData.key) : []
                 columns: ({
                     requests: [{key: "login", label: "Konto", width: 180}, {key: "deviceName", label: "Urządzenie", width: 220},
-                               {key: "expires", label: "Wygasa", width: 160}],
+                               {key: "expires", label: "Działa do", width: 160}],
                     users: [{key: "login", label: "Login", width: 200}, {key: "role", label: "Rola", width: 90},
-                            {key: "devices", label: "Urządzeń", width: 90}, {key: "disabledText", label: "Stan", width: 120}],
-                    codes: [{key: "id", label: "Kod nr", width: 80}, {key: "userId", label: "Konto nr", width: 90},
-                            {key: "expires", label: "Wygasa", width: 160}, {key: "usedText", label: "Stan", width: 120}],
+                            {key: "devices", label: "Urządzenia", width: 140}, {key: "disabledText", label: "Stan", width: 120}],
+                    codes: [{key: "login", label: "Konto", width: 200},
+                            {key: "expires", label: "Działa do", width: 160}, {key: "usedText", label: "Stan", width: 120}],
                     backup: [{key: "when", label: "Kiedy", width: 170}, {key: "size", label: "Rozmiar", width: 110},
                              {key: "place", label: "Gdzie", width: 220}, {key: "file", label: "Plik", width: 360}],
                     web: [{key: "email", label: "Adres Google", width: 280}, {key: "login", label: "Konto", width: 180},
                           {key: "stateText", label: "Stan", width: 320}],
                     devices: [{key: "login", label: "Konto", width: 150}, {key: "name", label: "Urządzenie", width: 200},
-                              {key: "state", label: "Stan", width: 100}, {key: "lastSeen", label: "Ostatnio", width: 160}],
+                              {key: "stateText", label: "Stan", width: 160}, {key: "lastSeen", label: "Ostatnio", width: 170}],
                     igdb: [{key: "stateText", label: "Stan", width: 130},
                            {key: "progressText", label: "Sprawdzone gry", width: 240, bar: "fraction"}, {key: "note", label: "Uwagi", width: 520}],
                     jobs: [{key: "what", label: "Zadanie", width: 380}, {key: "stateText", label: "Stan", width: 130},
                            {key: "progressText", label: "Postęp", width: 240, bar: "fraction"}, {key: "note", label: "Uwagi", width: 420}],
-                    settings: [{key: "key", label: "Ustawienie", width: 260}, {key: "text", label: "Opis", width: 430},
-                               {key: "value", label: "Wartość", width: 90}, {key: "unit", label: "Jednostka", width: 110},
+                    settings: [{key: "text", label: "Ustawienie", width: 520}, {key: "valueText", label: "Teraz", width: 130},
                                {key: "range", label: "Zakres", width: 110}],
-                    roots: [{key: "kindText", label: "Rodzaj", width: 90}, {key: "path", label: "Ścieżka", width: 330},
-                            {key: "files", label: "Plików", width: 80}, {key: "games", label: "Gier", width: 70},
-                            {key: "systemsText", label: "Systemy", width: 420}, {key: "stateText", label: "Stan", width: 200}],
-                    goggames: [{key: "title", label: "Tytuł", width: 320}, {key: "productId", label: "Id GOG", width: 120},
-                               {key: "build", label: "Build", width: 170}, {key: "size", label: "Rozmiar", width: 90, sortBy: "sizeRaw"},
+                    roots: [{key: "kindText", label: "Rodzaj", width: 140}, {key: "path", label: "Folder", width: 330},
+                            {key: "files", label: "Pliki", width: 100}, {key: "games", label: "Gry", width: 70},
+                            {key: "systemsText", label: "Platformy", width: 420}, {key: "stateText", label: "Stan", width: 200}],
+                    goggames: [{key: "title", label: "Tytuł", width: 320}, {key: "productId", label: "Numer w GOG", width: 120},
+                               {key: "build", label: "Wersja", width: 170}, {key: "size", label: "Rozmiar", width: 90, sortBy: "sizeRaw"},
                                {key: "stateText", label: "Stan", width: 260}],
-                    gogextras: [{key: "game", label: "Gra", width: 260}, {key: "name", label: "Extras", width: 380},
+                    gogextras: [{key: "game", label: "Gra", width: 260}, {key: "name", label: "Dodatek", width: 380},
                                 {key: "size", label: "Rozmiar", width: 90, sortBy: "bytes"},
                                 {key: "stateText", label: "Stan", width: 220}],
                     platforms: [{key: "title", label: "Platforma", width: 320}, {key: "emulatorText", label: "Emulator", width: 300},
-                                {key: "sourceText", label: "Skąd", width: 130}],
+                                {key: "sourceText", label: "Kto wybrał", width: 130}],
                     emulators: [{key: "title", label: "Nazwa", width: 210}, {key: "kind", label: "Rodzaj", width: 90},
                                 {key: "version", label: "Wersja", width: 170},
                                 {key: "size", label: "Rozmiar", width: 90, sortBy: "sizeRaw"},
@@ -724,18 +774,18 @@ Window {
                     bios: [{key: "file", label: "Plik", width: 260}, {key: "stateText", label: "Stan", width: 270},
                            {key: "requiredText", label: "Wymagany", width: 100},
                            {key: "size", label: "Rozmiar", width: 90, sortBy: "sizeRaw"},
-                           {key: "usedBy", label: "Używają", width: 460}]
+                           {key: "usedBy", label: "Dla emulatorów", width: 460}]
                 })[modelData.key] || []  // sekcja bez tabeli: puste kolumny, nie undefined
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
                 actionsOnCurrentRow: modelData.key === "goggames" || modelData.key === "gogextras"
                                      || modelData.key === "emulators"
-                emptyText: modelData.key === "requests" ? "Brak zgłoszeń. Nowe pojawią się tu same."
-                           : modelData.key === "gogextras" ? "Brak extras. Pojawią się po pobraniu gier GOG (z wybranym folderem extras)."
+                emptyText: modelData.key === "requests" ? "Brak próśb. Nowe pojawią się tu same."
+                           : modelData.key === "gogextras" ? "Brak dodatków. Pojawią się po pobraniu gier GOG, gdy w „Konto GOG” jest wybrany folder na dodatki."
                            : modelData.key === "goggames" ? (root.gameQuery.trim() !== "" ? "Brak gier o takim tytule."
-                                                             : "Brak gier GOG. Zaloguj konto i użyj SPRAWDŹ AKTUALIZACJE w sekcji Aktualizacje.")
-                           : modelData.key === "platforms" ? "Brak platform. Pojawią się po znalezieniu pierwszych ROM-ów."
+                                                             : "Brak gier GOG. Zaloguj konto i użyj SPRAWDŹ NOWE WERSJE w dziale „Nowe wersje GOG”.")
+                           : modelData.key === "platforms" ? "Brak platform. Pojawią się po znalezieniu pierwszych gier."
                            : modelData.key === "emulators" ? "Brak emulatorów. Pojawią się, gdy w bibliotece będą gry na konsole."
-                           : modelData.key === "bios" ? "Lista pojawi się, gdy serwer pobierze RetroArcha."
+                           : modelData.key === "bios" ? "Lista pojawi się, gdy serwer pobierze emulator RetroArch."
                            : "Brak pozycji."
                 Keys.onPressed: (event) => {
                     if (Input.action(event) === "back" || (event.key === Qt.Key_Left && currentAction === 0)) {
@@ -757,50 +807,67 @@ Window {
     function actionsFor(key, row) {
         switch (key) {
         case "requests": return [{label: "ZEZWÓL", primary: true, run: function () { AdminState.decide(row.id, true) }},
-                                 {label: "ODRZUĆ", primary: false, run: function () { AdminState.decide(row.id, false) }}]
-        case "users": return [{label: "KOD", primary: true, run: function () { AdminState.createCode(row.id); root.section = 2 }},
-                              {label: row.disabled ? "WŁĄCZ" : "WYŁĄCZ", primary: false,
-                               run: function () { AdminState.setDisabled(row.id, !row.disabled) }}]
-        case "codes": return row.used ? [] : [{label: "UNIEWAŻNIJ", primary: false, run: function () { AdminState.revokeCode(row.id) }}]
-        case "web": return [{label: row.invite ? "COFNIJ" : "ODŁĄCZ", primary: false,
-                             run: function () { AdminState.removeWeb(row.id, row.invite) }}]
+                                 {label: "ODRZUĆ", danger: true, run: function () { AdminState.decide(row.id, false) }}]
+        case "users": return [{label: "UTWÓRZ KOD LOGOWANIA", primary: true, run: function () { AdminState.createCode(row.id); root.open("codes") }},
+                              row.disabled ? {label: "WŁĄCZ KONTO", run: function () { AdminState.setDisabled(row.id, false) }}
+                              : {label: "WYŁĄCZ KONTO", danger: true, run: function () {
+                                  root.ask({title: "Wyłączyć konto " + row.login + "?", button: "WYŁĄCZ KONTO",
+                                      note: "Wszystkie urządzenia gracza stracą dostęp i trzeba je będzie połączyć od nowa. Zapisy i ustawienia zostają, a konto można włączyć.",
+                                      run: function () { AdminState.setDisabled(row.id, true) }})
+                              }}]
+        case "codes": return row.used ? [] : [{label: "UNIEWAŻNIJ KOD", danger: true, run: function () { AdminState.revokeCode(row.id) }}]
+        case "web": return [{label: row.invite ? "COFNIJ ZAPROSZENIE" : "ODŁĄCZ OD GOOGLE", danger: true, run: function () {
+                             root.ask({title: row.invite ? "Cofnąć zaproszenie?" : "Odłączyć konto " + row.login + " od Google?",
+                                 button: row.invite ? "COFNIJ ZAPROSZENIE" : "ODŁĄCZ",
+                                 note: row.invite ? "Link wysłany na " + row.email + " przestanie działać."
+                                                  : "Gracz nie zaloguje się już przez Google. Jego konto i zapisy zostają.",
+                                 run: function () { AdminState.removeWeb(row.id, row.invite) }})
+                         }}]
         case "devices": return row.state === "active"
-                        ? [{label: "UNIEWAŻNIJ", primary: false, run: function () { AdminState.revokeDevice(row.id) }}] : []
+                        ? [{label: "ODBIERZ DOSTĘP", danger: true, run: function () {
+                            root.ask({title: "Odebrać dostęp urządzeniu " + row.name + "?", button: "ODBIERZ DOSTĘP",
+                                note: "Urządzenie od razu straci połączenie i trzeba je będzie połączyć od nowa. Konto " + row.login + " i jego zapisy zostają.",
+                                run: function () { AdminState.revokeDevice(row.id) }})
+                        }}] : []
         case "igdb":
         case "jobs":
             var a = []
             if (row.waiting)
                 a.push({label: "URUCHOM TERAZ", primary: true, run: function () { AdminState.jobAction(row.id, "start") }})
             if (row.state === "queued" || row.state === "running" || row.state === "retry_wait")
-                a.push({label: "PAUZA", primary: false, run: function () { AdminState.jobAction(row.id, "pause") }})
+                a.push({label: "WSTRZYMAJ", primary: false, run: function () { AdminState.jobAction(row.id, "pause") }})
             if (row.state === "paused")
                 a.push({label: "WZNÓW", primary: true, run: function () { AdminState.jobAction(row.id, "resume") }})
             if (row.state === "failed")
                 a.push({label: "PONÓW", primary: true, run: function () { AdminState.jobAction(row.id, "retry") }})
             if (row.state !== "completed" && row.state !== "failed" && row.state !== "cancelled")
-                a.push({label: "ANULUJ", primary: false, run: function () { AdminState.jobAction(row.id, "cancel") }})
+                a.push({label: "ANULUJ ZADANIE", danger: true, run: function () {
+                    root.ask({title: "Anulować zadanie?", button: "ANULUJ ZADANIE",
+                        note: (row.what || "Zadanie") + " zostanie przerwane. To, co serwer już zapisał, zostaje.",
+                        run: function () { AdminState.jobAction(row.id, "cancel") }})
+                }})
             return a
         case "roots":
-            var r = row.kind === "roms" ? [{label: "SKANUJ", primary: true, run: function () { AdminState.scanRoot(row.id) }}] : []
-            r.push({label: root.confirmRoot === row.id ? "POTWIERDŹ USUNIĘCIE" : "USUŃ", primary: false,
-                    run: function () {
-                        if (root.confirmRoot === row.id) { AdminState.deleteRoot(row.id); root.confirmRoot = -1 }
-                        else root.confirmRoot = row.id
-                    }})
+            var r = row.kind === "roms" ? [{label: "SZUKAJ NOWYCH GIER", primary: true, run: function () { AdminState.scanRoot(row.id) }}] : []
+            r.push({label: "USUŃ Z LISTY", danger: true, run: function () {
+                root.ask({title: "Usunąć folder z listy?", button: "USUŃ Z LISTY",
+                    note: row.path + "\nPliki na dysku zostaną, ale gry, które są tylko w tym folderze, znikną graczom z biblioteki.",
+                    run: function () { AdminState.deleteRoot(row.id) }})
+            }})
             return r
         case "goggames":
             var g = []
             var busy = row.state === "queued" || row.state === "ingesting"
             if (!busy && (!row.downloaded || row.state === "update_available" || row.state === "failed"))
-                g.push({label: row.state === "update_available" ? "AKTUALIZUJ" : "POBIERZ", primary: true,
+                g.push({label: row.state === "update_available" ? "POBIERZ NOWĄ WERSJĘ" : "POBIERZ GRĘ", primary: true,
                         run: function () { AdminState.gogGameAction(row.productId, "download") }})
             if (row.downloaded && !busy) {
-                g.push({label: "NAPRAW", primary: false, run: function () { AdminState.gogGameAction(row.productId, "repair") }})
-                g.push({label: root.confirmGame === row.productId ? "POTWIERDŹ USUNIĘCIE" : "USUŃ Z MAGAZYNU", primary: false,
-                        run: function () {
-                            if (root.confirmGame === row.productId) { AdminState.gogGameAction(row.productId, "delete"); root.confirmGame = "" }
-                            else root.confirmGame = row.productId
-                        }})
+                g.push({label: "SPRAWDŹ I NAPRAW PLIKI", primary: false, run: function () { AdminState.gogGameAction(row.productId, "repair") }})
+                g.push({label: "USUŃ Z SERWERA", danger: true, run: function () {
+                    root.ask({title: "Usunąć z serwera grę " + row.title + "?", button: "USUŃ Z SERWERA",
+                        note: "Gracze nie pobiorą tej gry, a serwer nie pobierze jej sam. Zostaje na koncie GOG i można ją pobrać ponownie.",
+                        run: function () { AdminState.gogGameAction(row.productId, "delete") }})
+                }})
             }
             return g
         case "gogextras":
@@ -811,26 +878,26 @@ Window {
                 x.push({label: "POMIŃ", primary: false, run: function () { AdminState.gogExtraDecision(row.productId, row.extraId, false) }})
             return x
         case "platforms":
-            return [{label: "SKANUJ ROM-Y", primary: true, run: function () { AdminState.scanPlatform(row.id) }},
-                    {label: "EMULATOR", primary: false, run: function () { root.platformId = root.platformId === row.id ? "" : row.id }}]
+            return [{label: "SZUKAJ NOWYCH GIER", primary: true, run: function () { AdminState.scanPlatform(row.id) }},
+                    {label: "WYBIERZ EMULATOR", primary: false, run: function () { root.platformId = root.platformId === row.id ? "" : row.id }}]
         case "emulators":
             var e = []
             if (row.pendingId > 0) {
-                e.push({label: "ZATWIERDŹ", primary: true, run: function () { AdminState.approveEmulator(row.id, row.pendingId, row.pendingSha) }})
-                e.push({label: "ODRZUĆ", primary: false, run: function () { AdminState.emulatorAction(row.id, row.pendingId, "reject") }})
+                e.push({label: "ZATWIERDŹ NOWĄ WERSJĘ", primary: true, run: function () { AdminState.approveEmulator(row.id, row.pendingId, row.pendingSha) }})
+                e.push({label: "ODRZUĆ NOWĄ WERSJĘ", danger: true, run: function () { AdminState.emulatorAction(row.id, row.pendingId, "reject") }})
             }
             if (row.manualCore)
-                e.push({label: row.onTop ? "ZATWIERDŹ" : "AKTUALIZUJ", primary: true, run: function () { AdminState.updateCore(row.id) }})
+                e.push({label: row.onTop ? "ZATWIERDŹ NOWĄ WERSJĘ" : "AKTUALIZUJ", primary: true, run: function () { AdminState.updateCore(row.id) }})
             if (row.releaseId > 0 && row.previous)
-                e.push({label: root.confirmEmulator === row.releaseId ? "POTWIERDŹ COFNIĘCIE" : "COFNIJ DO " + row.previous, primary: false,
-                        run: function () {
-                            if (root.confirmEmulator === row.releaseId) { AdminState.emulatorAction(row.id, row.releaseId, "revoke"); root.confirmEmulator = 0 }
-                            else root.confirmEmulator = row.releaseId
-                        }})
+                e.push({label: "COFNIJ DO " + row.previous, danger: true, run: function () {
+                    root.ask({title: "Cofnąć " + row.title + " do wersji " + row.previous + "?", button: "COFNIJ WERSJĘ",
+                        note: "Gracze dostaną wersję " + row.previous + " zamiast " + row.version + ". Zapisy zostają, ale zapis z nowszej wersji może się w starszej nie wczytać.",
+                        run: function () { AdminState.emulatorAction(row.id, row.releaseId, "revoke") }})
+                }})
             return e
-        case "settings": return [{label: "−", primary: false,
+        case "settings": return [{label: "−",
                                   run: function () { if (row.value > row.min) AdminState.setSetting(row.key, row.value - 1) }},
-                                 {label: "+", primary: true,
+                                 {label: "+",
                                   run: function () { if (row.value < row.max) AdminState.setSetting(row.key, row.value + 1) }}]
         }
         return []
@@ -1025,5 +1092,30 @@ Window {
         repeat: true
         running: AdminState.busyText.length > 0
         onTriggered: root.dots = root.dots % 3 + 1
+    }
+
+    Item {  // okno potwierdzenia nad całym panelem; kliknięcia obok nie trafiają w przyciski pod spodem
+        anchors.fill: parent
+        visible: root.question !== null
+        MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: (e) => e.accepted = true }
+        Loader {
+            id: askLoader
+            anchors.fill: parent
+            active: root.question !== null
+            onLoaded: item.focusStart()
+            sourceComponent: OptionsDialog {
+                objectName: "ask"
+                title: root.question ? root.question.title : ""
+                note: root.question ? root.question.note : ""
+                confirmText: root.question ? root.question.button : ""
+                danger: root.question !== null && root.question.safe !== true
+                careful: true
+                allowEmpty: true
+                showTotal: false
+                size: 16
+                onConfirmed: root.answer(true)
+                onCanceled: root.answer(false)
+            }
+        }
     }
 }

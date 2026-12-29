@@ -30,6 +30,65 @@ TestCase {
         win = null
     }
 
+    // Okno potwierdzenia (8-88): na starcie zaznaczone ANULUJ, więc drugie naciśnięcie niczego nie usuwa.
+    function confirmAsk(before) {
+        compare(AdminState.lastAction, before)
+        var dialog = findChild(win.contentItem, "ask")
+        verify(dialog !== null)
+        verify(findChild(dialog, "dialogNote").text.length > 20)
+        tryVerify(function () { return findChild(dialog, "dialogCancel").activeFocus })
+        keyClick(Qt.Key_Left)
+        keyClick(Qt.Key_Return)
+        verify(win.question === null)
+    }
+
+    function test_confirmation_is_safe() {
+        AdminState.setSection("devices", [{id: 3, login: "ola", name: "Laptop", state: "active", stateText: "ma dostęp", lastSeen: ""}])
+        win.open("devices")
+        var table = findChild(win.contentItem, "table_devices")
+        table.forceActiveFocus()
+        var before = AdminState.lastAction
+        keyClick(Qt.Key_Return); keyClick(Qt.Key_Return)  // podwójne naciśnięcie: pytanie i ANULUJ
+        compare(AdminState.lastAction, before)
+        verify(win.question === null)
+        tryVerify(function () { return table.activeFocus })
+        keyClick(Qt.Key_Return)
+        var dialog = findChild(win.contentItem, "ask")
+        verify(findChild(dialog, "dialogTitle").text.indexOf("Laptop") > 0)
+        verify(findChild(dialog, "dialogConfirm").danger)
+        mouseClick(findChild(win.contentItem, "nav"), 20, 20)  // panel pod oknem nie dostaje kliknięć
+        compare(win.sections[win.section].key, "devices")
+        confirmAsk(before)
+        compare(AdminState.lastAction, "revokeDevice:3")
+        AdminState.setSection("devices", [])
+    }
+
+    // Każdy dział ma zdanie, do czego służy, a kolumny mieszczą się w domyślnym oknie.
+    function test_sections_are_described() {
+        for (var i = 0; i < win.sections.length; ++i) {
+            win.section = i
+            compare(findChild(win.contentItem, "about").text, win.sections[i].about)
+            verify(win.sections[i].about.length > 30)
+            var table = findChild(win.contentItem, "table_" + win.sections[i].key)
+            if (table && table.visible) {
+                var sum = table.columns.reduce(function (n, c) { return n + c.width * table.fit + 16 }, 0)
+                verify(sum <= table.width, win.sections[i].key + ": " + sum + " > " + table.width)
+            }
+            if (Samples.shotDir() !== "") grabImage(win.contentItem).save(Samples.shotDir() + "/dzial_" + win.sections[i].key + ".png")
+        }
+        win.section = 0
+    }
+
+    function test_settings_rows() {
+        AdminState.setSection("settings", [
+            {key: "emu.check_interval", text: "Jak często szukać nowych wersji emulatorów", value: 24, valueText: "24 godziny", min: 1, max: 168, range: "1–168"},
+            {key: "gog.auto_download", text: "x", value: 1, valueText: "1 tryb", min: 0, max: 2, range: "0–2"}])
+        win.open("settings")
+        compare(findChild(win.contentItem, "table_settings").rows.length, 1)  // GOG ma jedno miejsce: „Konto GOG”
+        AdminState.setSection("settings", [])
+        win.section = 0
+    }
+
     // Każda otwarta sekcja odświeża się sama (urządzenia, kody, konta…); przycisku „Odśwież” nie ma.
     function test_shown_section_refreshes_itself() {
         compare(AdminState.lastAction, "show:requests")
@@ -51,7 +110,7 @@ TestCase {
         verify(badge.visible)
         var bar = findChild(win.contentItem, "workBar")
         verify(bar.visible)
-        compare(AdminState.current.title, "Sprzątanie magazynu")  // trwające: prawa połowa belki
+        compare(AdminState.current.title, "Usuwanie nieużywanych plików")  // trwające: prawa połowa belki
         compare(AdminState.current.amount, "usuwanie: 10 z 40")
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
@@ -70,7 +129,9 @@ TestCase {
         compare(win.section, 1)
         keyClick(Qt.Key_Right)
         keyClick(Qt.Key_Right)  // WYŁĄCZ
+        var before = AdminState.lastAction
         keyClick(Qt.Key_Return)
+        confirmAsk(before)
         compare(AdminState.lastAction, "setDisabled:1:1")
 
         keyClick(Qt.Key_Escape)
@@ -93,9 +154,8 @@ TestCase {
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "scanRoot:5")
         keyClick(Qt.Key_Right) // USUŃ
-        keyClick(Qt.Key_Return) // pierwsze naciśnięcie tylko prosi o potwierdzenie
-        verify(AdminState.lastAction.indexOf("deleteRoot") < 0)
         keyClick(Qt.Key_Return)
+        confirmAsk("scanRoot:5")
         compare(AdminState.lastAction, "deleteRoot:5")
 
         findChild(win.contentItem, "rootPath").text = "E:\\GOG\\_depots"
@@ -138,33 +198,37 @@ TestCase {
                                        owned: 954, ingested: 0, refreshed: "2026-12-08 14:02", nextCheck: "—",
                                        error: "refresh token rejected",
                                        store: "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)",
-                                       extras: "nie wybrano — wybierz FOLDER EXTRAS…, inaczej extras nie będą pobierane", autoDownload: 1}])
+                                       extras: "nie wybrano, więc dodatki nie są pobierane", autoDownload: 1}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
         for (var i = 0; i < 8; ++i) keyClick(Qt.Key_Down)
         compare(win.section, 8)
         compare(findChild(win.contentItem, "gog_Konto").text, "WYMAGA LOGOWANIA (id 48151623)")
-        compare(findChild(win.contentItem, "gog_Produkty").text, "954 posiadane / 0 pobrane")
-        compare(findChild(win.contentItem, "gog_Magazyn").text, "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)")
-        compare(findChild(win.contentItem, "gog_Extras").text, "nie wybrano — wybierz FOLDER EXTRAS…, inaczej extras nie będą pobierane")
-        compare(findChild(win.contentItem, "gogAction_1").children[0].text, "FOLDER EXTRAS…")
-        compare(findChild(win.contentItem, "gog_Pobieranie automatyczne").text, AdminState.autoDownloadText(1))
-        compare(findChild(win.contentItem, "gogAction_2").children[0].text, "POBIERAJ: AKTUALIZACJE")
+        compare(findChild(win.contentItem, "gog_Gry").text, "954 na koncie, 0 na serwerze")
+        compare(findChild(win.contentItem, "gog_Pliki gier").text, "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)")
+        compare(findChild(win.contentItem, "gog_Folder na dodatki").text, "nie wybrano, więc dodatki nie są pobierane")
+        compare(findChild(win.contentItem, "gogAction_1").children[0].text, "WYBIERZ FOLDER NA DODATKI…")
+        compare(findChild(win.contentItem, "gog_Serwer sam pobiera").text, AdminState.autoDownloadText(1))
+        // Trzy opcje, zaznaczona jedna; ponowne włączenie nie zmienia „nowych wersji” na „wszystkie gry”.
+        compare([3, 4, 5].map(function (n) { return findChild(win.contentItem, "gogAction_" + n).primary }), [false, true, false])
 
         keyClick(Qt.Key_Right)  // do sekcji GOG
         var page = findChild(win.contentItem, "gogPage")
         verify(page.activeFocus)
-        keyClick(Qt.Key_Right)  // FOLDER EXTRAS… (okno wyboru folderu — bez Enter w teście)
-        keyClick(Qt.Key_Right)  // POBIERAJ: AKTUALIZACJE → NIC
+        keyClick(Qt.Key_Right)  // WYBIERZ FOLDER NA DODATKI… (okno wyboru folderu — bez Enter w teście)
+        keyClick(Qt.Key_Right)  // ODŁĄCZ KONTO GOG
+        var before = AdminState.lastAction
         keyClick(Qt.Key_Return)
-        compare(AdminState.lastAction, "setAutoDownload:0")
-        keyClick(Qt.Key_Right)  // ODŁĄCZ: pierwsze naciśnięcie tylko prosi o potwierdzenie
-        keyClick(Qt.Key_Return)
-        compare(AdminState.lastAction, "setAutoDownload:0")
-        keyClick(Qt.Key_Return)
+        confirmAsk(before)
         compare(AdminState.lastAction, "gogDisconnect")
+        tryVerify(function () { return page.activeFocus })
+        for (var mode = 0; mode < 3; ++mode) {
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Return)
+            compare(AdminState.lastAction, "setAutoDownload:" + mode)
+        }
 
-        for (var k = 0; k < 3; ++k) keyClick(Qt.Key_Left)  // ZALOGUJ
+        for (var k = 0; k < 5; ++k) keyClick(Qt.Key_Left)  // ZALOGUJ
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogLoginStart")
         keyClick(Qt.Key_Down)   // pole adresu
@@ -189,7 +253,7 @@ TestCase {
             {id: 5, kind: "gog_verify", state: "running", done: 120, total: 256, phase: "scan", progress: "120 z 256"},
             {id: 6, kind: "gog_ingest", state: "queued", done: 0, total: 0, target: "1207658924", progress: "—"}])
         tryVerify(function () { return bar.visible })
-        compare(AdminState.current.title, "Sprawdzanie magazynu GOG")  // trwające: prawa połowa
+        compare(AdminState.current.title, "Sprawdzanie pobranych plików GOG")  // trwające: prawa połowa
         var dot = findChild(bar, "workDot")
         tryCompare(dot, "opacity", 0.3)  // miga
         verify(AdminState.current.detail.indexOf("katalogi: 120 z 256, szacuję czas") === 0, AdminState.current.detail)
@@ -253,16 +317,16 @@ TestCase {
     }
 
     function test_gog_games_section() {
-        verify(AdminState.autoDownloadText(0).indexOf("POBIERZ") >= 0)
-        verify(AdminState.autoDownloadText(1).startsWith("tylko aktualizacje pobranych gier"))
-        verify(AdminState.autoDownloadText(2).indexOf("zaplanowanym sprawdzeniu") >= 0)
+        verify(AdminState.autoDownloadText(0).startsWith("nic"))
+        verify(AdminState.autoDownloadText(1).startsWith("nowe wersje gier"))
+        verify(AdminState.autoDownloadText(2).startsWith("wszystkie gry"))
         compare(AdminState.gogGameText("ingested", ""), "pobrana")
         compare(AdminState.gogGameText("ingesting", ""), "pobieranie")
         compare(AdminState.gogGameText("queued", ""), "w kolejce do pobrania")
-        compare(AdminState.gogGameText("update_available", ""), "nowy build do pobrania")
+        compare(AdminState.gogGameText("update_available", ""), "jest nowa wersja")
         compare(AdminState.gogGameText("failed", "brak buildu Windows"), "błąd: brak buildu Windows")
-        compare(AdminState.gogGameText("not_ingested", ""), "nie pobrana")
-        compare(AdminState.gogGameText("excluded", ""), "usunięta z magazynu")
+        compare(AdminState.gogGameText("not_ingested", ""), "niepobrana")
+        compare(AdminState.gogGameText("excluded", ""), "usunięta z serwera")
         compare(AdminState.sizeText(-1), "—")
         compare(AdminState.sizeText(0), "0 B")
         compare(AdminState.sizeText(5e6), "5 MB")
@@ -475,11 +539,9 @@ TestCase {
         verify(findChild(win.contentItem, "table_goggames").activeFocus)
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogGameAction:1207664663:repair")
-        keyClick(Qt.Key_Right)  // USUŃ Z MAGAZYNU: pierwsze naciśnięcie tylko prosi o potwierdzenie
+        keyClick(Qt.Key_Right)  // USUŃ Z SERWERA
         keyClick(Qt.Key_Return)
-        compare(win.confirmGame, "1207664663")
-        compare(AdminState.lastAction, "gogGameAction:1207664663:repair")
-        keyClick(Qt.Key_Return)
+        confirmAsk("gogGameAction:1207664663:repair")
         compare(AdminState.lastAction, "gogGameAction:1207664663:delete")
         keyClick(Qt.Key_Down)  // gra niepobrana: POBIERZ jako pierwsza akcja
         keyClick(Qt.Key_Return)
@@ -497,14 +559,14 @@ TestCase {
         var table = findChild(win.contentItem, "table_platforms")
         compare(table.rows.length, 2)
         var a = win.actionsFor("platforms", table.rows[1])
-        compare(a.map(function (x) { return x.label }), ["SKANUJ ROM-Y", "EMULATOR"])
+        compare(a.map(function (x) { return x.label }), ["SZUKAJ NOWYCH GIER", "WYBIERZ EMULATOR"])
         a[0].run()
         compare(AdminState.lastAction, "scanPlatform:xbox360")
         win.actionsFor("platforms", table.rows[0])[1].run()
         verify(findChild(win.contentItem, "platformNote").text.indexOf("PlayStation 2") === 0)
         var buttons = findChild(win.contentItem, "platformsBar").children[1].children
                       .filter(function (b) { return b.objectName === "platformOption" })
-        compare(buttons.map(function (b) { return b.text }), ["Kolejność z katalogu", "PCSX2", "RetroArch: LRPS2"])
+        compare(buttons.map(function (b) { return b.text }), ["Domyślnie", "PCSX2", "RetroArch: LRPS2"])
         buttons[2].activated()
         compare(AdminState.lastAction, "setPlatformEmulator:ps2:retroarch|pcsx2|nightly")
         compare(win.platformId, "")
@@ -527,16 +589,13 @@ TestCase {
         mouseClick(findChild(win.contentItem, "emulatorsCheck"))
         compare(AdminState.lastAction, "checkEmulators")
         var a = win.actionsFor("emulators", table.rows[0])
-        compare(a.map(function (x) { return x.label }), ["ZATWIERDŹ", "ODRZUĆ", "COFNIJ DO v0"])
+        compare(a.map(function (x) { return x.label }), ["ZATWIERDŹ NOWĄ WERSJĘ", "ODRZUĆ NOWĄ WERSJĘ", "COFNIJ DO v0"])
         a[0].run()
         compare(AdminState.lastAction, "approveEmulator:duckstation:7:ab")
         a[1].run()
         compare(AdminState.lastAction, "emulatorAction:duckstation:7:reject")
-        a[2].run()  // pierwsze naciśnięcie tylko prosi o potwierdzenie
-        compare(AdminState.lastAction, "emulatorAction:duckstation:7:reject")
-        a = win.actionsFor("emulators", table.rows[0])
-        compare(a[2].label, "POTWIERDŹ COFNIĘCIE")
         a[2].run()
+        confirmAsk("emulatorAction:duckstation:7:reject")
         compare(AdminState.lastAction, "emulatorAction:duckstation:5:revoke")
         // 8-45: bez poprzedniej wersji nie ma czego cofać
         compare(win.actionsFor("emulators", {id: "ares", releaseId: 5, previous: "", pendingId: 0}).length, 0)
@@ -558,7 +617,7 @@ TestCase {
         compare(order(), ["4", "3", "2", "1"])
         table.toggleSort("version")
         verify(table.keyOf(table.shown[1]) !== table.keyOf(table.shown[3]))
-        compare(win.actionsFor("emulators", table.shown[0]).map(function (x) { return x.label }), ["ZATWIERDŹ"])
+        compare(win.actionsFor("emulators", table.shown[0]).map(function (x) { return x.label }), ["ZATWIERDŹ NOWĄ WERSJĘ"])
         compare(AdminState.emulatorText("", "", "", false), "jeszcze niepobrany")
         compare(AdminState.emulatorText("v1", "", "", false), "gotowy")
         verify(AdminState.emulatorText("v1", "v2", "savestate_incompatible", false).indexOf("UWAGA") > 0)
@@ -632,8 +691,7 @@ TestCase {
         if (Samples.shotDir() !== "") grabImage(win.contentItem).save(Samples.shotDir() + "/panel_igdb.png")
         var del = findChild(win.contentItem, "igdbDelete")
         del.activated()
-        verify(AdminState.lastAction !== "deleteIgdbKey")  // najpierw potwierdzenie
-        del.activated()
+        confirmAsk("checkIgdb")
         compare(AdminState.lastAction, "deleteIgdbKey")
         AdminState.setSection("secrets", [])
         AdminState.setSection("jobs", [])
@@ -653,13 +711,14 @@ TestCase {
         verify(save.visible)
         save.activated()
         verify(AdminState.lastAction.indexOf("saveListen") < 0)  // najpierw ostrzeżenie
-        verify(findChild(win.contentItem, "listenWarning").visible)
+        verify(findChild(findChild(win.contentItem, "ask"), "dialogNote").text.indexOf("znają stary adres") > 0)
+        win.answer(false)
         findChild(win.contentItem, "listenPort").text = "99999"
         verify(!save.visible)
         findChild(win.contentItem, "listenPort").text = "9443"
         save.activated()
         if (Samples.shotDir() !== "") grabImage(win.contentItem).save(Samples.shotDir() + "/panel_adres.png")
-        save.activated()
+        confirmAsk(AdminState.lastAction)
         compare(AdminState.lastAction, "saveListen:192.168.1.10:9443")
         AdminState.setSection("listen", [{address: "192.168.1.10", port: 9443, localOnly: false, addresses: ["127.0.0.1", "192.168.1.10"]}])
         verify(!save.visible)
@@ -679,9 +738,9 @@ TestCase {
         verify(text.text.indexOf("0.1.10 nie uruchomiła się") > 0)
         var install = findChild(win.contentItem, "serverUpdateBtn")
         install.activated()
-        verify(AdminState.lastAction !== "installServerUpdate")  // najpierw potwierdzenie
         if (Samples.shotDir() !== "") grabImage(win.contentItem).save(Samples.shotDir() + "/panel_aktualizacja.png")
-        install.activated()
+        verify(!findChild(findChild(win.contentItem, "ask"), "dialogConfirm").danger)
+        confirmAsk("show:settings")
         compare(AdminState.lastAction, "installServerUpdate")
         findChild(win.contentItem, "serverUpdateCheck").activated()
         compare(AdminState.lastAction, "checkServerUpdate")
@@ -707,7 +766,8 @@ TestCase {
         var table = findChild(win.contentItem, "table_web")
         table.forceActiveFocus()
         keyClick(Qt.Key_Down)
-        keyClick(Qt.Key_Return)  // ODŁĄCZ
+        keyClick(Qt.Key_Return)  // ODŁĄCZ OD GOOGLE
+        confirmAsk("createInvite:jan@example.com:ola")
         compare(AdminState.lastAction, "removeWeb:9:0")
     }
 
@@ -715,7 +775,7 @@ TestCase {
         compare(AdminState.gogSyncText(true, -1, 409, "serwer odpowiedział 409"), "Najpierw zaloguj konto GOG (ZALOGUJ)")
         compare(AdminState.gogSyncText(false, -1, 409, ""), "Najpierw zaloguj konto GOG (ZALOGUJ)")
         compare(AdminState.gogSyncText(true, -1, 500, "błąd serwera"), "błąd serwera")
-        compare(AdminState.gogSyncText(true, 0, 0, ""), "Brak gier GOG do sprawdzenia — najpierw SPRAWDŹ AKTUALIZACJE")
+        compare(AdminState.gogSyncText(true, 0, 0, ""), "Brak gier GOG do sprawdzenia — najpierw SPRAWDŹ NOWE WERSJE")
         compare(AdminState.gogSyncText(true, 586, 0, ""), "Sprawdzam gry GOG: 586")
         compare(AdminState.gogSyncText(false, 1, 0, ""), "Pobieram listę gier GOG")
     }
@@ -738,7 +798,7 @@ TestCase {
                                        {id: 2, kind: "gc", state: "queued", done: 0, total: 0, phase: "",
                                         target: "", next: Date.now()}])
         compare(AdminState.activity.length, 2)
-        verify(AdminState.activity[0].text.indexOf("Sprawdzanie magazynu GOG — zaplanowane: ") === 0)
+        verify(AdminState.activity[0].text.indexOf("Sprawdzanie pobranych plików GOG — zaplanowane: ") === 0)
         verify(AdminState.activity[1].text.indexOf("— w kolejce, ruszy za chwilę") > 0)
         // 7-24: termin także w tabeli Zadania
         compare(AdminState.jobs[0].stateText, "zaplanowane")
@@ -746,7 +806,7 @@ TestCase {
         // 8-83: czekające na swoją godzinę można uruchomić od razu, a czas liczy się dopiero od uruchomienia
         verify(AdminState.jobs[0].waiting && !AdminState.jobs[1].waiting)
         compare(win.actionsFor("jobs", AdminState.jobs[0])[0].label, "URUCHOM TERAZ")
-        compare(win.actionsFor("jobs", AdminState.jobs[1])[0].label, "PAUZA")
+        compare(win.actionsFor("jobs", AdminState.jobs[1])[0].label, "WSTRZYMAJ")
         win.actionsFor("jobs", AdminState.jobs[0])[0].run()
         compare(AdminState.lastAction, "jobAction:1:start")
         verify(AdminState.jobStartText(Date.now() + 3 * 86400 * 1000).length > 8)
@@ -759,8 +819,8 @@ TestCase {
 
     // 8-50: skan ROM-ów bez wewnętrznych numerów w nazwie.
     function test_rom_scan_names() {
-        var names = {"variant:77": "Indeksowanie ROM-ów jednej gry", "system:snes": "Indeksowanie ROM-ów snes",
-                     "5": "Indeksowanie ROM-ów", "checksums": "Indeksowanie ROM-ów", "": "Indeksowanie ROM-ów"}
+        var names = {"variant:77": "Szukanie gier w folderach jednej gry", "system:snes": "Szukanie gier w folderach snes",
+                     "5": "Szukanie gier w folderach", "checksums": "Szukanie gier w folderach", "": "Szukanie gier w folderach"}
         for (var target in names) {
             AdminState.setSection("jobs", [{id: 1, kind: "rom_index", state: "running", done: 5, total: 10,
                                             phase: "scan", target: target, next: 0}])
@@ -796,7 +856,7 @@ TestCase {
         compare(AdminState.lastAction, "purgeJobs:0")
 
         mouseClick(findChild(win.contentItem, "jobsCancelQueue"))
-        mouseClick(findChild(win.contentItem, "jobsCancelQueue"))
+        confirmAsk("purgeJobs:0")
         compare(AdminState.lastAction, "purgeJobs:1")
 
         // Przejście do zakładki Aktualizacje (ostatnia pozycja, indeks 10).
@@ -807,7 +867,9 @@ TestCase {
         compare(updatesTable.rows.length, 2)
         mouseClick(findChild(win.contentItem, "updatesFilterUpdate"))
         compare(updatesTable.rows.length, 1)
+        var before = AdminState.lastAction
         mouseClick(findChild(win.contentItem, "updatesDownloadAll"))
+        confirmAsk(before)
         compare(AdminState.lastAction, "gogGameAction:200:download")
         // 8-49: gra z kompletem danych (0 B do pobrania) też czeka na wykonanie planu.
         AdminState.setSection("goggames", [
@@ -816,6 +878,7 @@ TestCase {
         mouseClick(findChild(win.contentItem, "updatesFilterDownload"))
         compare(updatesTable.rows.length, 1)
         mouseClick(findChild(win.contentItem, "updatesDownloadAll"))
+        confirmAsk("gogGameAction:200:download")
         compare(AdminState.lastAction, "gogGameAction:300:download")
         mouseClick(findChild(win.contentItem, "updatesCheckAll"))
         compare(AdminState.lastAction, "gogSync:gog_library_refresh")

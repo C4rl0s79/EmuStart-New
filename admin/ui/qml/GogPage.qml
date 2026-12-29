@@ -12,20 +12,23 @@ FocusScope {
 
     property int currentAction: 0
     property bool loggingIn: false
-    property bool confirmDisconnect: false
     readonly property var gog: AdminState.gog
     readonly property int autoMode: gog.autoDownload === undefined ? 2 : gog.autoDownload
     readonly property var actions: [
-        {label: "ZALOGUJ", primary: true, run: function () { page.loggingIn = true; AdminState.gogLoginStart() }},
-        {label: "FOLDER EXTRAS…", primary: false, run: function () { extrasPicker.open() }},
-        // Przełącza po kolei: wszystkie → tylko aktualizacje → nic → wszystkie.
-        {label: "POBIERAJ: " + ["NIC", "AKTUALIZACJE", "WSZYSTKIE"][page.autoMode], primary: false,
-         run: function () { AdminState.setAutoDownload((page.autoMode + 2) % 3) }},
-        {label: page.confirmDisconnect ? "POTWIERDŹ ODŁĄCZENIE" : "ODŁĄCZ", primary: false,
-         run: function () {
-             if (page.confirmDisconnect) AdminState.gogDisconnect()
-             page.confirmDisconnect = !page.confirmDisconnect
-         }}]
+        {label: gog.state === "connected" ? "ZALOGUJ PONOWNIE" : "ZALOGUJ", primary: gog.state !== "connected", run: function () { page.loggingIn = true; AdminState.gogLoginStart() }},
+        {label: "WYBIERZ FOLDER NA DODATKI…", primary: false, run: function () { extrasPicker.open() }},
+        {label: "ODŁĄCZ KONTO GOG", danger: true, run: function () {
+            Window.window.ask({title: "Odłączyć konto GOG?", button: "ODŁĄCZ KONTO",
+                note: "Serwer przestanie pobierać i sprawdzać gry z GOG. Gry, które już pobrał, zostają.",
+                run: function () { AdminState.gogDisconnect() }})
+        }},
+        // Jedyne miejsce, w którym wybiera się, co serwer pobiera sam (8-88). Kolejność = wartość ustawienia.
+        mode(0, "NIC"), mode(1, "TYLKO NOWE WERSJE POBRANYCH GIER"), mode(2, "WSZYSTKIE GRY Z KONTA")]
+    readonly property int firstMode: 3
+    function mode(value, label) {
+        var on = page.autoMode === value
+        return {label: (on ? "● " : "○ ") + label, primary: on, run: function () { AdminState.setAutoDownload(value) }}
+    }
 
     function finish() {
         if (url.text.trim().length === 0) return
@@ -33,12 +36,10 @@ FocusScope {
         url.text = ""
     }
 
-    onCurrentActionChanged: if (currentAction !== 6) confirmDisconnect = false
-
     // Folder extras na dysku serwera (5b-5): `<folder>/<slug gry>/<plik>`; reguły ścieżki sprawdza serwer.
     FolderDialog {
         id: extrasPicker
-        title: "Wybierz folder extras GOG"
+        title: "Wybierz folder na dodatki z GOG"
         onAccepted: AdminState.setExtrasFolder(
             decodeURIComponent(selectedFolder.toString().replace(/^file:\/{2,3}/, "")).replace(/\//g, "\\"))
     }
@@ -78,12 +79,12 @@ FocusScope {
             Repeater {
                 model: [["Konto", page.gog.stateText === undefined ? "—"
                          : page.gog.stateText.toUpperCase() + (page.gog.userId ? " (id " + page.gog.userId + ")" : "")],
-                        ["Produkty", page.gog.owned === undefined ? "—" : page.gog.owned + " posiadane / " + page.gog.ingested + " pobrane"],
-                        ["Lista gier", page.gog.refreshed || "—"],
+                        ["Gry", page.gog.owned === undefined ? "—" : page.gog.owned + " na koncie, " + page.gog.ingested + " na serwerze"],
+                        ["Lista gier z dnia", page.gog.refreshed || "—"],
                         ["Następne sprawdzenie", page.gog.nextCheck || "—"],
-                        ["Magazyn", page.gog.store || "—"],
-                        ["Extras", page.gog.extras || "—"],
-                        ["Pobieranie automatyczne", AdminState.autoDownloadText(page.autoMode)],
+                        ["Pliki gier", page.gog.store || "—"],
+                        ["Folder na dodatki", page.gog.extras || "—"],
+                        ["Serwer sam pobiera", AdminState.autoDownloadText(page.autoMode)],
                         ["Ostatni błąd", page.gog.error || "—"]]
                 Row {
                     required property var modelData
@@ -117,26 +118,50 @@ FocusScope {
         anchors.topMargin: 16
         width: page.width
         Repeater {
-            model: page.actions
+            model: page.actions.slice(0, page.firstMode)
+            delegate: actionButton
+        }
+    }
+    Text {
+        id: modesTitle
+        anchors.top: buttons.bottom
+        anchors.topMargin: 20
+        text: "Co serwer ma pobierać sam:"
+        color: Theme.text
+        font.family: Theme.bodyFont
+        font.pixelSize: 16
+    }
+    ButtonRow {
+        id: modes
+        anchors.top: modesTitle.bottom
+        anchors.topMargin: 8
+        width: page.width
+        Repeater {
+            model: page.actions.slice(page.firstMode)
+            delegate: actionButton
+        }
+    }
+    Component {
+        id: actionButton
             ActionButton {
                 required property var modelData
-                required property int index
-                objectName: "gogAction_" + index
-                marked: page.currentAction === index && page.activeFocus && !url.activeFocus
+                readonly property int number: page.actions.findIndex(function (a) { return a.label === modelData.label })
+                objectName: "gogAction_" + number
+                marked: page.currentAction === number && page.activeFocus && !url.activeFocus
                 activeFocusOnTab: false
                 primary: modelData.primary === true
+                danger: modelData.danger === true
                 text: modelData.label
                 size: 13
-                onActivated: { page.currentAction = index; page.forceActiveFocus(); modelData.run() }
+                onActivated: { page.currentAction = number; page.forceActiveFocus(); modelData.run() }
             }
-        }
     }
 
     // Wynik ostatniej akcji na karcie (nie tylko na dolnym pasku).
     Text {
         id: note
         objectName: "gogNote"
-        anchors.top: buttons.bottom
+        anchors.top: modes.bottom
         anchors.topMargin: 12
         width: page.width
         wrapMode: Text.Wrap
@@ -151,7 +176,7 @@ FocusScope {
     Column {
         id: login
         visible: page.loggingIn
-        anchors.top: note.visible ? note.bottom : buttons.bottom
+        anchors.top: note.visible ? note.bottom : modes.bottom
         anchors.topMargin: 20
         spacing: 8
         Text {
@@ -188,7 +213,7 @@ FocusScope {
             }
             ActionButton {
                 objectName: "gogFinish"
-                text: "ZAKOŃCZ"; size: 13
+                text: "DOKOŃCZ LOGOWANIE"; size: 13
                 onActivated: page.finish()
             }
         }
