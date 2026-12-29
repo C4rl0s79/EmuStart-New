@@ -557,6 +557,52 @@ Window {
                     onActivated: AdminState.checkServerUpdate()
                 }
             }
+            Column {  // przebieg sprawdzania i pobierania (8-96)
+                id: programCheck
+                objectName: "programCheck"
+                readonly property var job: AdminState.jobs.find(function (j) {
+                    return j.kind === "client_release_check" && !j.waiting
+                           && ["queued", "running", "paused", "retry_wait"].indexOf(j.state) >= 0 }) || null
+                readonly property bool busy: job !== null
+                property var lastId
+                property string checked: ""
+                onJobChanged: if (job) lastId = job.id
+                onBusyChanged: {
+                    var done = !busy && AdminState.jobs.some(function (j) { return j.id === lastId && j.state === "completed" })
+                    checked = done ? "Sprawdzono o " + new Date().toLocaleTimeString(Qt.locale("pl_PL"), "HH:mm") + "." : ""
+                }
+                visible: !!AdminState.update.version && (busy || checked !== "")
+                width: parent.width
+                spacing: 6
+                Text {
+                    objectName: "programCheckText"
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
+                    color: Theme.text
+                    font.family: Theme.bodyFont; font.pixelSize: 15
+                    text: {
+                        var j = programCheck.job
+                        if (!j) return programCheck.checked + (AdminState.update.available ? "" : " Nie ma nowszej wersji serwera do zainstalowania.")
+                        if (j.state === "queued") return "Sprawdzanie nowych wersji czeka na swoją kolej."
+                        if (j.state === "paused") return "Sprawdzanie nowych wersji jest wstrzymane."
+                        if (j.state === "retry_wait") return "Nie udało się sprawdzić nowych wersji. " + (j.note ? j.note + ". " : "") + "Serwer spróbuje ponownie."
+                        var t = j.total > 0 ? j.progressText : j.phaseText || "szukam nowej wersji"
+                        return t.charAt(0).toUpperCase() + t.slice(1) + (j.total > 0 ? "" : "…")
+                    }
+                }
+                Rectangle {
+                    objectName: "programCheckBar"
+                    visible: programCheck.busy && programCheck.job.fraction >= 0
+                    width: Math.min(parent.width, 480); height: 14; radius: 7
+                    color: Theme.background; border.color: Theme.surfaceRaised
+                    Rectangle {
+                        height: parent.height; radius: 7
+                        width: programCheck.busy ? parent.width * Math.min(1, Math.max(0, programCheck.job.fraction)) : 0
+                        color: Theme.progress
+                    }
+                }
+            }
 
             ListenPanel { id: listenPanel; width: parent.width }
 

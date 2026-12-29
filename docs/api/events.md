@@ -170,7 +170,7 @@ Zmiana wersji pakietu (`index_sha256`) **nie** wywołuje `game.changed` (ADR 000
 | `gog_library_refresh` | `owned`, `meta` (produkty z metadanymi / posiadane), `media` (gry przejrzane pod kątem grafik / posiadane gry; 5c-27) |
 | `rom_index` | `scan` (foldery z grami), `checksums` (bajty: sumy plików nowych i zmienionych, cel `checksums`) |
 | `gog_check` | brak (jeden krok, cel = produkt) |
-| `client_release_check` | `wersja X.Y.Z` (pobierana wersja programu) |
+| `client_release_check` | `check` (szukanie nowej wersji), `serwer X.Y.Z`, `klient X.Y.Z` (bajty: pobierana paczka) |
 
 | `kind` | jednostka `done`/`total` |
 |---|---|

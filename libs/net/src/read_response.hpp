@@ -11,6 +11,7 @@
 #include <boost/system/error_code.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 
@@ -21,6 +22,7 @@ boost::asio::awaitable<boost::system::error_code> read_response(
     Stream& stream, Buffer& buffer, Parser& parser, std::chrono::milliseconds timeout,
     std::chrono::milliseconds total = {},
     const std::function<void(std::uint64_t, std::uint64_t)>& progress = {}) {
+    buffer.reserve(std::size_t{64} * 1024);  // pusty bufor Beast czyta i zapisuje do pliku po 512 bajtów
     const auto end = std::chrono::steady_clock::now() + total;
     while (!parser.is_done()) {
         const auto quiet = std::chrono::steady_clock::now() + timeout;

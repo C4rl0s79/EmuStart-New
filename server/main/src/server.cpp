@@ -800,22 +800,26 @@ struct Server::Impl {
                     Interruptible{{[this](app::JobContext& c) { return emu_check_step(c); }}, &stopping});
         executor.on(
             api::ServerJobKind::client_release_check,
-            Interruptible{
-                {[this](app::JobContext& c) {
-                    const auto own = emu::check_server_release(emu_net(c), releases_dir, common::kVersion);
-                    const auto client = emu::check_client_release(emu_net(c), clients_dir, common::kVersion);
-                    std::string error;
-                    for (const auto& [name, r] : {std::pair{"serwer", &own}, {"klient", &client}}) {
-                        std::cerr << "es-server: wydanie, " << name << ": "
-                                  << (*r ? **r : "blad — " + r->error()) << '\n';
-                        if (!*r) {
-                            error += std::string(error.empty() ? "" : "; ") + name + ": " + r->error();
-                        }
-                    }
-                    return error.empty() ? app::JobStep{}
-                                         : app::JobStep{app::JobOutcome::retry, std::move(error)};
-                }},
-                &stopping});
+            Interruptible{{[this](app::JobContext& c) {
+                              std::ignore = c.set_progress(0, 0, "check");
+                              const auto own = emu::check_server_release(emu_net(c, "serwer"), releases_dir,
+                                                                         common::kVersion);
+                              std::ignore = c.set_progress(0, 0, "check");
+                              const auto client = emu::check_client_release(emu_net(c, "klient"), clients_dir,
+                                                                            common::kVersion);
+                              std::string error;
+                              for (const auto& [name, r] : {std::pair{"serwer", &own}, {"klient", &client}}) {
+                                  std::cerr << "es-server: wydanie, " << name << ": "
+                                            << (*r ? **r : "blad — " + r->error()) << '\n';
+                                  if (!*r) {
+                                      error +=
+                                          std::string(error.empty() ? "" : "; ") + name + ": " + r->error();
+                                  }
+                              }
+                              return error.empty() ? app::JobStep{}
+                                                   : app::JobStep{app::JobOutcome::retry, std::move(error)};
+                          }},
+                          &stopping});
         executor.on(api::ServerJobKind::emu_ingest,
                     InBackground{[this](app::JobContext& c) { return emu_ingest_step(c); }});
     }
@@ -1002,11 +1006,12 @@ struct Server::Impl {
     }
 
     // Sieć wydawców emulatorów bez blokady bazy; duże pliki zapisują postęp zadania `c` co sekundę.
-    emu::EmuNet emu_net(app::JobContext& c) {
+    // `what`: początek nazwy etapu przed numerem pobieranej wersji.
+    emu::EmuNet emu_net(app::JobContext& c, std::string what = "wersja") {
         emu::EmuNet net;
         const auto phase = std::make_shared<std::string>("download");
-        net.found = [&c, phase](const std::string& version) {
-            *phase = "wersja " + version;
+        net.found = [&c, phase, what = std::move(what)](const std::string& version) {
+            *phase = what + " " + version;
             std::ignore = c.set_progress(0, 0, *phase);
         };
         net.send = [this](const net::PublicRequest& r) {

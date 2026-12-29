@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-96 — Nowa wersja programu: szybkie pobieranie i widoczny postęp
+
+Po „Sprawdź nową wersję serwera” panel długo nic nie mówił. Samo sprawdzenie trwa poniżej sekundy; resztę czasu zajmowało ciche pobieranie, zapisywane po 512 bajtów, więc na wolniejszym dysku bardzo wolne.
+
+- Pobierane pliki są odbierane i zapisywane większymi porcjami. Dotyczy każdego pobierania serwera i klienta, nie tylko nowych wersji.
+- Pod przyciskiem w panelu widać etap i pasek: szukanie nowej wersji, pobieranie serwera, potem klienta, z numerem wersji i liczbą megabajtów. Na końcu godzina sprawdzenia i wynik.
+- Te same nazwy etapów widać na dolnej belce i w zakładce „Zadania”.
+- Bez zmian: jedno kliknięcie sprawdza i pobiera, instalacja serwera dalej czeka na zgodę, sprawdzanie podpisu i sumy kontrolnej.
+
+Zakres systemowy: serwer i klient odbierają odpowiedzi jedną wspólną funkcją, więc poprawka jest w jednym miejscu.
+
+Poprzednie wersje: przeczytane `emustart/updater.py`, `emustart/srvadmin.py` i `lumen/engine/emustart/clientdist.py` z EmustartNXT.
+- przeniesione: odbiór dużymi porcjami; pasek postępu pobierania w panelu
+- pominięte: osobny przycisk „Pobierz” po sprawdzeniu (jedno kliknięcie dalej robi obie rzeczy)
+
+U innych użytkowników: działa tak samo na każdym serwerze; pierwsza aktualizacja do tej wersji pobiera się jeszcze po staremu.
+
 ### Plan: 8-95 — Wybór widocznych serii: szukanie, więcej miejsca i odzyskiwanie wyboru
 
 Lista serii była wąską kolumną bez szukania, a „Pokaż wszystkie” i „Ukryj wszystkie” kasowały cały wybór bez pytania i bez powrotu.

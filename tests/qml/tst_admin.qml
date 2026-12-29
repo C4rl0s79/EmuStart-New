@@ -787,6 +787,31 @@ TestCase {
         compare(AdminState.lastAction, "installServerUpdate")
         findChild(win.contentItem, "serverUpdateCheck").activated()
         compare(AdminState.lastAction, "checkServerUpdate")
+
+        // 8-96: przebieg pod przyciskiem
+        AdminState.setSection("update", [{version: "0.1.9", available: "", failed: ""}])
+        var check = findChild(win.contentItem, "programCheck")
+        var line = findChild(win.contentItem, "programCheckText")
+        var bar = findChild(win.contentItem, "programCheckBar")
+        function job(state, phase, done, total) {
+            AdminState.setSection("jobs", [{id: 7, kind: "client_release_check", state: state, done: done, total: total,
+                                            phase: phase, target: "", next: 0, error: ""}])
+        }
+        verify(!check.visible)
+        job("running", "check", 0, 0)
+        tryVerify(function () { return check.visible })
+        compare(line.text, "Szukam nowej wersji…")
+        verify(!bar.visible)
+        job("running", "serwer 0.1.10", 34000000, 68000000)
+        compare(line.text, "Znaleziono nową wersję 0.1.10, pobieram serwer: 34 MB z 68 MB")
+        verify(bar.visible)
+        if (Samples.shotDir() !== "") grabImage(win.contentItem).save(Samples.shotDir() + "/panel_pobieranie_wersji.png")
+        job("running", "klient 0.1.10", 5000000, 50000000)
+        verify(line.text.indexOf("pobieram klienta: 5,0 MB z 50 MB") > 0)
+        job("completed", "", 0, 0)
+        verify(line.text.indexOf("Sprawdzono o ") === 0)
+        verify(!bar.visible)
+        AdminState.setSection("jobs", [])
         AdminState.setSection("update", [{}])
         win.section = 0
     }
