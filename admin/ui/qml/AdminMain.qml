@@ -954,7 +954,7 @@ Window {
                 }})
             r.push({label: "USUŃ Z LISTY", danger: true, run: function () {
                 root.ask({title: "Usunąć folder z listy?", button: "USUŃ Z LISTY",
-                    note: row.path + "\nPliki na dysku zostaną, ale gry, które są tylko w tym folderze, znikną graczom z biblioteki.",
+                    note: row.path + "\nZ listy można usunąć tylko folder, w którym serwer nie znalazł żadnych gier. Folder z grami zostanie na liście i nic z niego nie zniknie.",
                     run: function () { AdminState.deleteRoot(row.id) }})
             }})
             return r

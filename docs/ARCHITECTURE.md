@@ -380,7 +380,7 @@ Pełne kontrakty: `docs/api/openapi.yaml` (sieć), `docs/api/admin-local.yaml` (
 | `PUT /me/games/{id}/variant`, `GET/PUT /me/preferences` | wariant ROM-u na koncie i preferencje regionów i języków (ADR 0021) |
 | `GET /runtime/packages` | wszystkie emulatory, rdzenie i BIOS-y do automatycznej instalacji (ADR 0018) |
 | `GET /me/media-plan`, `PUT /devices/me/media` | lokalna kopia grafik u klienta: co i skąd pobrać, co urządzenie ma (ADR 0020) |
-| `PUT /me/games/{id}/favorite` | ulubione (C-26) |
+| `PUT /me/games/{id}/favorite` | ulubione (C-26); niezbudowane, zastępuje je kolekcja „Ulubione” na koncie |
 | `GET/PUT /me/art-choices` | wybór grafik u dostawców, bez plików i kluczy API (ADR 0020) |
 | `POST /me/series/lookup` | serie i daty gier ze Steama, rozpoznane przez serwer po numerze i tytule (8-58) |
 | `GET/PUT /me/series` | serie gier i serie nadrzędne rozpoznane przez serwer w IGDB i Wikidacie, a gry Steam także przez klienta w Wikidacie, poprawki konta (7-7c) |

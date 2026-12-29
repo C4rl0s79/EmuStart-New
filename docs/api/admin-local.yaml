@@ -1055,8 +1055,8 @@ paths:
       tags: [admin-library]
       summary: Usunięcie korzenia ROM-ów z biblioteki
       description: >-
-        Pliki na dysku nie są ruszane. Gry, których pliki leżą tylko w tym korzeniu, są oznaczane deleted (library.delta),
-        ich pakiety rom:* tracą wersję current (gone w /updates/check). Korzeń gog po przejęciu → 409.
+        Tylko korzeń, w którym serwer nie zna żadnego pliku ani wydania gry; inaczej 409. Pliki na dysku i gry na liście
+        nie są ruszane. Korzeń gog po przejęciu → 409.
       x-es-requires: {auth: local}
       x-es-errors: [not_found, conflict, validation_failed]
       parameters:
