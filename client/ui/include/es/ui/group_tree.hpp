@@ -38,8 +38,8 @@ public:
     };
 
     // Gra bez serii dostaje ją od innych gier (7-25): ten sam tytuł, potem początek tytułu. Nie dotyczy gier
-    // ustawionych ręcznie; ręczne serie też nie przechodzą na inne gry. Seria dzieli się na węższe serie i
-    // światy swoich gier (7-27).
+    // ustawionych ręcznie; ręczne serie też nie przechodzą na inne gry. Podseria
+    // zostaje tylko tam, gdzie nazwa łączy dwie marki (8-90).
     void build_series(const std::vector<api::LibraryItem>& items, const std::vector<api::GameSeries>& series);
     void build_collections(const std::vector<api::LibraryItem>& items,
                            const std::vector<api::CollectionEntry>& collections);
@@ -67,14 +67,11 @@ private:
     void collect(int node, bool all, const Rules& rules, std::vector<int>& out) const;
     [[nodiscard]] Level level_at(int node, const Path& path, bool all, const Rules& rules) const;
     [[nodiscard]] bool one_game(std::vector<int> items) const;
-    void drop_unproven(int node, const std::vector<bool>& guessed);
-    void drop_repeated();
 
     struct TitleKeys {
         std::vector<std::string> whole;   // `title_key` każdej nazwy
         std::vector<std::string> starts;  // `title_start` każdej nazwy
-        // To samo dla dalszych części tytułu („Marka - Tytuł - Opis”).
-        std::vector<std::pair<std::string, std::string>> parts;
+        std::string words;
     };
     const TitleKeys& keys_of(const std::string& title);
 

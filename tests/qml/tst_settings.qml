@@ -163,14 +163,14 @@ Item {
         function test_hide_series() {
             Samples.showGroups(true)
             AppState.library.filter = "grp:series"
-            compare(AppState.library.count, 2)
+            compare(AppState.library.count, 3)
             var page = open("library")
             keyClick(Qt.Key_Right)
             while (page.option.key !== "series") keyClick(Qt.Key_Down)
             compare(page.option.value, "wszystkie")
             keyClick(Qt.Key_Return)
             var menu = findChild(page, "seriesMenu")
-            compare(menu.items.length, 4)          // dwa polecenia i dwie serie
+            compare(menu.items.length, 5)          // dwa polecenia i trzy serie
             keyClick(Qt.Key_Plus)                // pierwsza litera
             compare(menu.current, 2)
             keyClick(Qt.Key_Plus)
@@ -185,7 +185,7 @@ Item {
             verify(page.activeFocus)
             compare(AppState.settings.hiddenSeries, '["Gra SNES"]')
             compare(page.option.value, "ukryte: 1")
-            compare(AppState.library.count, 1)
+            compare(AppState.library.count, 2)
 
             keyClick(Qt.Key_Return)
             keyClick(Qt.Key_Down)
@@ -201,7 +201,7 @@ Item {
             keyClick(Qt.Key_Plus)
             keyClick(Qt.Key_Return)
             keyClick(Qt.Key_Escape)
-            compare(AppState.settings.hiddenSeries, '["Kraina"]')
+            compare(AppState.settings.hiddenSeries, '["Kraina","Saga"]')
             keyClick(Qt.Key_Return)
             keyClick(Qt.Key_Return)                // pokaż wszystkie
             keyClick(Qt.Key_Escape)

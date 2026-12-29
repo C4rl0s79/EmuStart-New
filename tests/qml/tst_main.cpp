@@ -255,16 +255,19 @@ public:
         }
         es::ui::AppState::instance()->setLibrary(std::move(games), nullptr);
     }
-    // Świat „Kraina” z dwiema seriami (30 gier GOG po połowie), osobna seria SNES, kolekcja; `favorites`: też
-    // „ulubione”.
+    // Marki „Kraina” i „Saga” z dwiema wspólnymi seriami (30 gier GOG po połowie), osobna seria SNES,
+    // kolekcja; `favorites`: też „ulubione”.
     Q_INVOKABLE void showGroups(bool on, bool favorites = false) {
         using Names = std::vector<std::string>;
         auto groups = std::make_shared<es::ui::LibraryGroups>();
         for (const es::api::LibraryItem& g : on ? sample_library() : std::vector<es::api::LibraryItem>()) {
             const int n = std::stoi(g.title.substr(g.title.size() - 2));
             if (g.source == es::api::GameSource::gog) {
-                groups->series.push_back(
-                    {g.id, Names{n <= 15 ? "Saga Lasu" : "Saga Morza"}, {"Kraina"}, 1'000'000 - n, false});
+                groups->series.push_back({g.id,
+                                          Names{n <= 15 ? "Kraina Saga Lasu" : "Kraina Saga Morza"},
+                                          {"Kraina", "Saga"},
+                                          1'000'000 - n,
+                                          false});
             } else if (g.system_id == "snes" && n <= 3) {
                 groups->series.push_back({g.id, Names{"Gra SNES"}, {}, 0, false});
             }
