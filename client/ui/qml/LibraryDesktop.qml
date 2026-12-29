@@ -60,7 +60,6 @@ FocusScope {
     function choose(row) {
         AppState.navigation.choose(row)
         page.show(0)
-        grid.forceActiveFocus()
     }
     Connections {
         target: AppState.navigation
@@ -213,6 +212,7 @@ FocusScope {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (mouse) => {
                         if (mouse.button === Qt.RightButton) { page.openPlatform(index); return }
+                        sidebar.forceActiveFocus()
                         page.choose(index)
                     }
                 }
@@ -222,7 +222,8 @@ FocusScope {
                 switch (Input.action(event)) {
                 case "up": decrementCurrentIndex(); break
                 case "down": incrementCurrentIndex(); break
-                case "right": case "accept": page.choose(currentIndex); break
+                case "accept": page.choose(currentIndex); break
+                case "right": page.choose(currentIndex); grid.forceActiveFocus(); break
                 case "options": page.openPlatform(currentIndex); break
                 default: return
                 }
