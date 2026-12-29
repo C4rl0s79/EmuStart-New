@@ -153,7 +153,8 @@ TEST_CASE("8-73: z calej plyty Xboxa klient dostaje sama gre", "[fast][client]")
     }
     auto db = open_server_db(f);
     scan(db, f.dir.path / "romy");
-    const auto package = "rom:" + db.query_text("SELECT id FROM rom_variants").value().value();
+    const auto package =
+        "rom:" + db.query_text("SELECT id FROM rom_variants WHERE system_id = 'xbox'").value().value();
     Client c(f);
     std::uint64_t received = 0;
     app::InstallOptions options;

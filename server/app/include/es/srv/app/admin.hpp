@@ -111,7 +111,9 @@ public:
     [[nodiscard]] AdminResult<api::LibraryRoot> create_library_root(const api::LibraryRootCreate& req,
                                                                     std::string_view actor);
     // Skan całego folderu ROM-ów, także nowych folderów platform; trwający skan nie jest dublowany (8-49).
-    [[nodiscard]] AdminResult<api::JobsCreated> scan_library_root(Id root_id, std::string_view actor);
+    // `forget_missing`: przy okazji usuwa z listy gry, których plików nie ma na dysku (8-98).
+    [[nodiscard]] AdminResult<api::JobsCreated> scan_library_root(Id root_id, std::string_view actor,
+                                                                  bool forget_missing = false);
     [[nodiscard]] AdminResult<void> delete_library_root(Id root_id, std::string_view actor);
 
     // Wpis `server.listen` po zmianie adresu serwera w panelu (sam nasłuch przełącza `Server`).

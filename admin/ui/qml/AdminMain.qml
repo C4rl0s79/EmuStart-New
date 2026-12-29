@@ -914,6 +914,12 @@ Window {
             return a
         case "roots":
             var r = row.kind === "roms" ? [{label: "SZUKAJ NOWYCH GIER", primary: true, run: function () { AdminState.scanRoot(row.id) }}] : []
+            if (row.missing > 0 || (row.files === 0 && row.games > 0))
+                r.push({label: "USUŃ Z LISTY BRAKUJĄCE GRY", danger: true, run: function () {
+                    root.ask({title: "Usunąć z listy gry bez plików?", button: "USUŃ BRAKUJĄCE",
+                        note: row.path + "\nBrakujące pliki: " + row.missing + ". Jeśli dysk jest tylko odłączony, najpierw go podłącz i wybierz „Szukaj nowych gier”. Gry bez plików znikną graczom z biblioteki razem z wyborem wersji.",
+                        run: function () { AdminState.forgetMissing(row.id) }})
+                }})
             r.push({label: "USUŃ Z LISTY", danger: true, run: function () {
                 root.ask({title: "Usunąć folder z listy?", button: "USUŃ Z LISTY",
                     note: row.path + "\nPliki na dysku zostaną, ale gry, które są tylko w tym folderze, znikną graczom z biblioteki.",

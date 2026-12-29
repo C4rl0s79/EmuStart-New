@@ -974,6 +974,7 @@ struct LibraryRoot {
     std::optional<int> scan_interval_h;
     int files = 0;
     int games = 0;
+    int files_missing = 0;             // ROM-y: pliki gier, których ostatni skan nie znalazł (8-98)
     std::vector<std::string> systems;  // ROM-y: systemy z grami w korzeniu (6b-4)
     std::vector<std::string> unknown;  // ROM-y: foldery bez rozpoznanego systemu
     std::optional<std::int64_t> last_scan_at;

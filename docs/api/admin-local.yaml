@@ -1336,6 +1336,27 @@ paths:
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
 
+  /admin/library-roots/{root_id}/forget-missing:
+    post:
+      operationId: adminForgetMissing
+      tags: [admin-library]
+      summary: Skan folderu, który usuwa z listy gry bez plików na dysku (na polecenie administratora)
+      description: Kolejkuje rom_index z celem `missing:<id>`. Pliki na dysku bez zmian. Wpis w audit_log.
+      x-es-requires: {auth: local}
+      x-es-max-body: 0
+      x-es-errors: [not_found, validation_failed]
+      parameters:
+        - $ref: 'openapi.yaml#/components/parameters/LibraryRootIdPath'
+      responses:
+        '202':
+          description: Zakolejkowano.
+          content:
+            application/json:
+              schema: {$ref: 'openapi.yaml#/components/schemas/JobsCreated'}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+        '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+
   /admin/systems/{system_id}/scan:
     post:
       operationId: adminScanSystem

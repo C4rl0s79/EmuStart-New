@@ -592,6 +592,15 @@ AdminResult<void> AdminClient::set_bios_folder(std::optional<std::string> path) 
     return {};
 }
 
+AdminResult<void> AdminClient::forget_missing(std::int64_t root_id) {
+    auto body =
+        call(bhttp::verb::post, "library-roots/" + std::to_string(root_id) + "/forget-missing", {}, 202);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return {};
+}
+
 AdminResult<void> AdminClient::scan_library_root(std::int64_t root_id) {
     auto body = call(bhttp::verb::post, "library-roots/" + std::to_string(root_id) + "/scan", {}, 202);
     if (!body) {

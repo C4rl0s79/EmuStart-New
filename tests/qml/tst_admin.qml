@@ -201,6 +201,18 @@ TestCase {
         confirmAsk("scanRoot:5")
         compare(AdminState.lastAction, "deleteRoot:5")
 
+        // 8-98: brakujące gry znikają z listy tylko po potwierdzeniu.
+        var root = findChild(win.contentItem, "table_roots")
+        verify(!win.actionsFor("roots", {id: 5, kind: "roms", path: "D:\\ROMS", missing: 0})
+                   .some(function (a) { return a.label === "USUŃ Z LISTY BRAKUJĄCE GRY" }))
+        var forget = win.actionsFor("roots", {id: 5, kind: "roms", path: "D:\\ROMS", missing: 3})
+                        .filter(function (a) { return a.label === "USUŃ Z LISTY BRAKUJĄCE GRY" })
+        compare(forget.length, 1)
+        forget[0].run()
+        confirmAsk("deleteRoot:5")
+        compare(AdminState.lastAction, "forgetMissing:5")
+        root.forceActiveFocus()
+
         findChild(win.contentItem, "rootPath").text = "E:\\GOG\\_depots"
         mouseClick(findChild(win.contentItem, "rootKind_gog")) // wybór GOG
         mouseClick(findChild(win.contentItem, "addRoot"))

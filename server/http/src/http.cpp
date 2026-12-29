@@ -1997,13 +1997,14 @@ Response AdminDispatcher::handle(const Request& req, std::string_view actor) {
         return reply(admin_->create_library_root(*body, actor),
                      [](const auto& v) { return created(api::to_json(v)); });
     }
-    if (is(bhttp::verb::post, {"library-roots", "*", "scan"})) {
+    const bool forget_missing = is(bhttp::verb::post, {"library-roots", "*", "forget-missing"});
+    if (forget_missing || is(bhttp::verb::post, {"library-roots", "*", "scan"})) {
         if (!req.body().empty()) {
             return problem(ErrorCode::limit_exceeded);  // x-es-max-body: 0
         }
         const auto id = id_at(1);
         return id ? reply(
-                        admin_->scan_library_root(*id, actor),
+                        admin_->scan_library_root(*id, actor, forget_missing),
                         [](const auto& v) { return json_response(bhttp::status::accepted, api::to_json(v)); })
                   : problem(ErrorCode::validation_failed, "root_id");
     }

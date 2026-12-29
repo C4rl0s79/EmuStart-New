@@ -60,15 +60,18 @@ struct ScanStats {
 // (hardlinki = jeden obiekt), `root_file_paths`, gry `emu` z wersjami (`rom_variants`, `rom_files`) i foldery
 // nierozpoznane. Sumy kontrolne nie są liczone (6b-5): plik dostaje je przy pierwszym pobraniu przez klienta.
 // `only_system` (8-31): czyta i sprząta wyłącznie foldery tej platformy; reszta korzenia bez zmian.
+// Wersja, której plik zniknął, zostaje (8-98); `forget_missing` = administrator kazał usunąć takie z listy.
 // `unlocked`: bramka zwalniająca blokadę bazy na czas listingu katalogów.
 [[nodiscard]] std::expected<ScanStats, std::string> scan_rom_root(
     db::Database& db, std::int64_t root_id, const std::filesystem::path& root_path,
     const SystemsCatalog& systems, std::int64_t now_ms,
     const std::function<void(std::uint64_t seen)>& on_progress = {},
-    const std::function<void(const std::function<void()>&)>& unlocked = {},
-    std::string_view only_system = {});
+    const std::function<void(const std::function<void()>&)>& unlocked = {}, std::string_view only_system = {},
+    bool forget_missing = false);
 
 // Cel zadania `rom_index` dla jednej platformy: `system:<id>`.
 inline constexpr std::string_view kSystemScanTarget = "system:";
+// Cel zadania `rom_index`, które usuwa z listy gry bez plików w jednym folderze: `missing:<id folderu>`.
+inline constexpr std::string_view kForgetMissingTarget = "missing:";
 
 }  // namespace es::srv::emu

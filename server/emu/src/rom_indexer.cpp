@@ -739,7 +739,7 @@ bool update_hide_flags(db::Database& db, infra::LibraryStore& library) {
 std::expected<ScanStats, std::string> scan_rom_root(
     db::Database& db, std::int64_t root_id, const fs::path& root_path, const SystemsCatalog& systems,
     std::int64_t now_ms, const std::function<void(std::uint64_t seen)>& on_progress, const Unlock& unlocked,
-    std::string_view only_system) {
+    std::string_view only_system, bool forget_missing) {
     const auto run_unlocked = [&](const std::function<void()>& fn) {
         if (unlocked) {
             unlocked(fn);
@@ -910,12 +910,19 @@ std::expected<ScanStats, std::string> scan_rom_root(
     }
 
     // Gry i wersje. Klucz wersji: system + ścieżka w katalogu systemu (z folderem kolekcji tłumaczeń).
-    auto variant_by_key = db.prepare("SELECT id, root_id FROM rom_variants WHERE scan_key = ?1");
+    // Trzecia kolumna: wersja ma wszystkie pliki w swoim folderze (wersja bez pliku nie zasłania kopii z
+    // innego folderu).
+    auto variant_by_key = db.prepare(
+        "SELECT v.id, v.root_id, NOT EXISTS (SELECT 1 FROM rom_files f WHERE f.variant_id = v.id AND NOT "
+        "EXISTS (SELECT 1 FROM root_file_paths p WHERE p.object_id = f.object_id AND p.root_id = v.root_id)) "
+        "FROM rom_variants v WHERE v.scan_key = ?1");
     // CROSS JOIN ustala kolejność: najpierw plik. Inaczej SQLite bez statystyk przegląda przy każdej grze
     // całą platformę (8-50).
     auto other_root_object = db.prepare(
         "SELECT 1 FROM rom_files f CROSS JOIN rom_variants v ON v.id = f.variant_id "
-        "WHERE f.object_id = ?1 AND v.system_id = ?2 AND v.root_id <> ?3 AND v.root_id < ?3 LIMIT 1");
+        "WHERE f.object_id = ?1 AND v.system_id = ?2 AND v.root_id <> ?3 AND v.root_id < ?3 AND EXISTS "
+        "(SELECT 1 FROM root_file_paths p WHERE p.object_id = f.object_id AND p.root_id = v.root_id) "
+        "LIMIT 1");
     auto game_by_title = db.prepare(
         "SELECT g.id FROM rom_variants v JOIN games g ON g.id = v.game_id "
         "WHERE v.system_id = ?1 AND v.base_title = ?2 AND g.source = 'emu' LIMIT 1");
@@ -982,7 +989,8 @@ std::expected<ScanStats, std::string> scan_rom_root(
             std::optional<std::int64_t> vid;
             bool earlier_root = false;
             if (*row) {
-                earlier_root = !variant_by_key->column_is_null(1) && variant_by_key->column_int(1) < root_id;
+                earlier_root = !variant_by_key->column_is_null(1) &&
+                               variant_by_key->column_int(1) < root_id && variant_by_key->column_int(2) != 0;
                 vid = variant_by_key->column_int(0);
             }
             if (!variant_by_key->reset()) {
@@ -991,7 +999,14 @@ std::expected<ScanStats, std::string> scan_rom_root(
             if (earlier_root) {
                 continue;  // ta sama ścieżka we wcześniejszym korzeniu wygrywa (NXT `rom_roots`)
             }
-            if (g.unread && vid) {  // zajęty plik nie zmienia tytułu ani klucza znanej gry
+            // Podfolder gry, którego nie dało się odczytać: spis plików byłby niepełny.
+            const std::string inside = join_rel(sys.rel, g.rel) + "/";
+            const bool partial = std::ranges::any_of(
+                unreadable, [&](const std::string& rel) { return (rel + "/").starts_with(inside); });
+            if (partial && !vid) {
+                continue;
+            }
+            if ((g.unread || partial) && vid) {  // zajęty plik nie zmienia tytułu ani klucza znanej gry
                 if (!exec(db, "UPDATE rom_variants SET seen_at = ?1 WHERE id = ?2", now_ms, *vid)) {
                     return std::unexpected("skan ROM-ów: zapis wersji");
                 }
@@ -1220,27 +1235,44 @@ std::expected<ScanStats, std::string> scan_rom_root(
             return exec(db, "DELETE FROM root_file_paths WHERE root_id = ?1 AND rel_path = ?2", root_id, rel);
         });
     };
-    // Zniknięte: ścieżki, wersje (z wyborami kont) i gry bez wersji; obiekty bez ścieżek → `missing`.
-    // Pliki na dysku nie są nigdy zmieniane (serwer nie zapisuje w korzeniu ROM-ów).
+    // Skan niczego nie usuwa z powodu braku pliku (8-98): odłączony dysk to nie decyzja o usunięciu gier.
+    // Wersja znika tylko, gdy jej pliki są w tym folderze pod inną nazwą albo przestały być grą (plik
+    // wspólny z inną platformą, jak w MAME i FBNeo, to za mało), i na wyraźne polecenie administratora
+    // (`forget_missing`). Pliki na dysku nie są nigdy zmieniane.
     if (stats.unreadable == 0 &&
         (!forget_paths() ||
-         !exec(db,
-               "DELETE FROM user_variant_choice WHERE variant_id IN "
-               "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id))",
-               root_id, now_ms, only) ||
-         !exec(db,
-               "DELETE FROM variant_overrides WHERE variant_id IN "
-               "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id))",
-               root_id, now_ms, only) ||
-         !exec(db,
-               "DELETE FROM rom_identity WHERE variant_id IN "
-               "(SELECT id FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id))",
-               root_id, now_ms, only) ||
-         !exec(db, "DELETE FROM rom_variants WHERE root_id = ?1 AND seen_at < ?2 AND ?3 IN ('', system_id)",
-               root_id, now_ms, only) ||
          !db.execute("UPDATE file_objects SET state = 'missing' WHERE state <> 'missing' AND NOT EXISTS "
-                     "(SELECT 1 FROM root_file_paths r WHERE r.object_id = file_objects.id)"))) {
-        return std::unexpected("skan ROM-ów: sprzątanie zniknętych");
+                     "(SELECT 1 FROM root_file_paths r WHERE r.object_id = file_objects.id)") ||
+         // Ten sam plik (numer, rozmiar, data) wrócił: znane sumy dalej obowiązują.
+         !db.execute("UPDATE file_objects SET state = CASE WHEN sha256 IS NULL THEN 'changed' ELSE 'ok' END "
+                     "WHERE state = 'missing' AND EXISTS "
+                     "(SELECT 1 FROM root_file_paths r WHERE r.object_id = file_objects.id)") ||
+         !db.execute("CREATE TEMP TABLE IF NOT EXISTS scan_dropped(id INTEGER PRIMARY KEY)") ||
+         !db.execute("DELETE FROM scan_dropped") ||
+         !exec(db,
+               "INSERT INTO scan_dropped SELECT v.id FROM rom_variants v WHERE v.root_id = ?1 AND "
+               "v.seen_at < ?2 AND ?3 IN ('', v.system_id) AND (?4 <> 0 OR NOT EXISTS "
+               "(SELECT 1 FROM rom_files f WHERE f.variant_id = v.id AND (NOT EXISTS "
+               "(SELECT 1 FROM root_file_paths p WHERE p.object_id = f.object_id AND p.root_id = v.root_id) "
+               "OR (EXISTS (SELECT 1 FROM rom_files b JOIN rom_variants o ON o.id = b.variant_id "
+               "WHERE b.object_id = f.object_id AND o.system_id <> v.system_id) AND NOT EXISTS "
+               "(SELECT 1 FROM rom_files b JOIN rom_variants n ON n.id = b.variant_id WHERE b.object_id = "
+               "f.object_id AND n.system_id = v.system_id AND n.seen_at = ?2)))))",
+               root_id, now_ms, only, static_cast<std::int64_t>(forget_missing ? 1 : 0)) ||
+         // Ten sam plik pod nową nazwą: wybór gracza idzie za plikiem.
+         !exec(db,
+               "UPDATE user_variant_choice SET variant_id = COALESCE((SELECT n.id FROM rom_files a "
+               "JOIN rom_files b ON b.object_id = a.object_id JOIN rom_variants n ON n.id = b.variant_id "
+               "JOIN rom_variants o ON o.id = a.variant_id WHERE a.variant_id = "
+               "user_variant_choice.variant_id AND n.game_id = o.game_id AND n.system_id = o.system_id AND "
+               "n.seen_at = ?1 ORDER BY n.id LIMIT 1), variant_id) "
+               "WHERE variant_id IN (SELECT id FROM scan_dropped)",
+               now_ms) ||
+         !db.execute("DELETE FROM user_variant_choice WHERE variant_id IN (SELECT id FROM scan_dropped)") ||
+         !db.execute("DELETE FROM variant_overrides WHERE variant_id IN (SELECT id FROM scan_dropped)") ||
+         !db.execute("DELETE FROM rom_identity WHERE variant_id IN (SELECT id FROM scan_dropped)") ||
+         !db.execute("DELETE FROM rom_variants WHERE id IN (SELECT id FROM scan_dropped)"))) {
+        return std::unexpected("skan ROM-ów: sprzątanie wersji");
     }
     std::vector<std::int64_t> gone;
     auto orphans = db.prepare(
