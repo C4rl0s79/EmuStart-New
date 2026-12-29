@@ -225,15 +225,6 @@ bool same_title(const std::vector<std::string>& keys, const json::object& row) {
            });
 }
 
-std::optional<int> year_of_release(std::int64_t seconds) {
-    if (seconds == 0 || std::abs(seconds / 86400) > 60'000) {  // ±164 lata
-        return std::nullopt;
-    }
-    const auto day =
-        std::chrono::floor<std::chrono::days>(std::chrono::sys_seconds{std::chrono::seconds(seconds)});
-    return static_cast<int>(std::chrono::year_month_day(day).year());
-}
-
 std::vector<std::string> names_of(const SeriesGame& game) {
     auto out = title_names(game.title);
     out.insert(out.end(), game.others.begin(), game.others.end());
@@ -442,80 +433,6 @@ std::expected<std::map<std::string, json::object>, ArtFail> by_store(const IgdbQ
 IgdbQuery igdb(const storage::SecretValue& key, const ArtSend& send) {
     return [session = std::make_shared<Session>(key, send)](
                std::string_view endpoint, const std::string& body) { return session->query(endpoint, body); };
-}
-
-ArtProviderClient igdb_art(const IgdbQuery& query) {
-    ArtProviderClient out;
-    out.provider = api::ArtProvider::igdb;
-    out.interval = kInterval;
-    out.kinds = {api::MediaKind::cover, api::MediaKind::hero};
-    out.search = [query](const ArtGame& game) -> std::expected<std::vector<ArtCandidate>, ArtFail> {
-        const auto rows = query("games", concat({"search \"", phrase(game.title),
-                                                 "\"; fields id,name,first_release_date; limit 20;"}));
-        if (!rows) {
-            return std::unexpected(rows.error());
-        }
-        std::vector<ArtCandidate> found;
-        for (const json::value& v : *rows) {
-            const auto* o = v.if_object();
-            if (o != nullptr && number(*o, "id") > 0 && !text(*o, "name").empty()) {
-                found.push_back({std::to_string(number(*o, "id")), text(*o, "name"),
-                                 year_of_release(number(*o, "first_release_date"))});
-            }
-        }
-        return found;
-    };
-    out.identify = [query, search = out.search](
-                       const ArtGame& game) -> std::expected<std::optional<std::string>, ArtFail> {
-        if (!game.steam_app.empty()) {
-            const std::string key = "steam:" + game.steam_app;
-            const auto rows = by_store(query, {{key, game.title, ""}});
-            if (!rows) {
-                return std::unexpected(rows.error());
-            }
-            if (const auto it = rows->find(key); it != rows->end()) {
-                return std::to_string(number(it->second, "id"));
-            }
-        }
-        const auto found = search(game);
-        if (!found) {
-            return std::unexpected(found.error());
-        }
-        return pick_game(game, *found);
-    };
-    out.art = [query](const std::string& id, const ArtAsk& ask) -> std::expected<ArtPage, ArtFail> {
-        ArtPage page;
-        const bool cover = ask.kind == api::MediaKind::cover;
-        if (ask.animated || (!cover && ask.kind != api::MediaKind::hero) || id.empty() ||
-            !std::ranges::all_of(id, [](char c) { return c >= '0' && c <= '9'; })) {
-            return page;
-        }
-        constexpr int kLimit = 50;
-        const auto rows = query(cover ? "covers" : "artworks",
-                                concat({"fields image_id,width,height; where game = ", id,
-                                        "; limit 50; offset ", std::to_string(ask.page * kLimit), ";"}));
-        if (!rows) {
-            return std::unexpected(rows.error());
-        }
-        for (const json::value& v : *rows) {
-            const auto* o = v.if_object();
-            const std::string image = o == nullptr ? "" : text(*o, "image_id");
-            if (image.empty()) {
-                continue;
-            }
-            const auto side = [&](std::string_view field) {
-                return static_cast<int>(std::clamp<std::int64_t>(number(*o, field), 0, 16384));
-            };
-            page.items.push_back({concat({cover ? "t_cover_big_2x/" : "t_1080p/", image, ".jpg"}),
-                                  concat({cover ? "t_cover_big/" : "t_screenshot_med/", image, ".jpg"}),
-                                  side("width"),
-                                  side("height"),
-                                  {}});
-        }
-        page.more = rows->size() >= kLimit;
-        return page;
-    };
-    return out;
 }
 
 std::optional<int> igdb_platform(std::string_view system) {

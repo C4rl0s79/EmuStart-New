@@ -483,6 +483,7 @@ void ClientCore::openAccount() {
     }
     if (keys) {
         keys_.emplace(std::move(*keys));
+        app::drop_unused_keys(*keys_);  // nieudane usunięcie ponowi następny start
         keys_claimed_ = !verifying_account_ || !app::keys_owner(*keys_);
     }
     publishPlayer();
@@ -1010,7 +1011,6 @@ void ClientCore::publishArtSources(const QString& provider, const QString& messa
                         {QStringLiteral("about"), qs(std::string(s.about))},
                         {QStringLiteral("keyPage"), qs(std::string(s.key_page))},
                         {QStringLiteral("keyLabel"), qs(std::string(s.key_label))},
-                        {QStringLiteral("secretLabel"), qs(std::string(s.secret_label))},
                         {QStringLiteral("ready"), keys_ && keys_->contains(app::art_key_name(s.provider))},
                         {QStringLiteral("message"), here ? message : QString()},
                         {QStringLiteral("failed"), here && failed}});
@@ -2494,6 +2494,18 @@ void ClientCore::setSeries(const QString& gameId, const QString& mode, const QSt
     syncArt();
 }
 
+void ClientCore::findSeries() {
+    if (!link_ || !online_) {
+        emit jobFinished(false, QStringLiteral("Serie podaje serwer, a teraz nie ma z nim połączenia."));
+        return;
+    }
+    series_forget_ = true;
+    emit jobFinished(true, QStringLiteral("Szukam serii jeszcze raz."));
+    stopSeries();
+    series_due_ = true;  // trwająca runda grafik zacznie serie sama
+    syncArt();
+}
+
 void ClientCore::syncArt() {
     // Runda, w której został tylko serwis dodatkowy albo proszący o przerwę, nie może godzinami zasłaniać
     // nowych gier przed pozostałymi: zrobione jest zapisane, a przerwę nowa runda zna.
@@ -2537,7 +2549,7 @@ void ClientCore::artSlice() {
     art_due_ = false;
     const storage::SecretStore* keys = keys_ ? &*keys_ : nullptr;
     if (!series_ && std::exchange(series_due_, false)) {
-        series_ = std::make_shared<SeriesRun>(*link_->session, link_->back_db, keys);
+        series_ = std::make_shared<SeriesRun>(*link_->session, link_->back_db, series_forget_);
         series_step_ = {};
         syncCollections();
     }
@@ -2594,12 +2606,9 @@ void ClientCore::artSlice() {
 }
 
 void ClientCore::seriesStep(const SeriesRun::Step& s) {
+    series_forget_ = false;
     for (const std::string& e : s.errors) {
         artFailed(e);
-    }
-    if (s.rejected) {
-        publishArtSources(QStringLiteral("igdb"),
-                          QStringLiteral("Serwis nie przyjmuje już tego klucza. Wpisz nowy."), true);
     }
     if (s.groups) {
         publishGroups();
@@ -2607,7 +2616,7 @@ void ClientCore::seriesStep(const SeriesRun::Step& s) {
     series_step_ = s;
     if (s.over) {
         series_.reset();
-        if (s.waiting && !s.rejected && s.errors.empty()) {
+        if (s.waiting && s.errors.empty()) {
             steam_timer_->start(std::chrono::minutes(1));
         }
         if (!art_ && !s.nothing) {

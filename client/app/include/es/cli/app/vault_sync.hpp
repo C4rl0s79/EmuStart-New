@@ -64,6 +64,9 @@ struct VaultMerge {
 // Do kogo należą teraz; `nullopt` = jeszcze nieprzypisane.
 [[nodiscard]] std::optional<VaultOwner> keys_owner(const storage::SecretStore& keys);
 
+// Usuwa z tego komputera klucz serwisu, którego klient już nie pyta (`kDroppedKey`).
+bool drop_unused_keys(storage::SecretStore& keys);
+
 // Stan z sejfu tego komputera. Paczka innego konta albo serwera jest pomijana.
 [[nodiscard]] VaultState load_vault(const storage::SecretStore& keys, const VaultOwner& owner);
 // Nowa paczka z kluczami tego komputera, jeszcze niewysłana. Zapis przed wysłaniem: po przerwanym połączeniu

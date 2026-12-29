@@ -156,6 +156,11 @@ Tło ekranów bez własnej grafiki (2026-12-23): `assets/brand/hall-backdrop.jpg
 cabinets receding into the distance seen from a low angle, reflections on a polished dark floor, wide dark empty space
 in the center`. Rozmyte (Gauss 7 px) i przyciemnione, więc zmyślonych napisów modelu nie da się przeczytać.
 
+Loga kategorii (2026-12-29): `assets/brand/category-*.png`, wysokość 300 px, tło przezroczyste. Format jak loga platform: rysunek i obok nazwa
+kategorii. Rysunki to ilustracje opisane niżej, „Ulubione” mają gwiazdę. Napis Bungee, złoty z ciemnozieloną obwódką; materiał liter z ComfyUI
+(img2img, seed 83, siła 0,55), a kształt liter z czcionki, więc napis jest zawsze poprawny. Zastąpiły pliki `platform-all`, `-series`, `-pc`,
+`-console`, `-computer` i `-arcade`.
+
 Ilustracje platform bez logo (2026-12-23): `assets/brand/platform-gog.png` i `platform-all.png`, 1152 × 896, seed 8101, tło wycięte,
 zmyślone napisy zasłonięte. Prompt = [PRZEDMIOT] + `, single centered object, whole object visible with margin around it, isolated on a pure
 solid black background, product render, painted deep pine green and moss green with warm golden trim, screen glowing with warm firefly yellow

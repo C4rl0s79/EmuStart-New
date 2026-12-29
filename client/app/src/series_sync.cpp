@@ -284,6 +284,16 @@ ClientResult<void> SeriesSync::lookup() {
     return {};
 }
 
+ClientResult<void> SeriesSync::forget_answers(db::Database& db) {
+    for (const db::Sql sql : {db::Sql("DELETE FROM series_search WHERE game LIKE 'steam:%'"),
+                              db::Sql("DELETE FROM meta WHERE key = 'series_rev'")}) {
+        if (auto r = db.execute(sql); !r) {
+            return from_db(r.error());
+        }
+    }
+    return {};
+}
+
 ClientResult<bool> SeriesSync::begin() {
     queue_.clear();
     parents_.clear();
@@ -330,21 +340,15 @@ ClientResult<bool> SeriesSync::begin() {
         }
         others[releases->column_text(0)].push_back(releases->column_text(1));
     }
-    // Bez dem WHDLoad: tytuł dema bywa taki sam jak tytuł gry na Amigę.
+    // Ujemne terminy są z wersji, w których klient miał własny klucz IGDB.
     auto s = db_->prepare(
-        "SELECT l.game_id, l.title, coalesce(l.system_id, ''), s.game IS NULL OR (s.retry_at <= ?1 AND "
-        "(s.retry_at >= 0 OR ?2 = 1 OR -s.retry_at <= ?1)) FROM "
-        "library l LEFT JOIN series_search s "
-        "ON s.game = l.game_id WHERE "
-        "coalesce(l.system_id, '') <> 'amigawhddemos' AND (?2 = 1 OR l.game_id LIKE 'steam:%') "
-        "ORDER BY coalesce(s.retry_at, 0), l.sort_title");
+        "SELECT l.game_id, l.title, coalesce(l.system_id, ''), s.game IS NULL OR abs(s.retry_at) <= ?1 "
+        "FROM library l LEFT JOIN series_search s ON s.game = l.game_id WHERE l.game_id LIKE 'steam:%' "
+        "ORDER BY abs(coalesce(s.retry_at, 0)), l.sort_title");
     if (!s) {
         return from_db(s.error());
     }
     if (auto b = s->bind_int(1, now_()); !b) {
-        return from_db(b.error());
-    }
-    if (auto b = s->bind_int(2, igdb_ ? 1 : 0); !b) {
         return from_db(b.error());
     }
     for (;;) {
@@ -390,22 +394,15 @@ ClientResult<void> SeriesSync::save(const SeriesFound& found) {
         return from_db(tx.error());
     }
     for (const SeriesInfo& g : found.games) {
-        // Wynik bez któregoś źródła nie zmienia znanego, a pusty nic nie mówi: inni nie mogą dostać „brak
-        // serii”.
-        const bool empty = g.series.empty() && g.groups.empty();
-        const bool unsure = found.partial || !igdb_;
+        // Sama Wikidata nie zmienia znanego wyniku, a pusty nic nie mówi: inni nie mogą dostać „brak serii”.
         db::DbResult<void> r;
-        if (!unsure || !empty) {
-            r = store(*db_, series_entry(g), unsure);
+        if (!g.series.empty() || !g.groups.empty()) {
+            r = store(*db_, series_entry(g), true);
         }
         if (r) {
-            const bool none = !igdb_ || empty;
-            // Ujemny = szukane bez klucza IGDB: gdy klucz się pojawi, pytanie idzie od razu.
-            const std::int64_t at = found.partial ? now_() + kDay : none ? now_() + kSearchAgain : 0;
-            const std::int64_t again = igdb_ ? at : -at;
+            const std::int64_t again = now_() + (found.partial ? kDay : kSearchAgain);
             r = detail::write_row(
-                *db_,
-                db::Sql("INSERT OR REPLACE INTO series_search(game, retry_at) VALUES(?1, nullif(?2, 0))"),
+                *db_, db::Sql("INSERT OR REPLACE INTO series_search(game, retry_at) VALUES(?1, ?2)"),
                 [&](detail::Bind& b) { b.text(g.id).num(again); });
         }
         if (!r) {

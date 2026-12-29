@@ -71,7 +71,7 @@ AppState::AppState(QObject* parent) : QObject(parent) {
         if (tiles != group_tiles_) {
             rebuildSources();
             if ((library_.filter() == QStringLiteral("grp:collections") && tiles.second == 0) ||
-                (library_.filter() == QStringLiteral("grp:series") && tiles.first == 0)) {
+                (library_.filter().startsWith(QStringLiteral("grp:series")) && tiles.first == 0)) {
                 library_.setFilter({});
             }
         }
@@ -939,7 +939,7 @@ void AppState::setSettings(const QVariantMap& settings) {
         library_.setHiddenFlags(flags);
         library_.setHiddenSeries(settings_.value(series).toString());
         rebuildSources();
-        if (library_.filter() == QStringLiteral("grp:series") && group_tiles_.first == 0) {
+        if (library_.filter().startsWith(QStringLiteral("grp:series")) && group_tiles_.first == 0) {
             library_.setFilter(QString());  // otwarta pozycja panelu właśnie zniknęła
         }
         emit systemsChanged();
@@ -1245,6 +1245,10 @@ void AppState::chooseArt(const QString& gameId, const QString& kind, bool animat
 
 void AppState::removeArtKey(const QString& provider) {
     post([c = core_, provider] { c->removeArtKey(provider); });
+}
+
+void AppState::findSeries() {
+    post([c = core_] { c->findSeries(); });
 }
 
 void AppState::checkUpdatesNow() {

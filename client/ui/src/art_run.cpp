@@ -96,13 +96,13 @@ ArtRun::Step ArtRun::step() {
     return s;
 }
 
-SeriesRun::SeriesRun(app::Session& session, db::Database& db, const storage::SecretStore* keys) {
+SeriesRun::SeriesRun(app::Session& session, db::Database& db, bool forget) : db_(&db), forget_(forget) {
     net::PublicHttpsOptions o;
-    o.allowed_hosts = {"id.twitch.tv", "api.igdb.com", std::string(app::kWikidataHost)};
+    o.allowed_hosts = {std::string(app::kWikidataHost)};
     o.timeout = std::chrono::seconds(20);
     o.total_timeout = std::chrono::seconds(30);
     o.max_response_bytes = std::size_t{16} << 20U;
-    o.max_redirects = 0;  // klucz nie idzie za przekierowaniem
+    o.max_redirects = 0;
     http_ = std::make_unique<net::PublicHttpsClient>(std::move(o));
     const app::ArtSend send = [this](const net::PublicRequest& q) -> net::NetResult<net::Response> {
         if (stopped_) {
@@ -110,16 +110,9 @@ SeriesRun::SeriesRun(app::Session& session, db::Database& db, const storage::Sec
         }
         return http_->send(q);
     };
-    app::IgdbQuery query;
-    if (keys != nullptr) {
-        if (const auto key = keys->get(app::art_key_name(api::ArtProvider::igdb))) {
-            query = app::igdb(*key, send);
-        }
-    }
-    series_.emplace(session, db, static_cast<bool>(query),
-                    [] { return QDateTime::currentMSecsSinceEpoch(); });
-    ask_ = [query, send](const std::vector<app::SeriesGame>& games) {
-        return app::recognise_series(query, send, games);
+    series_.emplace(session, db, [] { return QDateTime::currentMSecsSinceEpoch(); });
+    ask_ = [send](const std::vector<app::SeriesGame>& games) {
+        return app::recognise_series({}, send, games);
     };
 }
 
@@ -150,6 +143,11 @@ SeriesRun::Step SeriesRun::step() {
 
 void SeriesRun::advance(Step& s) {
     if (!std::exchange(begun_, true)) {
+        if (forget_) {
+            if (const auto r = app::SeriesSync::forget_answers(*db_); !r) {
+                s.errors.push_back(r.error().message);
+            }
+        }
         const auto work = series_->begin();
         s.groups = true;  // `begin` odbiera też serie z innych urządzeń
         s.nothing = s.over = !work || !*work;
@@ -172,10 +170,8 @@ void SeriesRun::advance(Step& s) {
             if (!saved) {
                 s.errors.push_back(saved.error().message);
             }
-        } else if (found.error().why == app::ArtFail::Why::rejected) {
-            s.over = s.rejected = true;
         } else {
-            s.errors.emplace_back("serie gier: IGDB nie odpowiada");
+            s.errors.emplace_back("serie gier: Wikidata nie odpowiada");
             s.over = !series_->skip();
         }
         if (s.over) {

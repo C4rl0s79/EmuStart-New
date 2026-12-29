@@ -320,6 +320,7 @@ public:
     Q_INVOKABLE void setCollection(const QString& gameId, const QString& name, bool member);
     Q_INVOKABLE void setSeries(const QString& gameId, const QString& mode, const QString& name = {});
     Q_INVOKABLE void checkUpdatesNow();
+    Q_INVOKABLE void findSeries();
     Q_INVOKABLE void installProgram();
     Q_INVOKABLE void findDescription(const QString& gameId, const QString& query);
     Q_INVOKABLE void setDescription(const QString& gameId, const QString& title, qint64 id);

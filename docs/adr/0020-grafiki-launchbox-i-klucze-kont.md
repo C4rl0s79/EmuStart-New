@@ -165,3 +165,13 @@ Zmienia zasadę „klucze API są tylko u klienta”: gracz może włączyć prz
 - Zmiany z kilku komputerów łączą się według ostatniej wspólnej wersji. Przy sprzecznych zmianach tego samego klucza wybiera gracz.
 - Starszy serwer: klucze działają lokalnie jak dotąd, bez wysyłania w innej postaci.
 - Pliki SteamGridDB i TheGamesDB, tak jak iiDB, pobiera tylko gracz z własnym kluczem do serwisu. To zastępuje zdanie „Klient bez klucza korzysta z wyboru zapisanego przez inny klient”.
+
+## Dopisek 2026-12-29 (8-83, 8-84): IGDB tylko na serwerze
+
+Zastępuje zdania o kluczu IGDB gracza w dopiskach z 8-56 i 8-65, decyzją użytkownika.
+
+- IGDB pyta wyłącznie serwer, jednym kluczem z panelu i jednym limitem. Klient nie łączy się z `api.igdb.com` ani `id.twitch.tv`.
+- Klucz IGDB zapisany w kliencie jest usuwany przy starcie, a z paczki kluczy przy pierwszym uzgodnieniu. Nazwa zostaje na liście dozwolonych, bo starsze paczki muszą się otworzyć.
+- Tła (8-83): gra bez tła z innego źródła dostaje tło z IGDB, na tych samych zasadach co okładka.
+- Wybrane wcześniej grafiki z IGDB zostają. Klient pobiera je jak dotąd z `images.igdb.com`, bez klucza.
+- Klient rozpoznaje sam tylko gry ze Steama i tylko w Wikidacie, do której trafiają numery Steam. Wynik jest pomocniczy: odpowiedź serwera ma pierwszeństwo.

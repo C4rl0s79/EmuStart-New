@@ -383,7 +383,7 @@ Pełne kontrakty: `docs/api/openapi.yaml` (sieć), `docs/api/admin-local.yaml` (
 | `PUT /me/games/{id}/favorite` | ulubione (C-26) |
 | `GET/PUT /me/art-choices` | wybór grafik u dostawców, bez plików i kluczy API (ADR 0020) |
 | `POST /me/series/lookup` | serie i daty gier ze Steama, rozpoznane przez serwer po numerze i tytule (8-58) |
-| `GET/PUT /me/series` | serie gier i serie nadrzędne rozpoznane przez klienta w IGDB i Wikidacie, poprawki konta (7-7c) |
+| `GET/PUT /me/series` | serie gier i serie nadrzędne rozpoznane przez serwer w IGDB i Wikidacie, a gry Steam także przez klienta w Wikidacie, poprawki konta (7-7c) |
 | `GET/PUT /me/collections` | kolekcje gracza, zmiana po zmianie (7-7b) |
 | `GET/PUT /me/settings` | ustawienia gracza wspólne dla jego urządzeń (6d-2) |
 | `GET /media/{sha256}?v=` | grafiki niezmienne (`immutable`), wariant `MediaVariant` (C-16) |

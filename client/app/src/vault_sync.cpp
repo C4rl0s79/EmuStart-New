@@ -131,6 +131,10 @@ VaultMerge merge_vault(const VaultRecords* base, const VaultRecords& local, cons
     }
     VaultMerge out;
     for (const std::string& name : names) {
+        if (name == kDroppedKey) {
+            out.records.emplace(name, storage::SecretValue());
+            continue;
+        }
         const std::string_view l = value_of(local, name);
         const std::string_view r = value_of(remote, name);
         const bool known = base != nullptr && base->contains(name);
@@ -198,6 +202,16 @@ std::optional<bool> claim_keys(storage::SecretStore& keys, const VaultOwner& own
         }
     }
     return changed;
+}
+
+bool drop_unused_keys(storage::SecretStore& keys) {
+    bool ok = true;
+    for (const std::string& name : keys.names()) {  // także odłożone klucze innych kont (`kept:…`)
+        if (name == kDroppedKey || (name.starts_with("kept:") && name.ends_with(kDroppedKey))) {
+            ok = keys.erase(name).has_value() && ok;
+        }
+    }
+    return ok;
 }
 
 VaultState load_vault(const storage::SecretStore& keys, const VaultOwner& owner) {

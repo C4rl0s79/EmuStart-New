@@ -326,7 +326,7 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             textSize: page.bodySize
             hints: [{button: "A", label: !page.current && empty.action !== "" ? empty.action.charAt(0) + empty.action.slice(1).toLowerCase() : page.current && page.current.group ? "Otwórz" : "Szczegóły"}, {button: "LB RB", label: "System"},
-                    {button: "LT RT", label: page.current && !page.current.group && (AppState.library.filter === "grp:series" || AppState.settings.sort === "new" || AppState.settings.sort === "old") ? "Rok" : "Litera"},
+                    {button: "LT RT", label: page.current && !page.current.group && (AppState.library.filter.startsWith("grp:series") || AppState.settings.sort === "new" || AppState.settings.sort === "old") ? "Rok" : "Litera"},
                     {button: "X", label: "Filtry" + (AppState.library.activeFilters > 0 ? " (" + AppState.library.activeFilters + ")" : "")},
                     {button: "START", label: "Ustawienia"},
                     {button: "B", label: AppState.library.crumbs !== "" ? "Poziom wyżej" : "Platformy"}]

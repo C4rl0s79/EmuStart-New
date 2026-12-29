@@ -205,6 +205,7 @@ private:
     [[nodiscard]] GroupTree::Rules unhidden() const;
     [[nodiscard]] std::int64_t released(int item) const;  // sekundy; bez daty = koniec listy
     [[nodiscard]] QString initial(int row) const;
+    [[nodiscard]] bool inSeries() const;
     [[nodiscard]] const GroupTree* tree() const;
     [[nodiscard]] GroupTree::Path path() const { return stack_.empty() ? GroupTree::Path{} : stack_.back(); }
     // Pierwsza gra kafla, dla której `has` jest prawdą; -1 = żadna.
@@ -312,6 +313,8 @@ protected:
     std::vector<Entry> entries_;
 
 private:
+    [[nodiscard]] static QString picture(const Entry& e);
+
     QHash<QString, QString> logos_;
 };
 

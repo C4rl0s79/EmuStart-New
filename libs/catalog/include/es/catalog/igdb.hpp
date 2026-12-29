@@ -29,10 +29,6 @@ using IgdbQuery = std::function<std::expected<boost::json::array, ArtFail>(std::
 // sekundę w całym programie. Bezpieczne z wielu wątków.
 [[nodiscard]] IgdbQuery igdb(const storage::SecretValue& key, const ArtSend& send);
 
-// Okładki i grafiki promocyjne (tła); logo i animacji IGDB nie ma. Zrzut ekranu nigdy nie jest tłem (ADR
-// 0020).
-[[nodiscard]] ArtProviderClient igdb_art(const IgdbQuery& query);
-
 struct SeriesGame {
     std::string id;  // klucz gry w bibliotece („gog:…”, „steam:…”, „emu:…”)
     std::string title;

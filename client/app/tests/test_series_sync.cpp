@@ -104,146 +104,123 @@ TEST_CASE("7-7c: swiat i marka z Wikidaty, poziomy wyzej, petla, awaria", "[fast
     CHECK(asked == 0);
 }
 
-TEST_CASE("7-7c: serie na serwer i dla drugiego komputera, ponowienia", "[fast][client]") {
+namespace {
+
+es::db::Database steam_client(const Fixture& f, const std::string& name,
+                              const std::vector<std::string>& ids) {
+    auto db = infra::open_client_db(f.dir.path / name).value();
+    std::vector<es::api::LibraryItem> games;
+    for (const std::string& id : ids) {
+        es::api::LibraryItem game;
+        game.id = id;
+        game.source = es::api::GameSource::steam;
+        game.title = game.sort_title = "Gra " + id;
+        games.push_back(game);
+    }
+    REQUIRE(infra::LibraryCache(db).set_steam(games).value());
+    return db;
+}
+
+}  // namespace
+
+TEST_CASE("8-84: klient pyta sam tylko o gry Steam, reszte serii daje serwer", "[fast][client]") {
     Fixture f;
     app::Session session{enrolled(f), quick()};
     std::int64_t now = kNow;
     {
         es::db::Database sdb = open_server_db(f);
         srv::infra::LibraryStore lib(sdb);
-        for (const auto& [title, id] :
-             {std::pair{"Alfa", "1"}, std::pair{"Beta", "2"}, std::pair{"Gamma", "3"}}) {
-            srv::domain::Game g;
-            g.title = title;
-            g.sort_title = title;
-            REQUIRE(lib.save_game(g, id).has_value());
-        }
+        srv::domain::Game g;
+        g.title = g.sort_title = "Alfa";
+        REQUIRE(lib.save_game(g, "1").has_value());
     }
-    const auto client = [&](const std::string& name) {
-        auto db = infra::open_client_db(f.dir.path / name).value();
-        infra::LibraryCache cache(db);
-        REQUIRE(app::LibrarySync(session, cache).sync().has_value());
-        return db;
-    };
-    const auto sync = [&](es::db::Database& db, bool igdb = true) {
-        return app::SeriesSync(session, db, igdb, [&now] { return now; });
-    };
-    auto a = client("a.sqlite");
-    CHECK_FALSE(sync(a, false).begin().value());  // bez klucza IGDB tylko gry Steam
-    auto s = sync(a);
+    auto db = steam_client(f, "a.sqlite", {"steam:7", "steam:8"});
+    infra::LibraryCache cache(db);
+    REQUIRE(app::LibrarySync(session, cache).sync().has_value());
+    const auto sync = [&] { return app::SeriesSync(session, db, [&now] { return now; }); };
+    const auto value = [&](es::db::Sql sql) { return db.query_text(sql).value(); };
+
+    auto s = sync();
     REQUIRE(s.begin().value());
-    REQUIRE(s.batch().size() == 3);
+    REQUIRE(s.batch().size() == 2);  // bez „gog:1”
     app::SeriesFound found;
-    found.games.resize(3);
-    found.games[0] = {"gog:1", "alfa", "", {"Seria"}, {"Marka"}, 100};
-    found.games[1].id = "gog:2";
-    found.games[2] = {"gog:3", "", "", {"Seria"}, {}, 900'000'000'000};  // data spoza zakresu
+    found.games.resize(2);
+    found.games[0] = {"steam:7", "gra", "", {"Seria"}, {"Marka"}, 100};
+    found.games[1].id = "steam:8";
     found.parents = {{"Seria", {"Wyżej"}}, {"Wyżej", {"Seria"}}};
     REQUIRE_OK(s.save(found));
     CHECK(s.batch().empty());
+    CHECK(value("SELECT series || grps || released FROM series WHERE target = 'steam:7'") ==
+          R"(["Seria"]["Marka"]100)");
+    CHECK(value("SELECT count(*) FROM series WHERE target = 'steam:8'") == "0");
+    CHECK_FALSE(sync().begin().value());
 
-    // Drugi komputer dostaje wynik i o nic nie pyta; po 30 dniach wraca tylko gra bez serii.
-    auto b = client("b.sqlite");
-    CHECK_FALSE(sync(b).begin().value());
-    CHECK(
-        b.query_text("SELECT group_concat(target || series || grps || released, ' ') FROM series").value() ==
-        a.query_text("SELECT group_concat(target || series || grps || released, ' ') FROM series").value());
-    CHECK(b.query_text("SELECT series FROM series WHERE target = 'series:Seria'").value() == R"(["Wyżej"])");
-    CHECK(b.query_text("SELECT count(*) FROM series WHERE target LIKE 'series:%'").value() == "1");
-    CHECK(b.query_text("SELECT released FROM series WHERE target = 'gog:3'").value() == "0");
     now += 31 * kDay;
-    auto later = sync(b);
+    auto later = sync();
     REQUIRE(later.begin().value());
-    REQUIRE(later.batch().size() == 1);
-    CHECK(later.position() == 2);  // 7-20: rozpoznane liczą się jako zrobione
-    CHECK(later.total() == 3);
-    CHECK(later.batch()[0].id == "gog:2");
-
-    // Sama Wikidata nie odpowiada: znany wynik zostaje, gra wraca po dobie.
-    found.games = {{"gog:2", "", "", {"Nowa"}, {}, 0}};
+    // Wikidata nie odpowiada: znany wynik zostaje, gra wraca po dobie.
+    found.games = {{"steam:7", "", "", {}, {}, 0}};
     found.parents.clear();
     found.partial = true;
     REQUIRE_OK(later.save(found));
-    CHECK(b.query_text("SELECT series FROM series WHERE target = 'gog:2'").value() == "[]");
-    CHECK_FALSE(sync(b).begin().value());
+    CHECK(value("SELECT series FROM series WHERE target = 'steam:7'") == R"(["Seria"])");
     now += 2 * kDay;
-    auto last = sync(b);
+    auto last = sync();
     REQUIRE(last.begin().value());
-    // Niepełny pusty wynik (Wikidata padła albo brak klucza) nie staje się „brakiem serii” dla innych.
-    auto c = client("c.sqlite");
-    auto unsure = sync(c);
-    CHECK_FALSE(unsure.begin().value());
-    REQUIRE(c.execute("DELETE FROM series WHERE target = 'gog:1'").has_value());
-    app::SeriesFound none;
-    none.games.resize(1);
-    none.games[0].id = "gog:1";
-    none.partial = true;
-    REQUIRE_OK(unsure.save(none));
-    CHECK(c.query_text("SELECT count(*) FROM series WHERE target = 'gog:1'").value() == "0");
-    auto keyless = sync(b, false);
-    none.partial = false;
-    REQUIRE_OK(keyless.save(none));
-    CHECK(b.query_text("SELECT series FROM series WHERE target = 'gog:1'").value() == R"(["Seria"])");
-
+    CHECK(last.batch().size() == 2);
     CHECK(last.skip());  // awaria paczki nie zatrzymuje następnych, trzecia z rzędu tak
     CHECK(last.batch().empty());
     CHECK(last.skip());
     CHECK_FALSE(last.skip());
-    REQUIRE(b.execute("DELETE FROM series_search WHERE game = 'gog:3'").has_value());
-    auto order = sync(b);
-    REQUIRE(order.begin().value());
-    REQUIRE(order.batch().size() == 3);         // także gog:1, zapisana bez klucza
-    CHECK(order.batch().back().id == "gog:2");  // nieudana na końcu
+
+    // Ujemny termin z wersji z kluczem IGDB znaczy to samo co dodatni.
+    REQUIRE(db.execute("UPDATE series_search SET retry_at = -9000000000000").has_value());
+    CHECK_FALSE(sync().begin().value());
+
+    // Przycisk „Szukaj serii jeszcze raz”: pytanie o wszystko, znane serie zostają do nowej odpowiedzi.
+    REQUIRE_OK(app::SeriesSync::forget_answers(db));
+    CHECK(value("SELECT series FROM series WHERE target = 'steam:7'") == R"(["Seria"])");
+    CHECK(value("SELECT count(*) FROM meta WHERE key = 'series_rev'") == "0");
+    auto again = sync();
+    REQUIRE(again.begin().value());
+    CHECK(again.batch().size() == 2);
 }
 
-TEST_CASE("8-52: gra Steam szukana bez klucza IGDB jest pytana od razu, gdy klucz jest", "[fast][client]") {
+TEST_CASE("8-84: serie z serwera trafiaja na kazdy komputer i wracaja po ponownym szukaniu",
+          "[fast][client]") {
     Fixture f;
     app::Session session{enrolled(f), quick()};
-    std::int64_t now = kNow;
-    const auto client = [&](const std::string& name) {
+    auto sdb = open_server_db(f);
+    REQUIRE(sdb.execute("INSERT INTO game_series(user_id, target, series, grps, released) VALUES"
+                        "(0, 'gog:1', '[\"Seria\"]', '[\"Marka\"]', 100),"
+                        "(0, 'series:Seria', '[\"Wyzej\"]', '[]', 0)")
+                .has_value());
+    for (const char* name : {"a.sqlite", "b.sqlite"}) {
         auto db = infra::open_client_db(f.dir.path / name).value();
-        es::api::LibraryItem game;
-        game.id = "steam:7";
-        game.source = es::api::GameSource::steam;
-        game.title = game.sort_title = "Gra";
-        REQUIRE(infra::LibraryCache(db).set_steam({game}).value());
-        return db;
-    };
-    const auto sync = [&](es::db::Database& db, bool igdb) {
-        return app::SeriesSync(session, db, igdb, [&now] { return now; });
-    };
-    auto a = client("a.sqlite");
-    auto keyless = sync(a, false);
-    REQUIRE(keyless.begin().value());
-    app::SeriesFound found;
-    found.games = {{"steam:7", "", "", {"Seria"}, {}, 0}};
-    REQUIRE_OK(keyless.save(found));
-    CHECK_FALSE(sync(a, false).begin().value());  // bez klucza dopiero za 30 dni
-    auto keyed = sync(a, true);
-    REQUIRE(keyed.begin().value());
-    found.games[0].order = 571'449'600;
-    REQUIRE_OK(keyed.save(found));
-    CHECK(a.query_text("SELECT released FROM series WHERE target = 'steam:7'").value() == "571449600");
-    CHECK_FALSE(sync(a, true).begin().value());
-    now += 31 * kDay;
-    CHECK_FALSE(sync(a, true).begin().value());
+        const auto pull = [&] {
+            CHECK_FALSE(
+                app::SeriesSync(session, db, [] { return kNow; }).begin().value());  // nie ma o co pytać
+            return db
+                .query_text(
+                    "SELECT group_concat(target || series || grps || released, ' ') FROM "
+                    "(SELECT * FROM series WHERE manual = 0 ORDER BY target)")
+                .value();
+        };
+        const std::string all = R"(gog:1["Seria"]["Marka"]100 series:Seria["Wyzej"][]0)";
+        CHECK(pull() == all);
+        REQUIRE(db.execute("DELETE FROM series").has_value());
+        CHECK(pull() != all);  // zwykłe pytanie tylko o zmiany
+        REQUIRE_OK(app::SeriesSync::forget_answers(db));
+        CHECK(pull() == all);
+    }
 }
 
 TEST_CASE("8-58: serie gier Steam z serwera, tylko dla pytajacego", "[fast][client]") {
     Fixture f;
     app::Session session{enrolled(f), quick()};
-    auto db = infra::open_client_db(f.dir.path / "a.sqlite").value();
-    std::vector<es::api::LibraryItem> games;
-    for (const char* id : {"steam:7", "steam:8", "steam:9"}) {
-        es::api::LibraryItem game;
-        game.id = id;
-        game.source = es::api::GameSource::steam;
-        game.title = game.sort_title = std::string("Gra ") + id;
-        games.push_back(game);
-    }
-    REQUIRE(infra::LibraryCache(db).set_steam(games).value());
-    const auto sync = [&](bool igdb) { return app::SeriesSync(session, db, igdb, [] { return kNow; }); };
-    auto first = sync(true);
+    auto db = steam_client(f, "a.sqlite", {"steam:7", "steam:8", "steam:9"});
+    const auto sync = [&] { return app::SeriesSync(session, db, [] { return kNow; }); };
+    auto first = sync();
     CHECK(first.begin().value());
     CHECK(first.batch().size() == 3);
     CHECK_FALSE(first.waiting());  // serwer bez klucza IGDB
@@ -259,7 +236,7 @@ TEST_CASE("8-58: serie gier Steam z serwera, tylko dla pytajacego", "[fast][clie
     REQUIRE(db.execute("INSERT INTO series(target, manual, series, grps, released) VALUES"
                        "('steam:8', 0, '[\"Z Wikidaty\"]', '[]', 5), ('steam:9', 0, '[\"Znana\"]', '[]', 6)")
                 .has_value());
-    auto second = sync(true);
+    auto second = sync();
     REQUIRE(second.begin().value());
     CHECK(second.batch().size() == 2);  // rozpoznanej przez serwer klient już nie szuka
     const auto row = [&](const char* game) {
@@ -271,17 +248,17 @@ TEST_CASE("8-58: serie gier Steam z serwera, tylko dla pytajacego", "[fast][clie
     CHECK(row("steam:8") == R"(["Z Wikidaty"][]200)");
     CHECK(row("steam:9") == R"(["Znana"][]6)");
 
-    // Same grupy z serwera nie kasują serii, a sama data nie blokuje serii znalezionej bez klucza.
+    // Same grupy z serwera nie kasują serii, a sama data nie blokuje serii znalezionej w Wikidacie.
     REQUIRE(sdb.execute("UPDATE game_series SET grps = '[\"Marka\"]' WHERE target = 'steam:9'").has_value());
     REQUIRE(db.execute("DELETE FROM series WHERE target = 'steam:8'").has_value());
-    auto keyless = sync(false);
-    REQUIRE(keyless.begin().value());
+    auto third = sync();
+    REQUIRE(third.begin().value());
     CHECK(row("steam:9") == R"(["Znana"]["Marka"]6)");
     CHECK(row("steam:8") == "[][]200");
     app::SeriesFound found;
     found.games.resize(1);
     found.games[0] = {"steam:8", "", "", {"Z Wikidaty"}, {}, 0};
-    REQUIRE_OK(keyless.save(found));
+    REQUIRE_OK(third.save(found));
     CHECK(row("steam:8") == R"(["Z Wikidaty"][]200)");
 
     // Wspólna lista zmian nie zdradza gier Steam innych graczy.

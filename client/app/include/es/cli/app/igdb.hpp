@@ -10,7 +10,6 @@ using catalog::add_parent;
 using catalog::drop_ancestors;
 using catalog::find_series;
 using catalog::igdb;
-using catalog::igdb_art;
 using catalog::igdb_platform;
 using catalog::IgdbQuery;
 using catalog::kWikidataHost;

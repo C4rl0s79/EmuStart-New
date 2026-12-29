@@ -161,6 +161,7 @@ public slots:
     // „auto”, „none” albo „own” z nazwą serii.
     void setSeries(const QString& gameId, const QString& mode, const QString& name);
     void checkUpdatesNow();
+    void findSeries();  // serie od nowa z serwera i z Wikidaty (8-84)
     void publishFolders(const QString& message = {}, bool failed = false);
     void connectNow();  // nie czeka na termin następnej próby
     void installProgram(const QStringList& args);
@@ -453,6 +454,7 @@ private:
     bool art_busy_ = false;          // krok w wątku sieci
     bool art_due_ = false;           // zlecone w czasie kroku
     bool series_due_ = false;
+    bool series_forget_ = false;                        // następny przebieg serii pyta o wszystko od nowa
     std::chrono::steady_clock::time_point art_resume_;  // przerwa po limicie dostawcy
     cli::app::ArtSync::Pauses art_pauses_;              // dla następnej rundy
     unsigned art_keys_ = 0;                             // rośnie z nowym kluczem
