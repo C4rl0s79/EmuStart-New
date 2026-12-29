@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-115 — Dokumentacja serwera zgodna z tym, co serwer obsługuje
+
+- Opisy funkcji, których serwer jeszcze nie ma (ulubione na koncie, pliki DAT, przenoszenie wersji gry i podobne), zostają i dostają oznaczenie `x-es-planned: true`.
+- Dopisane trzy obsługiwane żądania panelu: usuwanie zakończonych zadań, przeładowanie konfiguracji i ponowne uruchomienie serwera.
+- Opis odpytywania o zgodę na urządzenie odpowiada temu, co robi serwer.
+- Nowy test porównuje dokumentację z kodem i zatrzymuje zmianę, w której się rozjadą.
+- Bez zmian: działanie serwera, panelu i klienta.
+
+Zakres systemowy: test obejmuje wszystkie trasy sieciowe i wszystkie trasy panelu, w obie strony.
+
+Poprzednie wersje: przeczytany `lumen/engine/emustart/srvadmin.py` z EmustartNXT.
+- przeniesione: nic
+- pominięte: nic
+
+U innych użytkowników: bez wpływu na program.
+
 ### Plan: 8-114 — Drobne naprawy panelu, ustawień i grafik
 
 - Przeładowanie konfiguracji w panelu obejmuje też nazwę serwera i zgodę na rejestrację z internetu. Dotąd zmieniało tylko adresy.

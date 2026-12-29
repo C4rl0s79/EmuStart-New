@@ -267,6 +267,48 @@ paths:
         '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
         '409': {$ref: 'openapi.yaml#/components/responses/Conflict'}
 
+  /admin/server/reload:
+    post:
+      operationId: adminReloadServer
+      tags: [admin-system]
+      summary: Przeładowanie pliku konfiguracji bez zamykania serwera
+      description: Stosuje adresy nasłuchu, dopuszczalne nazwy, nazwę serwera i zgodę na rejestrację z internetu. Reszta po ponownym uruchomieniu.
+      x-es-requires: {auth: local}
+      x-es-max-body: 0
+      x-es-errors: [not_found, validation_failed]
+      responses:
+        '200':
+          description: Zastosowano.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: {type: string}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
+
+  /admin/server/restart:
+    post:
+      operationId: adminRestartServer
+      tags: [admin-system]
+      summary: Ponowne uruchomienie serwera
+      x-es-requires: {auth: local}
+      x-es-max-body: 0
+      x-es-errors: [not_found]
+      responses:
+        '202':
+          description: Serwer zaraz się zamknie i uruchomi ponownie.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, const: restarting}
+        '404': {$ref: 'openapi.yaml#/components/responses/NotFound'}
+
   /admin/web:
     get:
       operationId: adminGetWeb
@@ -443,6 +485,7 @@ paths:
   /admin/devices/{device_id}:
     get:
       operationId: adminGetDevice
+      x-es-planned: true
       tags: [admin-accounts]
       summary: Urządzenie z raportami instalacji i zadań (wgląd)
       x-es-requires: {auth: local}
@@ -791,6 +834,7 @@ paths:
   /admin/descriptions/{game_id}:
     get:
       operationId: adminGetDescriptions
+      x-es-planned: true
       tags: [admin-content]
       summary: Wszystkie warianty opisu gry, wybór źródła
       x-es-requires: {auth: local}
@@ -811,6 +855,7 @@ paths:
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
     put:
       operationId: adminPutDescriptions
+      x-es-planned: true
       tags: [admin-content]
       summary: Wybór źródła, opis ręczny, ponowne rozwiązanie odwołań
       description: >-
@@ -844,6 +889,7 @@ paths:
   /admin/media/{game_id}:
     get:
       operationId: adminGetMedia
+      x-es-planned: true
       tags: [admin-content]
       summary: Wszystkie grafiki gry ze źródłami
       x-es-requires: {auth: local}
@@ -864,6 +910,7 @@ paths:
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
     patch:
       operationId: adminChooseMedia
+      x-es-planned: true
       tags: [admin-content]
       summary: Wybór grafiki dla rodzajów (wysyła media.changed)
       x-es-requires: {auth: local}
@@ -894,6 +941,7 @@ paths:
   /admin/media/{game_id}/{kind}:
     post:
       operationId: adminUploadMedia
+      x-es-planned: true
       tags: [admin-content]
       summary: Wgranie własnej grafiki (source = manual, od razu wybrana)
       description: >-
@@ -978,6 +1026,7 @@ paths:
   /admin/library-roots/{root_id}:
     patch:
       operationId: adminPatchLibraryRoot
+      x-es-planned: true
       tags: [admin-library]
       summary: Etykieta, podpowiedź systemu, wątki I/O, interwał wykrywania nowych plików (ścieżka niezmienna)
       x-es-requires: {auth: local}
@@ -1047,6 +1096,7 @@ paths:
   /admin/games/{game_id}/variants:
     get:
       operationId: adminListGameVariants
+      x-es-planned: true
       tags: [admin-library]
       summary: Warianty ROM-u gry z pochodzeniem grupowania (DAT parent/clone, reguła nazwy, ręczna korekta)
       x-es-requires: {auth: local}
@@ -1067,6 +1117,7 @@ paths:
   /admin/variants/{variant_id}/move:
     post:
       operationId: adminMoveVariant
+      x-es-planned: true
       tags: [admin-library]
       summary: Ręczna korekta grupowania – przeniesienie wariantu do innej gry albo do nowej gry
       description: >-
@@ -1103,6 +1154,7 @@ paths:
   /admin/dats:
     get:
       operationId: adminListDats
+      x-es-planned: true
       tags: [admin-emulation]
       summary: Wgrane DAT-y i bazy RDB
       x-es-requires: {auth: local}
@@ -1123,6 +1175,7 @@ paths:
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
     post:
       operationId: adminUploadDat
+      x-es-planned: true
       tags: [admin-emulation]
       summary: Wgranie DAT-u (treść żądania, nie ścieżka) → zadanie dat_load
       description: >-
@@ -1170,6 +1223,7 @@ paths:
   /admin/dats/{dat_id}:
     delete:
       operationId: adminDeleteDat
+      x-es-planned: true
       tags: [admin-emulation]
       summary: Usunięcie DAT-u (tożsamości dat_* przeliczane w tle)
       x-es-requires: {auth: local}
@@ -1603,6 +1657,26 @@ paths:
         '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
         '429': {$ref: 'openapi.yaml#/components/responses/RateLimited'}
         '500': {$ref: 'openapi.yaml#/components/responses/Internal'}
+    delete:
+      operationId: adminPurgeJobs
+      tags: [admin-system]
+      summary: Usunięcie zakończonych zadań z listy
+      x-es-requires: {auth: local}
+      x-es-errors: [bad_request, validation_failed]
+      parameters:
+        - name: cancel_queued
+          in: query
+          required: false
+          description: Także zadania czekające w kolejce.
+          schema: {type: boolean, default: false}
+        - name: kind
+          in: query
+          required: false
+          schema: {$ref: 'openapi.yaml#/components/schemas/ServerJobKind'}
+      responses:
+        '204': {description: Usunięto.}
+        '400': {$ref: 'openapi.yaml#/components/responses/BadRequest'}
+        '422': {$ref: 'openapi.yaml#/components/responses/Unprocessable'}
 
   /admin/jobs/{job_id}:
     get:

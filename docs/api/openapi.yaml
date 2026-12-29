@@ -22,6 +22,7 @@ info:
     - Każda odpowiedź ma nagłówek `X-Request-Id`; ta sama wartość trafia do `Problem.instance`.
 
     ## Rozszerzenia
+    - `x-es-planned: true`: trasa opisana, ale jeszcze nieobsługiwana (404 `not_found`).
     - `x-es-requires.auth`: `none` albo `bearer`.
     - `x-es-requires.role`: `admin` (brak pola = dowolna rola).
     - `x-es-requires.network`: `private` = trasa dostępna tylko w strefie prywatnej (ADR 0007). Żądanie ze strefy publicznej → 403 `forbidden`.
@@ -168,14 +169,14 @@ paths:
       tags: [auth]
       summary: Stan zgłoszenia rejestracji
       description: |
-        - `pending`: czekaj co najmniej `poll_interval_s` (5 s); szybsze odpytywanie → 429.
-        - `approved`: `device_token` jest zwracany **tylko w tej jednej odpowiedzi**; kolejne odpytanie → 404 `not_found`.
-        - `denied` / `expired`: stan końcowy; zgłoszenie znika po pierwszym odczycie tego stanu.
+        - `pending`: czekaj co najmniej `poll_interval_s` (5 s).
+        - `approved`: `device_token` jest zwracany **tylko w pierwszej odpowiedzi**; kolejne mają `approved` bez tokenu.
+        - `denied` / `expired`: stan końcowy.
+        - Nieznane zgłoszenie albo zły `poll_secret` → 401 `unauthorized`; zbyt wiele takich prób → 429.
       security: []
       x-es-requires: {auth: none}
       x-es-max-body: 1024
-      x-es-rate-limit: 1 żądanie na 5 s na enroll_id
-      x-es-errors: [bad_request, validation_failed, not_found, limit_exceeded, rate_limited]
+      x-es-errors: [unauthorized, bad_request, validation_failed, limit_exceeded, rate_limited]
       requestBody:
         required: true
         content:
@@ -190,7 +191,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/EnrollResponse'}
         '400': {$ref: '#/components/responses/BadRequest'}
-        '404': {$ref: '#/components/responses/NotFound'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '422': {$ref: '#/components/responses/Unprocessable'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -591,6 +592,7 @@ paths:
   /me/games/{id}/favorite:
     put:
       operationId: setGameFavorite
+      x-es-planned: true
       tags: [library]
       summary: Ulubiona gra na koncie (C-26)
       x-es-requires: {auth: bearer}
@@ -1617,6 +1619,7 @@ paths:
   /devices/me/installs/{pkg}:
     put:
       operationId: reportInstall
+      x-es-planned: true
       tags: [reports]
       summary: Raport stanu instalacji pakietu (tylko informacyjnie)
       description: >-
@@ -1645,6 +1648,7 @@ paths:
   /devices/me/jobs/{job_id}:
     put:
       operationId: reportJob
+      x-es-planned: true
       tags: [reports]
       summary: Raport zadania klienta (postęp pobierania; tylko informacyjnie)
       description: >-
@@ -1676,6 +1680,7 @@ paths:
   /devices/me/steam:
     put:
       operationId: reportSteam
+      x-es-planned: true
       tags: [reports]
       summary: Pełna lista gier Steam wykrytych na urządzeniu (zastępuje poprzednią)
       x-es-requires: {auth: bearer}
