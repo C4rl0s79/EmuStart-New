@@ -1761,9 +1761,15 @@ JobStep GogIngest::finish(app::JobContext& ctx, const std::string& pid) {
         return retry("baza: " + r.error().message);
     }
     work_.reset();
-    std::error_code ec;
-    fs::remove_all(work_dir(pid), ec);
-    return to_extras(ctx, pid);
+    // Pliki robocze znikają dopiero po zapisaniu następnej fazy: wstrzymane albo przerwane wcześniej zadanie
+    // powtarza tę fazę i ich potrzebuje.
+    JobStep next = to_extras(ctx, pid);
+    if (const auto still_running = ctx.running();
+        next.outcome != JobOutcome::retry && still_running && *still_running) {
+        std::error_code ec;
+        fs::remove_all(work_dir(pid), ec);
+    }
+    return next;
 }
 
 // ------------------------------------------------------------------------------------------------ extras
@@ -1868,7 +1874,8 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
     if (!pos) {
         return retry("baza: " + pos.error().message);
     }
-    if (!*pos) {
+    std::error_code missing;
+    if (!*pos || !fs::exists(*store_->gog_root() / list_rel, missing)) {
         // Lista z GOG (gra + posiadane DLC) → `gog_extras` (ręczne decyzje zostają) → pliki do pobrania.
         auto owned = gog_.owned_dlcs();
         if (!owned) {
@@ -2191,9 +2198,12 @@ JobStep GogIngest::extras_publish(const std::string& pid, const json::array& lis
     if (auto r = gog_.keep_extra_files(pid, keep); !r) {
         return retry("baza: " + r.error().message);
     }
-    std::error_code ec;
-    fs::remove_all(work_dir(pid), ec);
+    const auto clean = [&] {  // po ostatnim kroku, który może się nie udać
+        std::error_code ec;
+        fs::remove_all(work_dir(pid), ec);
+    };
     if (out.empty()) {
+        clean();
         return {JobOutcome::done,
                 {}};  // shortcut: wcześniejsza wersja `gogx:*` zostaje; wycofanie z panelu (5b)
     }
@@ -2230,6 +2240,7 @@ JobStep GogIngest::extras_publish(const std::string& pid, const json::array& lis
     if (auto failed = publish(pid, index, title)) {
         return *failed;
     }
+    clean();
     return {JobOutcome::done, {}};
 }
 

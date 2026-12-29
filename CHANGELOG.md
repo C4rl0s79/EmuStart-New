@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-103 — Zadania serwera nie stają i nie dublują się
+
+- „Uruchom teraz” i „Skanuj” wznawiają także wstrzymane zadanie. Wcześniej panel pokazywał sukces, a nic się nie działo.
+- Zadanie, które czeka na kolejną próbę, po ręcznym zleceniu rusza od razu.
+- „Ponów” na starym, nieudanym zadaniu nie tworzy drugiego, gdy takie samo już czeka. Rusza to czekające.
+- Zadanie, którego wyniku nie dało się zapisać (np. pełny dysk), rusza ponownie samo, bez restartu serwera.
+- Usunięcie folderu albo nowa platforma w trakcie skanu nie powoduje pominięcia innego folderu lub emulatora.
+- Wstrzymanie albo zamknięcie serwera pod koniec pobierania gry GOG nie daje już błędu na dobrze pobranej grze, a dodatki pobierają się dalej.
+- Bez zmian: kolejność zadań, terminy dobowe, liczba prób.
+
+Zakres systemowy: wszystkie ręczne akcje panelu, które zlecają zadanie; wszystkie zadania wieloetapowe z listą pozycji (foldery ROM-ów, sprawdzanie i pakowanie emulatorów); oba końce pobierania GOG (gra i dodatki).
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/goglib.py` (kolejka pobierania) i `lumen/engine/emustart/srvadmin.py` (ponowny skan) z EmustartNXT.
+- przeniesione: nic nowego
+- pominięte: kolejka tylko w pamięci, bo tutaj zadania przetrwają restart
+
+U innych użytkowników: działa tak samo na każdym serwerze. Zadanie będące w połowie w chwili aktualizacji serwera zaczyna swoją listę od nowa.
+
 ### Plan: 8-102 — Serwer znowu usuwa nieużywane pliki, za pierwszym razem po zgodzie
 
 - Codzienne usuwanie nieużywanych plików działa. Wcześniej zadanie kończyło się bez pracy, bo za trwający zapis uznawało także zadania zaplanowane na jutro.

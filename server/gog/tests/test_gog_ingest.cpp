@@ -1615,6 +1615,34 @@ TEST_CASE("GogIngest extras: dodatki jako root_file w gogx, instalatory i patche
     CHECK_FALSE(f.store.find_chunk(man.chunks[1].sha256).value().has_value());
 }
 
+TEST_CASE("8-103: przerwanie na koncu pobierania nie psuje dobrej gry ani dodatkow",
+          "[fast][gog][ingest][extras]") {
+    Fixture f;
+    std::string manual;
+    extras_fixture(f, manual);
+    f.login();
+    const auto id = f.start();
+    SECTION("wstrzymane, gdy gra jest juz opublikowana") {
+        REQUIRE(f.db.execute("CREATE TRIGGER przerwa AFTER UPDATE OF current_build_id ON gog_products BEGIN "
+                             "UPDATE jobs SET state = 'paused' WHERE kind = 'gog_ingest'; END")
+                    .has_value());
+        f.drain();
+        REQUIRE(f.job(id).state == ServerJobState::paused);
+        REQUIRE(f.db.execute("DROP TRIGGER przerwa").has_value());
+        REQUIRE(f.jobs.resume(id, f.clock).value());
+    }
+    SECTION("lista dodatkow zniknela przed zapisaniem konca") {
+        while (!f.jobs.checkpoint(id, "xpos").value()) {
+            REQUIRE(f.executor.run_one(f.clock).value().has_value());
+        }
+        std::filesystem::remove_all(f.dir.path / "store" / "gog" / "work" / "10");
+    }
+    f.drain();
+    CHECK(f.job(id).state == ServerJobState::completed);
+    CHECK_FALSE(f.job(id).error.has_value());
+    CHECK(f.store.current_index("gogx:10").value().has_value());
+}
+
 TEST_CASE("GogIngest extras 5c-11: extras posiadanych DLC gry, nieposiadane pominiete",
           "[fast][gog][ingest][extras]") {
     Fixture f;

@@ -270,6 +270,10 @@ TEST_CASE("Panel: zadania - uruchomienie gc, rodzaj bez obslugi, akcje i 409", "
     f.clock = 3'000'000;
     CHECK(f.admin.start_job({es::api::ServerJobKind::gc, std::nullopt}, kActor).value().job.next_run_at ==
           2'000'000);
+    // 8-103: wstrzymane rusza.
+    REQUIRE(f.db.execute("UPDATE jobs SET state = 'paused' WHERE kind = 'gc'").has_value());
+    CHECK(f.admin.start_job({es::api::ServerJobKind::gc, std::nullopt}, kActor).value().job.state ==
+          es::api::ServerJobState::queued);
     CHECK(code_of(f.admin.start_job({es::api::ServerJobKind::emu_check, std::nullopt}, kActor)) ==
           ErrorCode::validation_failed);  // brak obsługi w tej wersji
     CHECK(code_of(f.admin.start_job({es::api::ServerJobKind::gc, "1"}, kActor)) ==
@@ -354,7 +358,11 @@ TEST_CASE("Panel: korzenie biblioteki - walidacja sciezki, jeden gog, zagniezdze
     // 8-49: skan całego folderu na żądanie; drugi raz to samo zadanie, folder GOG nie jest skanowany.
     const auto scan = f.admin.scan_library_root(roms->id, kActor);
     REQUIRE(scan.has_value());
+    REQUIRE(f.db.execute("UPDATE jobs SET state = 'paused' WHERE kind = 'rom_index'").has_value());
     CHECK(f.admin.scan_library_root(roms->id, kActor).value() == *scan);
+    CHECK(f.db.query_text("SELECT state FROM jobs WHERE kind = 'rom_index' AND target = CAST((SELECT id FROM "
+                          "library_roots WHERE kind = 'roms') AS TEXT)")
+              .value() == std::optional<std::string>("queued"));
     CHECK(code_of(f.admin.scan_library_root(gog->id, kActor)) == ErrorCode::validation_failed);
     CHECK(code_of(f.admin.scan_library_root(999, kActor)) == ErrorCode::not_found);
     // 8-98: usuwanie brakujących gier z listy to osobne zadanie z własnym wpisem w dzienniku.

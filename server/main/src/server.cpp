@@ -76,6 +76,7 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -144,6 +145,21 @@ bool queue_now(infra::JobStore& jobs, api::ServerJobKind kind, std::int64_t at,
                std::string_view target = {}) {
     const std::array<std::string, 1> all{std::string(target)};
     return jobs.enqueue_batch(kind, all, 0, at, at).has_value();
+}
+
+std::string item_name(const emu::NeededItem& item) {
+    return item.emulator_id.empty() ? "core:" + item.core : item.emulator_id;
+}
+
+using DoneItems = std::set<std::string, std::less<>>;
+
+// Pierwsza pozycja, której zadanie jeszcze nie zrobiło.
+auto next_item(const std::vector<emu::NeededItem>& items, const DoneItems& done) {
+    return std::ranges::find_if(items, [&](const auto& i) { return !done.contains(item_name(i)); });
+}
+
+std::int64_t items_done(const std::vector<emu::NeededItem>& items, const DoneItems& done) {
+    return std::ranges::count_if(items, [&](const auto& i) { return done.contains(item_name(i)); });
 }
 
 constexpr std::string_view kRomRulesKey = "roms.rules_rev";
@@ -838,7 +854,7 @@ struct Server::Impl {
     app::JobStep emu_check_step(app::JobContext& c) {
         // Raz na całe sprawdzenie: świeża lista rdzeni; bez sieci zostaje poprzednia.
         if (c.job().target.empty()) {
-            if (const auto cp = c.checkpoint("item"); cp && !*cp) {
+            if (const auto cp = c.checkpoint("items"); cp && !*cp) {
                 const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
                 const auto snapshot = emu::refresh_core_catalog(db, systems, emu_catalog, emu_net(c),
                                                                 extractor, emu_downloads / "libretro-info");
@@ -860,15 +876,23 @@ struct Server::Impl {
                 return (i.core.empty() ? i.emulator_id : "core:" + i.core) != only;
             });
         }
-        std::size_t idx = 0;
-        if (auto cp = c.checkpoint("item"); cp && *cp) {
-            idx = static_cast<std::size_t>(std::stoull(**cp));
+        auto done = c.done_items();
+        if (!done) {
+            return {app::JobOutcome::retry, "emu_check: baza"};
         }
-        if (idx >= items->size()) {
+        const auto next = next_item(*items, *done);
+        const auto package = [&]() -> app::JobStep {
+            if (!jobs.enqueue(api::ServerJobKind::emu_ingest, requested ? only : "", requested ? 1 : 0, now(),
+                              now())) {
+                return {app::JobOutcome::retry, "emu_check: baza"};
+            }
             return {};
+        };
+        if (next == items->end()) {
+            return done->empty() ? app::JobStep{} : package();
         }
         const emu::EmuNet net = emu_net(c);
-        const emu::NeededItem& item = (*items)[idx];
+        const emu::NeededItem& item = *next;
         const auto t0 = std::chrono::steady_clock::now();
         // Wybór rdzenia nie odświeża RetroArcha (~250 MB), jeżeli serwer już go ma.
         const auto ready = db.query_text(
@@ -889,7 +913,7 @@ struct Server::Impl {
             item.core != emu::kCapsimg) {  // gracz czeka: ponowienie zamiast „następnym razem”
             return {app::JobOutcome::retry, "emu_check: " + r.error()};
         }
-        const std::string name = item.emulator_id.empty() ? "core:" + item.core : item.emulator_id;
+        const std::string name = item_name(item);
         if (r) {
             std::cerr << std::format("es-server: emulator {}: {} — {} ({:.1f} s)\n", name, r->version,
                                      r->outcome, static_cast<double>(ms) / 1000.0);
@@ -897,18 +921,14 @@ struct Server::Impl {
             std::cerr << "es-server: emulator " << name << ": blad — " << r.error()
                       << '\n';  // następna pozycja
         }
-        if (!c.set_checkpoint("item", std::to_string(idx + 1)) ||
-            !c.set_progress(static_cast<std::int64_t>(idx + 1), static_cast<std::int64_t>(items->size()))) {
+        done->insert(name);
+        if (!c.set_done_items(*done) || !c.set_progress(items_done(*items, *done), std::ssize(*items))) {
             return {app::JobOutcome::retry, "emu_check: baza"};
         }
-        if (idx + 1 < items->size()) {
+        if (next_item(*items, *done) != items->end()) {
             return {app::JobOutcome::more, {}};
         }
-        if (!jobs.enqueue(api::ServerJobKind::emu_ingest, requested ? only : "", requested ? 1 : 0, now(),
-                          now())) {
-            return {app::JobOutcome::retry, "emu_check: baza"};
-        }
-        return {};
+        return package();
     }
 
     // `emu_ingest` (6b-8c): pobrane paczki → pakiety w magazynie, jedna pozycja na krok.
@@ -921,18 +941,19 @@ struct Server::Impl {
         if (requested) {
             keep_wanted_core(*items, c.job().target);
         }
-        std::size_t idx = 0;
-        if (auto cp = c.checkpoint("item"); cp && *cp) {
-            idx = static_cast<std::size_t>(std::stoull(**cp));
+        auto done = c.done_items();
+        if (!done) {
+            return {app::JobOutcome::retry, "emu_ingest: baza"};
         }
+        const auto next = next_item(*items, *done);
         const auto total = static_cast<std::int64_t>(items->size()) + 1;  // ostatni krok: BIOS-y (6b-9b)
-        if (idx >= items->size()) {
+        if (next == items->end()) {
             const auto b = emu::package_bios(db, content, emu_catalog, now());
             std::cerr << "es-server: BIOS-y: " << (b ? *b : "blad — " + b.error()) << '\n';
             return c.set_progress(total, total) ? app::JobStep{}
                                                 : app::JobStep{app::JobOutcome::retry, "emu_ingest: baza"};
         }
-        const emu::NeededItem& item = (*items)[idx];
+        const emu::NeededItem& item = *next;
         const auto t0 = std::chrono::steady_clock::now();
         const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
         auto r = emu::package_item(db, content, extractor, emu_catalog, emu_downloads,
@@ -941,11 +962,11 @@ struct Server::Impl {
             return {app::JobOutcome::retry, "emu_ingest: " + r.error()};
         }
         const std::chrono::duration<double> took = std::chrono::steady_clock::now() - t0;
-        const std::string name = item.emulator_id.empty() ? "core:" + item.core : item.emulator_id;
+        const std::string name = item_name(item);
         std::cerr << std::format("es-server: pakiet {}: {} ({:.1f} s)\n", name,
                                  r ? *r : "blad — " + r.error(), took.count());
-        if (!c.set_checkpoint("item", std::to_string(idx + 1)) ||
-            !c.set_progress(static_cast<std::int64_t>(idx + 1), total)) {
+        done->insert(name);
+        if (!c.set_done_items(*done) || !c.set_progress(items_done(*items, *done), total)) {
             return {app::JobOutcome::retry, "emu_ingest: baza"};
         }
         return {app::JobOutcome::more, {}};
@@ -1097,13 +1118,14 @@ struct Server::Impl {
                 }
             }
         }
-        std::size_t idx = 0;  // punkt kontrolny: indeks następnego korzenia
-        bool failed = false;  // `!` w punkcie kontrolnym: któryś korzeń się nie udał
-        if (auto cp = c.checkpoint("rom"); cp && *cp) {
-            idx = static_cast<std::size_t>(std::strtoull((*cp)->c_str(), nullptr, 10));
-            failed = (*cp)->ends_with('!');
+        auto done = c.done_items();  // identyfikatory folderów; `!` = któryś się nie udał
+        if (!done) {
+            return {app::JobOutcome::retry, "rom_index: baza"};
         }
-        if (idx >= roots.size()) {
+        bool failed = done->contains("!");
+        const auto next = std::ranges::find_if(
+            roots, [&](const auto& r) { return !done->contains(std::to_string(r.first)); });
+        if (next == roots.end()) {
             // Priorytet niższy od wszystkich: pierwsze liczenie trwa godzinami, a zadanie wraca do kolejki ze
             // starym terminem, więc przy równym wyprzedzałoby skan, sprzątanie i pobieranie GOG.
             rom_packager->restart_checksums();
@@ -1130,7 +1152,7 @@ struct Server::Impl {
             }
             return {app::JobOutcome::done};
         }
-        const auto [rid, rpath] = roots[idx];
+        const auto [rid, rpath] = *next;
         // Suma z poprzedniego skanu daje pasek i czas do końca; po jej przekroczeniu (nowe pliki) sama
         // liczba.
         const std::int64_t before = emu::known_files(db, rid, only);
@@ -1154,7 +1176,11 @@ struct Server::Impl {
             std::ignore = c.set_progress(static_cast<std::int64_t>(res->paths_seen),
                                          static_cast<std::int64_t>(res->paths_seen), "scan");
         }
-        if (!c.set_checkpoint("rom", std::to_string(idx + 1) + (failed ? "!" : ""))) {
+        done->insert(std::to_string(rid));
+        if (failed) {
+            done->insert("!");
+        }
+        if (!c.set_done_items(*done)) {
             return {app::JobOutcome::fatal, "rom_index: checkpoint"};
         }
         return {app::JobOutcome::more};

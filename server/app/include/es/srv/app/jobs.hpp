@@ -14,6 +14,7 @@
 #include <mutex>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -89,6 +90,10 @@ public:
     [[nodiscard]] infra::DbResult<void> set_checkpoint(std::string_view key, std::string_view value) {
         return store_->set_checkpoint(job_->id, key, value);
     }
+    // Pozycje listy zrobione w tym zadaniu, po nazwie: lista może się zmienić między krokami, więc numer
+    // pozycji wskazałby inną. Nazwy bez znaku nowej linii.
+    [[nodiscard]] infra::DbResult<std::set<std::string, std::less<>>> done_items();
+    [[nodiscard]] infra::DbResult<void> set_done_items(const std::set<std::string, std::less<>>& items);
     // Czy bieżące zadanie nadal ma w bazie stan `running` (nie zostało anulowane ani usunięte w tle).
     [[nodiscard]] infra::DbResult<bool> running() const {
         auto j = store_->find(job_->id);
@@ -132,6 +137,7 @@ private:
     infra::JobStore* store_;
     ActivityBoard board_;
     std::map<api::ServerJobKind, JobHandler> handlers_;
+    bool stuck_ = false;  // wynik kroku się nie zapisał: zadanie zostało w `running`
 };
 
 // Zadanie okresowe (np. `gc` raz na dobę).
