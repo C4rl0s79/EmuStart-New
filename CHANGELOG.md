@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-123 — Wybór w panelu bocznym nie przenosi kursora na gry
+
+- Po kliknięciu albo Enterze na pozycji panelu bocznego kursor sam przeskakiwał na gry. Po każdym wyborze trzeba było wracać do panelu.
+- Kursor zostaje teraz w panelu, a gry obok się zmieniają. Do gier przechodzi strzałka w prawo, z panelu do gier i z powrotem (strzałka w lewo) jak dotąd.
+- Bez zmian: strzałka w prawo pokazuje zaznaczoną pozycję i przechodzi do gier; menu platformy pod prawym przyciskiem; widok TV, w którym platforma otwiera osobny ekran z grami.
+
+Zakres systemowy: jedna funkcja wyboru dla wszystkich pozycji panelu (kategorie, platformy, sklepy, serie, kolekcje, ulubione). Lista działów w ustawieniach i panel serwera już zostawiają kursor na liście.
+
+Poprzednie wersje: przeczytane `lumen/src/renderer/src/components/PosterGrid.tsx` i `lumen/src/renderer/src/nav/engine.ts` z EmustartNXT (bez panelu bocznego).
+- przeniesione: nic
+- pominięte: nic
+
+U innych użytkowników: tak samo na każdym komputerze.
+
 ### Plan: 8-122 — Teksty o folderach z grami zgodne z działaniem
 
 - Okno „Usunąć folder z listy?” w panelu zapowiadało, że gry z folderu znikną graczom. Serwer tego nie robi: folderu, w którym znalazł gry, nie usuwa z listy. Okno mówi teraz właśnie to.

@@ -211,17 +211,25 @@ TestCase {
         page = screen().item
         tryCompare(page.grid, "currentIndex", 1 + page.grid.columns)  // powrót na tę samą grę
 
-        // Lewo z pierwszej kolumny → panel; w dół → GOG; prawo → siatka z filtrem GOG.
+        // Lewo z pierwszej kolumny → panel; Enter i kliknięcie zostają w panelu (8-123); prawo → siatka.
         key(Qt.Key_Left)
         key(Qt.Key_Left)
         verify(page.sidebar.activeFocus)
         for (var n = AppState.navigation.rowOf("fam:pc"); n > 0; --n) key(Qt.Key_Down)
         key(Qt.Key_Return)
-        key(Qt.Key_Left)
+        verify(page.sidebar.activeFocus)
         key(Qt.Key_Down); key(Qt.Key_Down)
         key(Qt.Key_Return)
         compare(AppState.library.filter, "src:gog")
         compare(AppState.library.count, 30)
+        verify(page.sidebar.activeFocus)
+        compare(page.sidebar.currentIndex, AppState.navigation.rowOf("src:gog"))
+        page.grid.forceActiveFocus()
+        page.sidebar.forceLayout()
+        mouseClick(page.sidebar.itemAtIndex(AppState.navigation.rowOf("src:gog")))
+        verify(page.sidebar.activeFocus)
+        key(Qt.Key_Right)
+        compare(AppState.library.filter, "src:gog")
         verify(page.grid.activeFocus)
 
         // Góra z pierwszego wiersza → wyszukiwanie; wpisany tekst filtruje.
