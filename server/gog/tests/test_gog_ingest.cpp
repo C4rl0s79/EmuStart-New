@@ -20,6 +20,7 @@
 
 #include <boost/json.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <windows.h>
 #include <zlib.h>
 
 #include <atomic>
@@ -1087,7 +1088,7 @@ struct V1Game {
                 {"hash", md5_hex(data)},
                 {"url", "10/main.bin"}};
     }
-    void install(Fixture& f) const {
+    void install(Fixture& f, bool missing_depot = false) const {
         const json::object repo{
             {"product",
              json::object{
@@ -1104,7 +1105,15 @@ struct V1Game {
                                                      {"gameIDs", json::array{"10"}},
                                                      {"systems", json::array{"Mac"}},
                                                      {"manifest", "mac.json"}}}}}}};
-        f.cdn[kV1Link] = deflate_text(json::serialize(repo));
+        json::object doc = repo;
+        if (missing_depot) {
+            doc["product"].as_object()["depots"].as_array().push_back(
+                json::object{{"languages", json::array{"English"}},
+                             {"gameIDs", json::array{"10"}},
+                             {"systems", json::array{"Windows"}},
+                             {"manifest", "brak.json"}});
+        }
+        f.cdn[kV1Link] = deflate_text(json::serialize(doc));
         f.cdn[kV1Base + "/d1.json"] =
             deflate_text(json::serialize(json::object{{"depot", json::object{{"files", files}}}}));
         f.blobs[kV1Blob] = bin;
@@ -1700,6 +1709,7 @@ TEST_CASE("GogIngest extras: wznowienie czesciowego pliku i nazwa .. z CDN", "[f
         const auto dir = extras_dir(f);
         std::filesystem::create_directories(dir);
         std::ofstream(dir / "manual EN.pdf.part", std::ios::binary) << manual.substr(0, 1000);
+        std::ofstream(dir / "manual EN.pdf.part.tag", std::ios::binary) << manual.size() << ' ';
         std::string& page = f.gog.pages[kExtrasPage];
         page.replace(page.find(R"("size":1)"), 8, R"("size":7)");
         f.login();
@@ -1713,6 +1723,24 @@ TEST_CASE("GogIngest extras: wznowienie czesciowego pliku i nazwa .. z CDN", "[f
         CHECK(f.cdn_hits[x_cdn("manual%20EN.pdf")] == 1);
         std::ifstream in(dir / "manual EN.pdf", std::ios::binary);
         CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == manual);
+    }
+    SECTION("8-112: czesc innej wersji pliku - pobrany od nowa, nie sklejony") {
+        Fixture f;
+        std::string manual;
+        extras_fixture(f, manual);
+        const auto dir = extras_dir(f);
+        std::filesystem::create_directories(dir);
+        std::ofstream(dir / "manual EN.pdf.part", std::ios::binary) << std::string(1000, '?');
+        std::ofstream(dir / "manual EN.pdf.part.tag", std::ios::binary) << manual.size() - 1 << ' ';
+        f.login();
+        const auto id = f.start();
+        f.drain();
+        f.clock += kDay;
+        f.drain();
+        REQUIRE(f.job(id).state == ServerJobState::completed);
+        std::ifstream in(dir / "manual EN.pdf", std::ios::binary);
+        CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == manual);
+        CHECK_FALSE(std::filesystem::exists(dir / "manual EN.pdf.part.tag"));
     }
     SECTION("nazwa pliku z .. w adresie CDN: blad zadania") {
         Fixture f;
@@ -2189,6 +2217,64 @@ TEST_CASE("GogVerify: przeglad katalogow, MD5 chunkow, naprawa ponownym pobranie
     CHECK(f.col("SELECT next_run_at FROM jobs WHERE kind = 'gog_verify' AND state = 'queued'") ==
           std::to_string(f.clock + es::srv::gog::GogVerify::kWaitMs));
     CHECK_FALSE(f.executor.run_one(f.clock).value().has_value());  // przed terminem nic nie rusza
+}
+
+TEST_CASE("GogVerify 8-112: zajety plik nie jest kasowany ani pobierany od nowa", "[fast][gog][verify]") {
+    Fixture f;
+    f.login();
+    f.start();
+    f.drain();
+    es::srv::gog::GogVerify verify{f.db, f.store, f.jobs, [&f] { return f.clock; }};
+    f.executor.on(ServerJobKind::gog_verify, [&](es::srv::app::JobContext& c) { return verify.step(c); });
+    const auto file = f.dir.path / "store" / "gog" / "chunks" / galaxy(f.b.md5c);
+    f.clock += std::int64_t{91} * kDay;
+    const HANDLE busy = CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(busy != INVALID_HANDLE_VALUE);
+    const auto id = f.jobs.enqueue(ServerJobKind::gog_verify, "", 0, f.clock, f.clock).value();
+    f.drain();
+    CloseHandle(busy);
+    CHECK(f.job(id).state == ServerJobState::retry_wait);
+    CHECK(verify.status().value().bad_total == 0);
+    CHECK(verify.status().value().chunks_verified == 4);
+    f.clock += kDay;
+    f.drain();
+    CHECK(f.job(id).state == ServerJobState::completed);
+    CHECK(verify.status().value().bad_total == 0);
+    CHECK(verify.status().value().chunks_verified == 5);
+    CHECK(f.cdn_hits[kCdnBase + "/" + galaxy(f.b.md5c)] == 1);
+}
+
+TEST_CASE("GogSync 8-112 v1: brak jednego opisu nie zaniza rozmiaru", "[fast][gog][ingest][v1]") {
+    Fixture f;
+    const V1Game g;
+    g.install(f, true);
+    f.login();
+    GogSync sync{f.db, f.auth, f.api, f.jobs, [&f] { return f.clock; }};
+    sync.set_cdn_transport([&f](const es::net::PublicRequest& r) -> es::net::NetResult<es::net::Response> {
+        const auto it = f.cdn.find(r.url);
+        return it == f.cdn.end() ? reply(404, "{}") : reply(200, it->second);
+    });
+    std::ignore = sync.check_game("10", f.clock, std::nullopt);
+    CHECK(f.col("SELECT COALESCE(plan_total_bytes, 0) FROM gog_products WHERE product_id = '10'") == "0");
+}
+
+TEST_CASE("GogIngest 8-112: uszkodzona kopia na jednym serwerze CDN - dane z nastepnego",
+          "[fast][gog][ingest]") {
+    Fixture f;
+    f.login();
+    std::string& page = f.gog.pages[kSecureUrl];
+    REQUIRE(page.starts_with(R"({"urls":[)"));
+    page.insert(9, R"({"endpoint_name":"inny","url_format":"https://gog-cdn-inny.gog.com{path}",)"
+                   R"("parameters":{"path":"/x"}},)");
+    std::string bad = f.b.z;
+    bad[bad.size() / 2] = static_cast<char>(bad[bad.size() / 2] ^ 1);
+    const std::string other = "https://gog-cdn-inny.gog.com/x/" + galaxy(f.b.md5c);
+    f.cdn[other] = f.b.z;
+    f.cdn[kCdnBase + "/" + galaxy(f.b.md5c)] = bad;  // fastly jest pytany pierwszy
+    const auto id = f.start();
+    f.drain();
+    CHECK(f.job(id).state == ServerJobState::completed);
+    CHECK(f.cdn_hits[other] == 1);
 }
 
 TEST_CASE("GogVerify 5d-7: czeka, gdy trwa pobieranie GOG (ten sam dysk)", "[fast][gog][verify]") {

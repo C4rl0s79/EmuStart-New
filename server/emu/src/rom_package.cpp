@@ -460,11 +460,16 @@ std::expected<void, std::string> RomPackager::publish_build(std::int64_t variant
         Build::Hashed& h = build.hashed[i];
         auto st = db_->prepare(
             "UPDATE file_objects SET size = ?1, mtime_ns = ?2, sha256 = ?3, state = 'ok', indexed_at = ?4 "
-            "WHERE id = ?5");
+            "WHERE id = ?5 AND ((size = ?6 AND mtime_ns = ?7) OR (size = ?1 AND mtime_ns = ?2))");
         if (!st || !st->bind_int(1, static_cast<std::int64_t>(h.size)) || !st->bind_int(2, h.mtime_ns) ||
             !st->bind_blob(3, std::as_bytes(std::span(h.sha256))) || !st->bind_int(4, now_ms) ||
-            !st->bind_int(5, build.files[i].object_id) || !st->step()) {
+            !st->bind_int(5, build.files[i].object_id) ||
+            !st->bind_int(6, static_cast<std::int64_t>(build.files[i].size)) ||
+            !st->bind_int(7, build.files[i].mtime_ns) || !st->step()) {
             return std::unexpected("zapis sum: baza");
+        }
+        if (db_->changes() == 0) {  // skan znalazł w tym czasie inną treść
+            return std::unexpected("plik gry zmienił się w trakcie liczenia");
         }
         files.push_back({build.files[i].pkg_path, h.size, h.sha256, {}, std::move(h.chunks)});
     }

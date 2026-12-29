@@ -548,6 +548,27 @@ TEST_CASE("PublicHttps: keep-alive - jedno polaczenie na grupe, nowe dla innej g
     }
 }
 
+TEST_CASE("PublicHttps 8-112: za duza odpowiedz na polaczeniu z puli nie jest pobierana drugi raz",
+          "[fast][net]") {
+    const Dir dir;
+    const auto tls = material(dir, "a", {"api.test.example"});
+    std::atomic<bool> large{false};
+    FakeServer server(
+        tls, [&large](const auto&) { return large ? ok(std::string(5000, 'x')) : ok(); },
+        std::chrono::milliseconds(0), true);
+    PublicHttpsOptions o = options(tls.cert_pem);
+    o.keep_alive = true;
+    o.max_response_bytes = 4000;
+    PublicHttpsClient client(o);
+    const auto get = [&] {
+        return client.send({.url = url("api.test.example", server.port()), .connection_group = "gra"});
+    };
+    REQUIRE(get().has_value());
+    large = true;
+    CHECK(get().error().code == NetErrc::too_large);
+    CHECK(server.requests.load() == 2);
+}
+
 TEST_CASE("PublicHttps: naglowek ze znakiem nowej linii odrzucony", "[fast][net]") {
     const Dir dir;
     const auto tls = material(dir, "a", {"api.test.example"});

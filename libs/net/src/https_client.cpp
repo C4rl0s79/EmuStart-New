@@ -111,7 +111,7 @@ struct HttpsClient::DnsPool {
                 return std::nullopt;
             }
             queue.push_back(Task{std::move(host), port, std::move(fn), std::move(done)});
-            if (workers.size() < kMaxWorkers && idle == 0) {
+            if (workers.size() < kMaxWorkers && idle < queue.size()) {
                 workers.emplace_back([this] { run(); });
             }
         }
@@ -247,6 +247,15 @@ NetResult<std::vector<tcp::endpoint>> HttpsClient::resolve(const Endpoint& endpo
     return addrs;
 }
 
+namespace {
+// Serwer zerwał połączenie, np. przy ponownym uruchomieniu; to nie zła odpowiedź.
+bool cut_off(const boost::system::error_code& ec) {
+    return ec == http::error::end_of_stream || ec == asio::error::eof ||
+           ec == asio::error::connection_reset || ec == asio::error::connection_aborted ||
+           ec == asio::error::broken_pipe || ec == ssl::error::stream_truncated;
+}
+}  // namespace
+
 NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request& request, bool& sent) const {
     auto addrs = resolve(endpoint);
     if (!addrs) {
@@ -315,7 +324,9 @@ NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request
             sent = true;
             auto [wec, wn] = co_await http::async_write(stream, req, kTuple);
             if (wec) {
-                result = fail(wec == beast::error::timeout ? NetErrc::timeout : NetErrc::protocol,
+                result = fail(wec == beast::error::timeout ? NetErrc::timeout
+                              : cut_off(wec)               ? NetErrc::unreachable
+                                                           : NetErrc::protocol,
                               "wysyłanie: " + es::common::error_text(wec));
                 co_return;
             }
@@ -327,7 +338,9 @@ NetResult<Response> HttpsClient::attempt(const Endpoint& endpoint, const Request
                 result = rec2 == http::error::body_limit ? fail(NetErrc::too_large, "odpowiedź za duża")
                          : rec2 == beast::error::timeout
                              ? fail(NetErrc::timeout, "odpowiedź: przekroczony czas")
-                             : fail(NetErrc::protocol, "odpowiedź: " + rec2.message());
+                             : fail(!parser.is_header_done() && cut_off(rec2) ? NetErrc::unreachable
+                                                                              : NetErrc::protocol,
+                                    "odpowiedź: " + rec2.message());
                 co_return;
             }
             result = parser.release();

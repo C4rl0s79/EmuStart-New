@@ -166,18 +166,18 @@ std::optional<std::int64_t> fetch_v1_plan_bytes(const GogTransport& cdn, const s
         }
         const auto raw_m = fetch(v1->base + "/" + it->second);
         if (!raw_m) {
-            continue;
+            return std::nullopt;  // bez jednego opisu suma byłaby zaniżona
         }
         const auto jm =
             decode_document(std::span<const std::uint8_t>(
                                 reinterpret_cast<const std::uint8_t*>(raw_m->data()), raw_m->size()),
-                            kMaxMetaBytes);
+                            kMaxDepotManifestBytes);
         if (!jm) {
-            continue;
+            return std::nullopt;
         }
         const auto files = parse_v1_manifest(*jm, depot.product_id);
         if (!files) {
-            continue;
+            return std::nullopt;
         }
         for (const auto& f : *files) {
             if (seen_paths.insert(f.path).second) {

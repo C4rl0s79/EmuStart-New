@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-112 — Pewniejsze pobieranie z GOG i sieć
+
+- Wznowiony dodatek GOG nie skleja się z dwóch wersji pliku. Gdy GOG podmienił plik, pobieranie zaczyna się od nowa.
+- Plik gry GOG, którego chwilowo nie da się odczytać, nie jest kasowany. Serwer próbuje jeszcze dwa razy, zanim uzna go za uszkodzony.
+- Uszkodzona kopia z jednego serwera GOG nie kończy pobierania; program sprawdza pozostałe serwery.
+- Rozmiar starszych gier GOG nie jest zaniżany, gdy część opisu się nie pobrała; zostaje wtedy nieznany.
+- Suma pliku ROM nie zapisuje się, gdy plik zmienił się w trakcie liczenia.
+- Klient ponawia pytanie, gdy serwer zerwie połączenie przed odpowiedzią, np. przy ponownym uruchomieniu. Polecenia zmieniające dane nadal nie są powtarzane.
+- Za duża odpowiedź albo przekroczony czas nie są pobierane drugi raz.
+- Pytania o adresy sieciowe nie czekają jedno za drugim.
+- Bez zmian: limity rozmiaru plików GOG.
+
+Zakres systemowy: przejrzane wszystkie miejsca pobierania z GOG oraz oba moduły sieci, wspólne dla serwera i klienta.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/goglib.py` z EmustartNXT.
+- przeniesione: nic
+- pominięte: nic
+
+U innych użytkowników: rozpoczęte pobieranie dodatku bez zapisanej wersji zaczyna się od nowa.
+
 ### Plan: 8-111 — Pełne nazwy na listach opcji
 
 - Długa nazwa na liście opcji zawija się do następnych linii zamiast kończyć się wielokropkiem. Widać więc, czym różnią się wydania gry.

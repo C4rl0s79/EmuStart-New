@@ -1173,6 +1173,7 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
                     std::this_thread::sleep_for(kChunkRetryBase * attempt);  // odstęp ponowienia sieci
                 }
                 bool blocked = false;
+                std::size_t damaged = 0;  // adresy ze złą treścią; na każdym = zły manifest, nie kopia
                 for (const std::string& base : bases) {
                     net::PublicRequest req;
                     req.connection_group = pid;  // utrzymane połączenia tylko w obrębie jednej gry
@@ -1191,18 +1192,20 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
                         continue;
                     }
                     if (res->body().size() != c.csize) {
-                        f.error = api::ErrorCode::unsupported_format;
-                        f.what = "chunk " + hex + ": rozmiar niezgodny z manifestem";
-                        return f;
+                        last = "rozmiar niezgodny z manifestem";
+                        gone = false;
+                        ++damaged;
+                        continue;
                     }
                     auto ok =
                         infra::ContentStore::verify_gog_chunk(as_u8(res->body()), c.md5c, c.size, c.md5);
                     const auto t2 = Clock::now();
                     progress.verify_ns += ns_between(t1, t2);
                     if (!ok) {
-                        f.error = api::ErrorCode::unsupported_format;
-                        f.what = "chunk " + hex + ": " + ok.error().message;
-                        return f;
+                        last = ok.error().message;
+                        gone = false;
+                        ++damaged;
+                        continue;
                     }
                     const bool written = store_->write_gog_chunk(c.md5c, as_u8(res->body())).has_value();
                     progress.write_ns += ns_between(t2, Clock::now());
@@ -1214,6 +1217,12 @@ std::optional<JobStep> GogIngest::ensure(const std::string& pid, const std::vect
                     progress.got += c.csize;
                     ++progress.count;
                     f.chunk = *ok;
+                    return f;
+                }
+                if (damaged != 0 && damaged == bases.size()) {
+                    f.error = api::ErrorCode::unsupported_format;
+                    f.what = "chunk ";
+                    f.what.append(hex).append(": ").append(last);
                     return f;
                 }
                 if (blocked) {
@@ -1810,7 +1819,8 @@ std::optional<std::string> file_name_of(const std::string& url) {
     const std::string_view path = std::string_view(url).substr(0, path_end);
     std::string name = manifest::to_nfc(percent_decode(path.substr(path.rfind('/') + 1))).value_or("");
     auto safe = common::safe_rel(name);
-    if (name.empty() || name.size() > 200 || !safe || *safe != name || name.ends_with(".part")) {
+    if (name.empty() || name.size() > 200 || !safe || *safe != name || name.ends_with(".part") ||
+        name.ends_with(".part.tag")) {
         return std::nullopt;
     }
     return name;
@@ -2030,6 +2040,7 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
     const fs::path dir = extras_root / sub;
     const fs::path final_path = dir / common::path_of(*name);
     const fs::path part = fs::path(final_path).concat(".part");
+    const fs::path part_tag = fs::path(final_path).concat(".part.tag");  // rozmiar i ETag pliku z tej części
 
     struct Got {
         bool ok = false;
@@ -2062,6 +2073,11 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
                 }
             }
         };
+        std::string kept;
+        std::getline(std::ifstream(part_tag, std::ios::binary), kept);
+        if (kept.empty()) {
+            fs::remove(part, fec);  // nie wiadomo, której wersji pliku to część
+        }
         {
             std::ifstream old(part, std::ios::binary);
             std::string buf(std::size_t{1} << 20U, '\0');
@@ -2091,6 +2107,7 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
                 g.what = "CDN extras: plik krótszy niż pobrana część";  // inny plik pod tą nazwą: od nowa
                 out.close();
                 fs::remove(part, fec);
+                fs::remove(part_tag, fec);
                 return g;
             }
             if (res->result_int() != 206 || !range || std::get<0>(*range) != at ||
@@ -2100,7 +2117,26 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
                 return g;
             }
             total = std::get<2>(*range);
+            // shortcut: wersja sprawdzana przy wznowieniu, dalej tylko rozmiar; ETag co kawałek, gdy wiadomo,
+            // że wszystkie serwery GOG podają ten sam.
+            if (first) {
+                const std::string now =
+                    std::to_string(total) + " " + std::string((*res)[boost::beast::http::field::etag]);
+                if (at > 0 && now != kept) {
+                    g.what = "CDN extras: plik zmienił się od przerwania";  // od nowa
+                    out.close();
+                    fs::remove(part, fec);
+                    fs::remove(part_tag, fec);
+                    return g;
+                }
+                std::ofstream(part_tag, std::ios::binary) << now;
+            }
             out.write(res->body().data(), static_cast<std::streamsize>(res->body().size()));
+            if (!out.flush()) {  // np. pełny dysk: reszty nie ma po co pobierać
+                g.what = "zapis pliku extras";
+                g.error = api::ErrorCode::internal;
+                return g;
+            }
             feed(res->body());
             at += res->body().size();
             const std::int64_t now_bytes =
@@ -2116,6 +2152,7 @@ JobStep GogIngest::extras(app::JobContext& ctx, const std::string& pid) {
         if (in_chunk > 0) {
             g.file.chunks.push_back(chunk.finalize());
         }
+        fs::remove(part_tag, fec);
         fs::rename(part, final_path, fec);
         const auto mtime = infra::ContentStore::file_mtime_ns(final_path);
         if (fec || !mtime) {

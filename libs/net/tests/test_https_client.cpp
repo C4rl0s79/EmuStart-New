@@ -83,6 +83,10 @@ public:
                 }
                 ++requests;
                 authorization = std::string(req[bhttp::field::authorization]);
+                if (drop > 0) {  // zerwane bez odpowiedzi
+                    --drop;
+                    continue;
+                }
                 if (!respond) {
                     held_.push_back(std::move(stream));
                     continue;
@@ -122,6 +126,7 @@ public:
 
     std::atomic<int> requests{0};
     std::atomic<int> handshake_failures{0};
+    std::atomic<int> drop{0};
     std::string authorization;
 
 private:
@@ -318,6 +323,29 @@ TEST_CASE("es_net przeglad #2 NET-001: brak odpowiedzi po wyslaniu - GET ponawia
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error().message.find("mógł przyjąć") == std::string::npos);
     CHECK(waits.size() == 2);
+}
+
+TEST_CASE("es_net 8-112: serwer zrywa polaczenie przed odpowiedzia - GET ponawiany, POST nie",
+          "[fast][net]") {
+    const Dir dir;
+    const auto tls = material(dir);
+    {
+        TestServer server(tls, 2);
+        server.drop = 1;
+        HttpsClient client({server.endpoint()}, tls.spki_sha256, "127.0.0.1", quick());
+        CHECK(client.send(get_with_token()).has_value());
+        server.join();
+        CHECK(server.requests == 2);
+    }
+    TestServer server(tls, 1);
+    server.drop = 1;
+    HttpsClient client({server.endpoint()}, tls.spki_sha256, "127.0.0.1", quick());
+    const auto res = client.send(Request{bhttp::verb::post, "/x", "{}", std::nullopt});
+    REQUIRE_FALSE(res.has_value());
+    CHECK(res.error().code == NetErrc::unreachable);
+    CHECK(res.error().message.find("mógł przyjąć") != std::string::npos);
+    server.join();
+    CHECK(server.requests == 1);
 }
 
 TEST_CASE("es_net przeglad #2 NET-002/003: DNS z limitem czasu, wyjatek jako blad", "[fast][net]") {
