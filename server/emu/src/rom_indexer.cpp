@@ -654,6 +654,22 @@ bool exec(db::Database& db, db::Sql sql, const A&... args) {
     return ok && st->step().has_value();
 }
 
+// Zapisany stan wersji: to, co skan ustala z nazwy i plików.
+struct Stored {
+    std::int64_t root = 0;
+    std::int64_t game = 0;
+    std::string name;
+    std::string base;
+    std::int64_t tags = 0;
+    std::string trans;
+    std::int64_t discs = 0;
+    std::int64_t size = 0;
+    std::string source;
+    std::string regions;
+    std::string languages;
+    bool operator==(const Stored&) const = default;
+};
+
 std::string json_strings(const std::vector<std::string>& items) {
     std::string out = "[";
     for (const std::string& u : items) {
@@ -914,8 +930,13 @@ std::expected<ScanStats, std::string> scan_rom_root(
     // innego folderu).
     auto variant_by_key = db.prepare(
         "SELECT v.id, v.root_id, NOT EXISTS (SELECT 1 FROM rom_files f WHERE f.variant_id = v.id AND NOT "
-        "EXISTS (SELECT 1 FROM root_file_paths p WHERE p.object_id = f.object_id AND p.root_id = v.root_id)) "
-        "FROM rom_variants v WHERE v.scan_key = ?1");
+        "EXISTS (SELECT 1 FROM root_file_paths p WHERE p.object_id = f.object_id AND p.root_id = "
+        "v.root_id)), "
+        "v.game_id, v.name, v.base_title, v.tags, v.trans_lang, v.discs, v.size, v.group_source, "
+        "v.regions_json, v.languages_json FROM rom_variants v WHERE v.scan_key = ?1");
+    auto seen_variant = db.prepare("UPDATE rom_variants SET seen_at = ?1 WHERE id = ?2");
+    auto variant_files =
+        db.prepare("SELECT pkg_path, object_id FROM rom_files WHERE variant_id = ?1 ORDER BY pkg_path");
     // CROSS JOIN ustala kolejność: najpierw plik. Inaczej SQLite bez statystyk przegląda przy każdej grze
     // całą platformę (8-50).
     auto other_root_object = db.prepare(
@@ -940,9 +961,16 @@ std::expected<ScanStats, std::string> scan_rom_root(
     }
     std::int64_t next_variant = last_variant->column_int(0) + 1;
     infra::LibraryStore library(db);
-    if (!variant_by_key || !other_root_object || !game_by_title || !game_by_ext) {
+    if (!variant_by_key || !seen_variant || !variant_files || !other_root_object || !game_by_title ||
+        !game_by_ext) {
         return std::unexpected("skan ROM-ów: prepare gier");
     }
+    // Bez gier z wcześniejszego folderu nie ma o co pytać przy każdej grze (8-110).
+    auto earlier = db.prepare("SELECT EXISTS (SELECT 1 FROM rom_variants WHERE root_id < ?1)");
+    if (!earlier || !earlier->bind_int(1, root_id) || !earlier->step()) {
+        return std::unexpected("skan ROM-ów: wcześniejsze foldery");
+    }
+    const bool earlier_roots = earlier->column_int(0) != 0;
     ArcadeSets arcade_sets;
     std::unordered_map<std::string, std::string> lower_rel;  // zestawy zależne: nazwa bez względu na litery
     if (std::ranges::any_of(sys_dirs,
@@ -987,11 +1015,23 @@ std::expected<ScanStats, std::string> scan_rom_root(
                 return std::unexpected("skan ROM-ów: wersja");
             }
             std::optional<std::int64_t> vid;
+            std::optional<Stored> stored;
             bool earlier_root = false;
             if (*row) {
                 earlier_root = !variant_by_key->column_is_null(1) &&
                                variant_by_key->column_int(1) < root_id && variant_by_key->column_int(2) != 0;
                 vid = variant_by_key->column_int(0);
+                stored = Stored{.root = variant_by_key->column_int(1),
+                                .game = variant_by_key->column_int(3),
+                                .name = variant_by_key->column_text(4),
+                                .base = variant_by_key->column_text(5),
+                                .tags = variant_by_key->column_int(6),
+                                .trans = variant_by_key->column_text(7),
+                                .discs = variant_by_key->column_int(8),
+                                .size = variant_by_key->column_int(9),
+                                .source = variant_by_key->column_text(10),
+                                .regions = variant_by_key->column_text(11),
+                                .languages = variant_by_key->column_text(12)};
             }
             if (!variant_by_key->reset()) {
                 return std::unexpected("skan ROM-ów: wersja");
@@ -1017,17 +1057,21 @@ std::expected<ScanStats, std::string> scan_rom_root(
                 continue;
             }
             // Ten sam plik (hardlink) jest już grą tego systemu we wcześniejszym korzeniu: to ta sama gra.
-            if (!other_root_object->reset() || !other_root_object->bind_int(1, first->second) ||
-                !other_root_object->bind_text(2, sys.system_id) || !other_root_object->bind_int(3, root_id)) {
-                return std::unexpected("skan ROM-ów: hardlink");
-            }
-            row = other_root_object->step();
-            if (!row) {
-                return std::unexpected("skan ROM-ów: hardlink");
-            }
-            const bool duplicate = *row;
-            if (!other_root_object->reset()) {
-                return std::unexpected("skan ROM-ów: hardlink");
+            bool duplicate = false;
+            if (earlier_roots) {
+                if (!other_root_object->reset() || !other_root_object->bind_int(1, first->second) ||
+                    !other_root_object->bind_text(2, sys.system_id) ||
+                    !other_root_object->bind_int(3, root_id)) {
+                    return std::unexpected("skan ROM-ów: hardlink");
+                }
+                row = other_root_object->step();
+                if (!row) {
+                    return std::unexpected("skan ROM-ów: hardlink");
+                }
+                duplicate = *row;
+                if (!other_root_object->reset()) {
+                    return std::unexpected("skan ROM-ów: hardlink");
+                }
             }
             if (duplicate) {
                 continue;
@@ -1134,8 +1178,8 @@ std::expected<ScanStats, std::string> scan_rom_root(
                     return std::unexpected("skan ROM-ów: zapis gry");
                 }
                 game_id = db.last_insert_rowid();
-            } else if (!exec(db, "UPDATE games SET deleted = 0, updated_at = ?1 WHERE id = ?2", now_ms,
-                             game_id)) {
+            } else if (!live && !exec(db, "UPDATE games SET deleted = 0, updated_at = ?1 WHERE id = ?2",
+                                      now_ms, game_id)) {
                 return std::unexpected("skan ROM-ów: zapis gry");
             }
             if (renamed && !exec(db, "UPDATE games SET title = ?1, sort_title = ?2 WHERE id = ?3", title,
@@ -1157,7 +1201,23 @@ std::expected<ScanStats, std::string> scan_rom_root(
                 (info != nullptr && base != set ? api::mask_bit(api::RomVariantTag::alternate) : 0U));
             const auto discs = static_cast<std::int64_t>(g.multidisc ? g.files.size() : 1);
             const auto bytes = static_cast<std::int64_t>(size);
-            if (vid) {
+            const Stored now{.root = root_id,
+                             .game = game_id,
+                             .name = name,
+                             .base = base,
+                             .tags = tags,
+                             .trans = trans,
+                             .discs = discs,
+                             .size = bytes,
+                             .source = "title",
+                             .regions = regions,
+                             .languages = languages};
+            if (vid && stored == now) {  // bez zmian: sam znacznik skanu, większość gier przy każdym kolejnym
+                if (!seen_variant->reset() || !seen_variant->bind_int(1, now_ms) ||
+                    !seen_variant->bind_int(2, *vid) || !seen_variant->step()) {
+                    return std::unexpected("skan ROM-ów: zapis wersji");
+                }
+            } else if (vid) {
                 if (!exec(
                         db,
                         "UPDATE rom_variants SET game_id=?1, name=?2, base_title=?3, tags=?4, trans_lang=?5, "
@@ -1179,16 +1239,39 @@ std::expected<ScanStats, std::string> scan_rom_root(
                 }
                 vid = next_variant++;
             }
+            std::map<std::string, std::int64_t> wanted;  // pierwszy plik o danej ścieżce, jak przy zapisie
+            for (const auto& [rel, in_package] : parts) {
+                if (const auto it = object_of.find(rel); it != object_of.end()) {
+                    wanted.emplace(in_package, it->second);
+                }
+            }
+            std::map<std::string, std::int64_t> had;
+            if (!variant_files->reset() || !variant_files->bind_int(1, *vid)) {
+                return std::unexpected("skan ROM-ów: pliki wersji");
+            }
+            for (;;) {
+                const auto file = variant_files->step();
+                if (!file) {
+                    return std::unexpected("skan ROM-ów: pliki wersji");
+                }
+                if (!*file) {
+                    break;
+                }
+                had.emplace(variant_files->column_text(0), variant_files->column_int(1));
+            }
+            if (!variant_files->reset()) {
+                return std::unexpected("skan ROM-ów: pliki wersji");
+            }
+            if (had == wanted) {
+                ++stats.variants;
+                continue;
+            }
             if (!exec(db, "DELETE FROM rom_files WHERE variant_id = ?1", *vid)) {
                 return std::unexpected("skan ROM-ów: pliki wersji");
             }
-            for (const auto& [rel, in_package] : parts) {
-                if (const auto it = object_of.find(rel);
-                    it != object_of.end() &&
-                    !exec(
-                        db,
-                        "INSERT OR IGNORE INTO rom_files(variant_id, pkg_path, object_id) VALUES(?1, ?2, ?3)",
-                        *vid, in_package, it->second)) {
+            for (const auto& [in_package, object] : wanted) {
+                if (!exec(db, "INSERT INTO rom_files(variant_id, pkg_path, object_id) VALUES(?1, ?2, ?3)",
+                          *vid, in_package, object)) {
                     return std::unexpected("skan ROM-ów: pliki wersji");
                 }
             }

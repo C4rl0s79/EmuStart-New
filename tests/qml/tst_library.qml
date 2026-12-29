@@ -167,6 +167,32 @@ TestCase {
         compare(AppState.library.rowOf("gog:999"), -1)
     }
 
+    // 8-110: pisanie nie przelicza biblioteki po każdej literze, a Enter szuka od razu.
+    function test_desktop_search_waits_for_typing() {
+        var page = screen().item
+        var field = findChild(page, "searchField")
+        verify(field)
+        var changes = 0
+        var count = function () { ++changes }
+        AppState.library.searchChanged.connect(count)
+        field.forceActiveFocus()
+        for (var c of ["s", "n", "e", "s"])
+            keyClick(c)
+        compare(changes, 0)
+        tryCompare(AppState.library, "search", "snes")
+        compare(changes, 1)
+        keyClick("1")
+        keyClick(Qt.Key_Return)
+        compare(AppState.library.search, "snes1")
+        field.forceActiveFocus()
+        keyClick("2")
+        page.grid.forceActiveFocus()
+        compare(AppState.library.search, "snes12")
+        AppState.library.searchChanged.disconnect(count)
+        AppState.library.search = ""
+        compare(field.text, "")
+    }
+
     function test_desktop_keyboard_walk_and_details() {
         var page = screen().item
         tryVerify(function () { return page.grid.activeFocus })
@@ -203,7 +229,7 @@ TestCase {
         key(Qt.Key_Up)
         verify(page.searchField.activeFocus)
         keyClick(Qt.Key_2); keyClick(Qt.Key_5)
-        compare(AppState.library.count, 1)
+        tryCompare(AppState.library, "count", 1)
         keyClick(" ")
         verify(page.searchField.activeFocus)
         compare(page.searchField.text, "25 ")

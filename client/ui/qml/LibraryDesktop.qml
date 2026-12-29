@@ -267,6 +267,7 @@ FocusScope {
 
         TextInput {
             id: search
+            objectName: "searchField"
             activeFocusOnTab: true
             anchors.fill: parent
             anchors.leftMargin: 16
@@ -277,7 +278,10 @@ FocusScope {
             font.pixelSize: 18
             selectByMouse: !AppState.tv
             Component.onCompleted: text = AppState.library.search  // wpisane w TV
-            onTextChanged: AppState.library.search = text
+            function apply() { typed.stop(); AppState.library.search = text }
+            onTextChanged: activeFocus ? typed.restart() : apply()
+            onActiveFocusChanged: if (typed.running) apply()  // wyjście z pola nie gubi wpisanego tekstu
+            Timer { id: typed; interval: 200; onTriggered: search.apply() }  // nie po każdej literze (8-110)
             Connections {  // „Resetuj widok”
                 target: AppState.library
                 function onSearchChanged() { if (search.text !== AppState.library.search) search.text = AppState.library.search }
@@ -289,6 +293,7 @@ FocusScope {
                     showButton.forceActiveFocus()
                     event.accepted = true
                 } else if (a === "down" || a === "accept" || (a === "back" && text.length === 0)) {
+                    apply()
                     grid.forceActiveFocus()
                     event.accepted = true
                 }

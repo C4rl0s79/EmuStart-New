@@ -661,6 +661,39 @@ TEST_CASE("8-98: nieczytelny podfolder nie ucina spisu plikow gry", "[fast][serv
     CHECK(count(db, "SELECT COUNT(*) FROM rom_files") == 2);
 }
 
+TEST_CASE("8-110: skan bez zmian nie zapisuje gier, a zmiana jednej dotyczy tylko jej",
+          "[fast][server][emu]") {
+    const Tree t("es-rom-scan-same");
+    t.file("snes/Gra (USA).sfc", "u");
+    t.file("snes/Inna (Europe) (En,Fr).sfc", "ii");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'C:/test')").has_value());
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 1000).has_value());
+    REQUIRE(db.execute("CREATE TABLE writes(what TEXT)").has_value());
+    REQUIRE(
+        db.execute("CREATE TRIGGER w1 AFTER DELETE ON rom_files BEGIN INSERT INTO writes VALUES('f'); END")
+            .has_value());
+    REQUIRE(
+        db.execute("CREATE TRIGGER w2 AFTER INSERT ON rom_files BEGIN INSERT INTO writes VALUES('f'); END")
+            .has_value());
+    REQUIRE(db.execute("CREATE TRIGGER w3 AFTER UPDATE ON games BEGIN INSERT INTO writes VALUES('g'); END")
+                .has_value());
+    REQUIRE(db.execute("CREATE TRIGGER w4 AFTER UPDATE OF name ON rom_variants BEGIN INSERT INTO writes "
+                       "VALUES('v'); END")
+                .has_value());
+    const auto again = scan_rom_root(db, 1, t.dir, systems, 2000);
+    REQUIRE(again.has_value());
+    CHECK(again->variants == 2);
+    CHECK(count(db, "SELECT COUNT(*) FROM writes") == 0);
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE seen_at = 2000") == 2);
+
+    t.file("snes/Gra (USA).sfc", "dluzsza");
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 3000).has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM writes WHERE what = 'v'") == 1);
+    CHECK(count(db, "SELECT size FROM rom_variants WHERE name LIKE 'Gra%'") == 7);
+}
+
 // 8-50: zapytanie w złej kolejności przeglądało przy każdej grze całą platformę (18 s, teraz ok. 1 s).
 TEST_CASE("Budzet: ponowny skan 20 tys. plikow jednej platformy", "[budget]") {
     const Tree t("es-rom-scan-budget");

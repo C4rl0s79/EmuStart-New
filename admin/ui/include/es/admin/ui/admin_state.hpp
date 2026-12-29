@@ -6,6 +6,7 @@
 // (ARCHITECTURE §8).
 
 #include "es/admin/admin_client.hpp"
+#include "es/admin/refresh_gate.hpp"
 
 #include <QImage>
 #include <QMutex>
@@ -295,7 +296,9 @@ private:
         qint64 done0 = 0;  // postęp na początku fazy
         QString phase;
     };
-    std::map<qint64, Track> track_;        // zadanie → początek bieżącej fazy (szacunek czasu)
+    std::map<qint64, Track> track_;  // zadanie → początek bieżącej fazy (szacunek czasu)
+    void quietRefresh(const QString& section, bool again);
+    RefreshGate quiet_;
     std::map<QString, qint64> refreshed_;  // sekcja → ostatnie odświeżenie na żywo (ms)
     QTimer tick_;
     QTimer shown_tick_;

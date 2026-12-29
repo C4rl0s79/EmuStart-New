@@ -436,6 +436,7 @@ private:
     qint64 pin_ready_ = 0;  // stan sprawdzania PIN-u (6d-4)
     std::unique_ptr<cli::infra::LibraryCache> cache_;
     bool media_changed_ = false;
+    std::chrono::steady_clock::time_point media_refresh_{};
     bool art_changed_ = false;
     std::chrono::steady_clock::time_point art_refresh_{};
     // Pobieranie grafik porcjami między poleceniami z UI (5e-6).

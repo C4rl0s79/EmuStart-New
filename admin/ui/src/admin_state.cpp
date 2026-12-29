@@ -649,8 +649,7 @@ AdminState::AdminState(QObject* parent) : QObject(parent) {
         if (core_ != nullptr && pending_ == 0 && !shown_.isEmpty()) {
             // Zakładka Aktualizacje nie pobiera co 2 s całej listy ~1000 gier; odświeża kolejkę zadań.
             const QString target = shown_ == QStringLiteral("updates") ? QStringLiteral("jobs") : shown_;
-            QMetaObject::invokeMethod(
-                core_, [c = core_, s = target] { c->refresh(s); }, Qt::QueuedConnection);
+            quietRefresh(target, false);
         }
     });
     jobs_flush_.setInterval(kJobsFlushMs);
@@ -1004,8 +1003,28 @@ void AdminState::liveRefresh(const QString& kind, bool finished) {
             continue;
         }
         last = now;
-        QMetaObject::invokeMethod(core_, [c = core_, s] { c->refresh(s); }, Qt::QueuedConnection);
+        quietRefresh(s, finished);
     }
+}
+
+void AdminState::quietRefresh(const QString& section, bool again) {
+    if (!quiet_.start(section.toStdString(), again)) {
+        return;
+    }
+    QMetaObject::invokeMethod(
+        core_,
+        [this, c = core_, section] {
+            c->refresh(section);
+            QMetaObject::invokeMethod(
+                this,
+                [this, section] {
+                    if (quiet_.done(section.toStdString())) {
+                        quietRefresh(section, false);
+                    }
+                },
+                Qt::QueuedConnection);
+        },
+        Qt::QueuedConnection);
 }
 
 AdminState::~AdminState() {
