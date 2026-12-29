@@ -436,7 +436,7 @@ NetResult<http::response<Body>> hop(Shared& s, const PublicHttpsOptions& o, cons
         if (!result && s.stopping) {
             return canceled();
         }
-        if (!result && reused && idempotent) {
+        if (!result && reused && idempotent && result.error().code == NetErrc::protocol) {
             conn.reset();  // połączenie z puli zamknięte przez serwer: raz na nowym
             continue;
         }

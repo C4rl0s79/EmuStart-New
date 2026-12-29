@@ -27,6 +27,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <span>
 #include <utility>
 
@@ -60,6 +61,7 @@ private:
     infra::GogStore gog_;
     std::function<domain::UnixMs()> now_;
     domain::DiskGate gate_;
+    std::map<crypto::Sha256Digest, int> unread_;  // chunk na dysku, którego nie dało się odczytać → próby
 };
 
 }  // namespace es::srv::gog

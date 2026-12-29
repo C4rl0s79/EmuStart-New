@@ -256,6 +256,24 @@ TEST_CASE("6b-10b: zmieniony plik rom - 404, nowa wersja, powrot tresci", "[fast
     CHECK(r.chunk(v, r.index(v), sha).value() == "wersja pierwsza");
 }
 
+TEST_CASE("8-112: plik podmieniony w trakcie liczenia - suma starej tresci nie jest zapisana",
+          "[fast][server][emu]") {
+    Rom r;
+    r.file("psx/Gra.cue", "FILE \"Gra.bin\" BINARY");
+    r.file("psx/Gra.bin", "stara tresc");
+    r.scan();
+    const std::int64_t v = r.number("SELECT id FROM rom_variants");
+    const auto first = r.packager.step(v, ++r.clock, 0ms);  // policzony pierwszy plik
+    REQUIRE(first.has_value());
+    REQUIRE_FALSE(first->finished);
+    r.file("psx/Gra.bin", "nowa, dluzsza tresc");
+    CHECK(r.scan().objects_changed == 1);
+    auto last = r.packager.step(v, ++r.clock, 60s);
+    CHECK_FALSE(last.has_value());
+    CHECK(r.number("SELECT COUNT(*) FROM file_objects WHERE state = 'changed'") >= 1);
+    CHECK(r.ready(v) != RomReadiness::ready);
+}
+
 TEST_CASE("6b-10b: brak pliku rom - blad z przerwa, znikniecie, numer wersji nie wraca",
           "[fast][server][emu]") {
     Rom r;

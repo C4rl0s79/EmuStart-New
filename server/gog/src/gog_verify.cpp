@@ -120,6 +120,16 @@ std::optional<std::vector<std::uint8_t>> read_capped(const fs::path& p, std::uin
     return out;
 }
 
+// Pliku nie dało się odczytać, choć jest i nie jest za duży, albo dysk zwraca błąd: to jeszcze nie zła treść.
+bool unreadable(const fs::path& p, std::uint64_t max) {
+    std::ifstream in(p, std::ios::binary | std::ios::ate);
+    if (in && static_cast<std::streamoff>(in.tellg()) > static_cast<std::streamoff>(max)) {
+        return false;
+    }
+    std::error_code ec;
+    return fs::exists(p, ec) || ec;
+}
+
 // SHA-256 treści pliku zlib (najwyżej `max` bajtów przed i po dekompresji); nullopt = brak pliku albo nie
 // zlib.
 std::optional<crypto::Sha256Digest> micro_content(const fs::path& p, std::uint64_t max) {
@@ -309,7 +319,9 @@ JobStep GogVerify::content(app::JobContext& ctx) {
     }
     const fs::path root = *store_->gog_root();
     // Bez blokady: `reads()` odczytów naraz, opóźnienie = średni czas pliku.
-    std::vector<char> ok(batch->size(), 0);
+    enum : char { kBad, kGood, kUnread };
+    constexpr int kUnreadTries = 3;
+    std::vector<char> ok(batch->size(), kBad);
     const auto started = std::chrono::steady_clock::now();
     app::DbLock::unlocked([&] {
         const auto lanes = static_cast<std::size_t>(std::max(1, gate_.reads()));
@@ -319,9 +331,13 @@ JobStep GogVerify::content(app::JobContext& ctx) {
             threads.emplace_back([&, lane] {
                 for (std::size_t i = lane; i < batch->size(); i += lanes) {
                     const auto& c = (*batch)[i];
-                    const auto bytes =
-                        read_capped(root / infra::ContentStore::gog_chunk_rel(c.md5c), c.csize);
-                    ok[i] = bytes && bytes->size() == c.csize && crypto::md5(*bytes) == c.md5c ? 1 : 0;
+                    const fs::path file = root / infra::ContentStore::gog_chunk_rel(c.md5c);
+                    const auto bytes = read_capped(file, c.csize);
+                    if (bytes) {
+                        ok[i] = bytes->size() == c.csize && crypto::md5(*bytes) == c.md5c ? kGood : kBad;
+                    } else if (unreadable(file, c.csize)) {
+                        ok[i] = kUnread;
+                    }
                 }
             });
         }
@@ -333,8 +349,15 @@ JobStep GogVerify::content(app::JobContext& ctx) {
 
     std::vector<crypto::Sha256Digest> good;
     std::vector<crypto::Sha256Digest> bad;
+    bool busy = false;
     for (std::size_t i = 0; i < batch->size(); ++i) {
-        (ok[i] != 0 ? good : bad).push_back((*batch)[i].sha256);
+        const auto& sha = (*batch)[i].sha256;
+        if (ok[i] == kUnread && ++unread_[sha] < kUnreadTries) {
+            busy = true;
+            continue;
+        }
+        unread_.erase(sha);
+        (ok[i] == kGood ? good : bad).push_back(sha);
     }
     if (!store_->mark_verified(good, ctx.now()) || !repair(bad, ctx.now())) {
         return retry("baza danych");
@@ -342,6 +365,9 @@ JobStep GogVerify::content(app::JobContext& ctx) {
     const auto counts = chunk_counts(*db_, ctx.now() - *interval);
     if (!counts || !ctx.set_progress(counts->second, counts->first, "content")) {
         return retry("baza danych");
+    }
+    if (busy) {
+        return retry("nie da się teraz odczytać pliku gry GOG");
     }
     return {JobOutcome::more, {}};
 }
