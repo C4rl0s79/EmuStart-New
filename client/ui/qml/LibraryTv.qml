@@ -330,7 +330,7 @@ FocusScope {
             hints: [{button: "A", label: !page.current && empty.action !== "" ? empty.action.charAt(0) + empty.action.slice(1).toLowerCase() : page.current && page.current.group ? "Otwórz" : "Szczegóły"}, {button: "LB RB", label: "Dział"},
                     {button: "LT RT", label: page.current && !page.current.group && (AppState.library.filter === "grp:series" || AppState.settings.sort === "new" || AppState.settings.sort === "old") ? "Rok" : "Litera"},
                     {button: "X", label: "Filtry" + (AppState.library.activeFilters > 0 ? " (" + AppState.library.activeFilters + ")" : "")},
-                    {button: "START", label: "Ustawienia"},
+                    Input.queueHint, {button: "START", label: "Ustawienia"},
                     {button: "B", label: AppState.library.crumbs !== "" ? "Poziom wyżej" : "Menu"}]
         }
     }

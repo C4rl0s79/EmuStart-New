@@ -584,8 +584,8 @@ FocusScope {
             anchors.bottom: parent.bottom
             textSize: page.bodySize
             hints: descFlick.scrollable
-                   ? [{button: "A", label: "Wybierz"}, {button: "X", label: page.favorite ? "Usuń z ulubionych" : "Do ulubionych"}, {button: "PRAWA GAŁKA", label: "Przewiń opis"}, {button: "B", label: "Wróć"}]
-                   : [{button: "A", label: "Wybierz"}, {button: "X", label: page.favorite ? "Usuń z ulubionych" : "Do ulubionych"}, {button: "B", label: "Wróć"}]
+                   ? [{button: "A", label: "Wybierz"}, {button: "X", label: page.favorite ? "Usuń z ulubionych" : "Do ulubionych"}, Input.queueHint, {button: "PRAWA GAŁKA", label: "Przewiń opis"}, {button: "B", label: "Wróć"}]
+                   : [{button: "A", label: "Wybierz"}, {button: "X", label: page.favorite ? "Usuń z ulubionych" : "Do ulubionych"}, Input.queueHint, {button: "B", label: "Wróć"}]
         }
 
         Text {

@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-113 — Kolejka pobierania pod przyciskiem Y w TV
+
+- W TV przycisk Y otwiera kolejkę pobierania z menu, z biblioteki i ze strony gry. Dotąd była tylko w Ustawieniach, w dziale „Gry”.
+- Podpowiedź na dole ekranu pokazuje „Pobieranie” i liczbę zadań, gdy coś czeka albo trwa.
+- Zamknięcie kolejki wraca dokładnie tam, skąd była otwarta.
+- Bez zmian: Y w wyborze grafik nadal powiększa, a na klawiaturze ekranowej wpisuje spację. Pozycja w Ustawieniach zostaje.
+
+Zakres systemowy: jedna obsługa w oknie głównym dla wszystkich ekranów TV, ta sama lista zadań co na komputerze.
+
+Poprzednie wersje: przeczytany `lumen/src/renderer/src/tv/TvApp.tsx` z EmustartNXT.
+- przeniesione: wejście do zadań z każdego ekranu TV
+- pominięte: osobne menu, w którym „Zadania” były jedną z pozycji; wystarczy przycisk
+
+U innych użytkowników: działa od razu; na padach PlayStation i Nintendo podpowiedź pokazuje właściwy przycisk.
+
 ### Plan: 8-112 — Pewniejsze pobieranie z GOG i sieć
 
 - Wznowiony dodatek GOG nie skleja się z dwóch wersji pliku. Gdy GOG podmienił plik, pobieranie zaczyna się od nowa.
