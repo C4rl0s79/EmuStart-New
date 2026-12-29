@@ -245,6 +245,7 @@ FocusScope {
                     anchors.fill: parent
                     anchors.rightMargin: picker.size * 0.5
                     size: picker.size
+                    wraps: false
                     label: cell.modelData
                     value: cell.off ? "ukryta" : "✓"
                     focused: grid.activeFocus && cell.index === grid.currentIndex

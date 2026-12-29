@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-111 — Pełne nazwy na listach opcji
+
+- Długa nazwa na liście opcji zawija się do następnych linii zamiast kończyć się wielokropkiem. Widać więc, czym różnią się wydania gry.
+- Dopisek po prawej, np. „wybrana”, jest widoczny także przy długiej nazwie. Dotąd znikał.
+- Bez zmian: wygląd krótkich pozycji, kafelki gier i siatka wyboru serii.
+
+Zakres systemowy: jeden wspólny wiersz listy, więc zmiana działa we wszystkich listach opcji klienta, na komputerze i w TV.
+
+Poprzednie wersje: przeczytany `lumen/src/renderer/src/components/GameOptions.tsx` z EmustartNXT.
+- przeniesione: nic
+- pominięte: nic
+
+U innych użytkowników: działa od razu, bez ustawień.
+
 ### Plan: 8-110 — Płynność serwera, panelu i klienta
 
 - Ponowny skan ROM-ów zapisuje tylko to, co się zmieniło. Serwer krócej wstrzymuje przez to odpowiedzi dla klientów.
