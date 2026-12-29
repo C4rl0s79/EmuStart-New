@@ -48,7 +48,7 @@ Window {
         function onPlayerChanged() { root.lastKey = ""; root.details = null }
     }
     // Deck (8-14): zamknięte okno chowa się do ikony przy zegarze, a wraca przy pytaniu, błędzie albo z menu ikony.
-    readonly property bool deckOn: AppState.settings.deck === "1" && !AppState.tv && AppState.phase !== "accounts"
+    readonly property bool deckOn: AppState.settings.deck === "1" && !AppState.tv && AppState.phase !== "accounts" && AppState.phase !== "failed"
     property bool menuOnly: false  // pokazane tylko na czas menu nad grą
     onClosing: (close) => {
         if (deckOn) {
@@ -121,6 +121,7 @@ Window {
         enabled: !approval.visible && !root.exitOpen && !root.updateOpen && AppState.gameMenu === ""
                  && !AppState.saveConflict.gameId
         sourceComponent: AppState.phase === "loading" ? loadingPage
+                       : AppState.phase === "failed" ? failedPage
                        : AppState.phase === "accounts" ? playersPage
                        : AppState.phase === "enroll" ? enrollPage
                        : root.settingsOpen ? settingsPage
@@ -129,7 +130,7 @@ Window {
                        : AppState.navigation.depth < 2 ? platformsPage : tvPage
         // Start / F10 z biblioteki otwiera ustawienia (klawisz, którego ekran nie obsłużył).
         Keys.onPressed: (event) => {
-            if (Input.action(event) === "menu" && root.details === null && AppState.phase !== "enroll" && AppState.phase !== "accounts") {
+            if (Input.action(event) === "menu" && root.details === null && AppState.phase !== "enroll" && AppState.phase !== "accounts" && AppState.phase !== "failed") {
                 root.settingsOpen = true
                 event.accepted = true
             }
@@ -310,6 +311,54 @@ Window {
             font.pixelSize: 32
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
+        }
+    }
+    Component {  // program nie ma folderu albo bazy: nic poza tym ekranem nie zadziała
+        id: failedPage
+        FocusScope {
+            objectName: "failedPage"
+            focus: true
+            Column {
+                anchors.centerIn: parent
+                width: Math.min(parent.width * 0.8, 900)
+                spacing: 24
+                Text {
+                    width: parent.width
+                    text: "NIE UDAŁO SIĘ URUCHOMIĆ PROGRAMU"
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    color: Theme.accentPixel
+                    font.family: Theme.displayFont
+                    font.pixelSize: 32
+                }
+                Text {
+                    objectName: "failedReason"
+                    width: parent.width
+                    text: AppState.notice
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    color: Theme.text
+                    font.family: Theme.bodyFont
+                    font.pixelSize: 24
+                }
+                ButtonRow {
+                    ActionButton {
+                        id: failedRetry
+                        objectName: "failedRetry"
+                        focus: true
+                        text: "SPRÓBUJ PONOWNIE"
+                        KeyNavigation.right: failedClose
+                        onActivated: AppState.changePlayer()  // uruchamia program od nowa
+                    }
+                    ActionButton {
+                        id: failedClose
+                        text: "ZAMKNIJ PROGRAM"
+                        primary: false
+                        KeyNavigation.left: failedRetry
+                        onActivated: Qt.exit(0)
+                    }
+                }
+            }
         }
     }
     Component {

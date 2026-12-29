@@ -18,15 +18,21 @@ es_apply_sanitizers(es_qml_tests)
 get_target_property(_es_qmake Qt6::qmake IMPORTED_LOCATION)
 get_filename_component(ES_QT_BIN_DIR "${_es_qmake}" DIRECTORY)
 # Capture QtTest's text file explicitly: on Windows Qt may not forward test output to CTest.
-add_test(NAME qml.ui COMMAND "${CMAKE_COMMAND}"
-  "-DTEST_EXE=$<TARGET_FILE:es_qml_tests>"
-  "-DTEST_LOG=${CMAKE_CURRENT_BINARY_DIR}/qml-ui.log"
-  -P "${CMAKE_CURRENT_SOURCE_DIR}/run_qml_test.cmake")
-set_tests_properties(qml.ui PROPERTIES
-  LABELS "fast;qml"
-  ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-  ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${ES_QT_BIN_DIR}"
-  TIMEOUT 120)
+# Jeden test na plik: razem trwają ok. 100 s, osobno mogą iść równolegle.
+file(GLOB _es_qml_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tst_*.qml")
+foreach(_es_qml_file IN LISTS _es_qml_files)
+  get_filename_component(_es_qml_name "${_es_qml_file}" NAME_WE)
+  add_test(NAME qml.ui.${_es_qml_name} COMMAND "${CMAKE_COMMAND}"
+    "-DTEST_EXE=$<TARGET_FILE:es_qml_tests>"
+    "-DTEST_INPUT=${_es_qml_file}"
+    "-DTEST_LOG=${CMAKE_CURRENT_BINARY_DIR}/${_es_qml_name}.log"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/run_qml_test.cmake")
+  set_tests_properties(qml.ui.${_es_qml_name} PROPERTIES
+    LABELS "fast;qml"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${ES_QT_BIN_DIR}"
+    TIMEOUT 120)
+endforeach()
 
 # Rdzeń klienta (es_ui) przeciw es-server w procesie testu.
 add_executable(es_ui_core_tests test_client_core.cpp "${PROJECT_SOURCE_DIR}/client/ui/tests/test_group_tree.cpp"

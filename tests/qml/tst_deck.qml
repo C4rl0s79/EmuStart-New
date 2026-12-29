@@ -397,6 +397,12 @@ TestCase {
         AppState.setPhase("ready")
         wait(50)
         compare(win.visible, false)
+        // 8-104: program nie ma na czym działać: okno wraca z powodem, a Deck się nie pokazuje.
+        AppState.setPhase("failed")
+        compare(win.visible, true)
+        tryVerify(function () { return findChild(win.contentItem, "failedRetry") !== null })
+        tryCompare(findChild(win.contentItem, "failedRetry"), "activeFocus", true)
+        compare(win.deckOn, false)
         AppState.setPhase("enroll")
         compare(win.visible, true)
         win.destroy()

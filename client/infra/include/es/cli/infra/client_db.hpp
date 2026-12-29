@@ -51,7 +51,8 @@ public:
     explicit LibraryCache(db::Database& database) noexcept : db_(&database) {}
 
     // Zapis strony w jednej transakcji: upserty, usunięcia, a dla ostatniej strony (`next_cursor` puste)
-    // także `meta.library_rev = page.rev`. `clear_first` = pierwsza strona migawki: czyści bibliotekę i
+    // także `meta.library_rev = page.rev`. `clear_first` = pierwsza strona migawki: czyści bibliotekę
+    // (zainstalowane gry zostają do ostatniej strony) i
     // `library_rev` (przerwana migawka nie zostawia starego `rev` przy niepełnych danych).
     [[nodiscard]] db::DbResult<void> apply(const api::LibraryPage& page, bool clear_first);
     // Biblioteka innego serwera (nowa rejestracja urządzenia): pusta, bez `rev` — następna synchronizacja to
