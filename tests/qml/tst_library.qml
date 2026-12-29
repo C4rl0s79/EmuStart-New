@@ -716,6 +716,23 @@ TestCase {
             verify(badge.width <= tile.width)
         }
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/plakietka.png") }
+        // 8-89: logo zamiast napisu, na całą szerokość okładki; bez okładki też, a zepsute logo zostawia napis.
+        var logo = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='60'><rect width='300' height='60' fill='white'/></svg>"
+        for (var k = 0; k < row.children.length; ++k) {
+            var t = row.children[k], strip = findChild(t, "platformBadge")
+            t.platformLogo = logo
+            tryVerify(function () { return t.logoShown })
+            compare(Math.round(strip.width), Math.round(findChild(t, "coverArt").paintedWidth))
+            verify(strip.height < t.height / 5)
+        }
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/logo_platformy.png") }
+        var bare = c.createObject(row, {width: 160, height: 240, title: "Gra", system: "SNES", platformLogo: logo})
+        tryVerify(function () { return bare.logoShown })
+        verify(findChild(bare, "platformBadge").visible)
+        bare.platformLogo = "data:image/png;base64,AAAA"
+        tryVerify(function () { return !bare.logoShown })
+        verify(!findChild(bare, "platformBadge").visible)
+        tile.platformLogo = ""
         verify(!findChild(tile, "groupName").visible)
         // 7-23: kafelek grupy ma na okładce nazwę, najwyżej w dwóch wierszach, i liczbę gier.
         tile.system = "12 gier"

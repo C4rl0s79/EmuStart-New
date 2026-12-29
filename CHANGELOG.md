@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-89 — Logo platformy na plakacie zamiast napisu
+
+Na plakacie gry w serii i kolekcji platforma była podana skrótem, np. „PSX”.
+
+- W tym miejscu jest pasek szerokości plakatu z logo platformy, tym samym co w menu.
+- Tak samo na plakacie bez okładki, w każdym widoku biblioteki.
+- Platforma bez logo albo z logo jeszcze niepobranym ma dotychczasowy napis.
+- Kafelek serii i kolekcji zachowuje nazwę i liczbę gier.
+
+Zmiana dotyczy widoku na pulpicie i w TV. Deck zostaje bez zmian.
+
+Zakres systemowy: plakat gry rysuje jeden wspólny element, używany na pulpicie i w TV, więc zmiana jest w jednym miejscu. Sprawdzone też kafelki serii i menu platform: nie mają skrótu platformy.
+
+Poprzednie wersje: przeczytany w `EmustartNXT` plik `lumen/src/renderer/src/components/Poster.tsx`.
+
+- Oznaczenie platformy na plakacie: brak odpowiednika, plakat pokazywał tylko stan gry i liczbę płyt.
+
+U innych użytkowników: działa bez ustawień, loga pobiera klient tak jak dotąd do menu.
+
 ### Plan: 8-88 — Panel serwera: zrozumiałe nazwy, kolory i potwierdzenia
 
 W panelu trudno było odgadnąć, co robi przycisk, a część usuwania działała od pierwszego kliknięcia.

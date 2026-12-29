@@ -232,6 +232,7 @@ FocusScope {
                 required property bool wide
                 required property string logo
                 required property string status
+                required property string platformLogo
                 height: flow.height
                 coverHeight: flow.height * (page.wide ? 0.62 : 0.68)
                 width: coverHeight * (wide ? 20 / 9 : 0.75)
@@ -252,6 +253,7 @@ FocusScope {
                     anchors.fill: parent
                     title: slot.title
                     system: slot.system
+                    platformLogo: slot.platformLogo
                     cover: slot.wide ? "" : slot.cover
                     gameId: slot.gameId
                     still: flow.moving
