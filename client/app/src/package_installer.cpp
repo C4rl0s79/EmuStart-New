@@ -1438,13 +1438,15 @@ ClientResult<void> PackageInstaller::uninstall(const std::string& package_id) {
     return {};
 }
 
-ClientResult<api::UpdateCheckResponse> PackageInstaller::check() {
+ClientResult<api::UpdateCheckResponse> PackageInstaller::check(const std::string& only) {
     auto list = store_.installed();
     if (!list) {
         return from_db(list.error());
     }
     // ROM versions are selected by runtime resolution, not by the GOG update service.
-    std::erase_if(*list, [](const auto& pkg) { return pkg.package_id.starts_with("rom:"); });
+    std::erase_if(*list, [&](const auto& pkg) {
+        return pkg.package_id.starts_with("rom:") || (!only.empty() && pkg.package_id != only);
+    });
     api::UpdateCheckResponse all;
     for (std::size_t from = 0; from < list->size(); from += api::kMaxUpdateCheckItems) {
         api::UpdateCheckRequest req;
@@ -1502,6 +1504,9 @@ ClientResult<void> PackageInstaller::update_once(const std::string& package_id, 
     if (package_id.starts_with("rom:")) {
         return fail(ClientErrc::protocol,
                     "Gry z ROM-ów nie aktualizuje się w miejscu: usuń ją i pobierz ponownie.");
+    }
+    if (auto found = store_.find(package_id); found && *found && infra::running_under(dir_of(**found))) {
+        return fail(ClientErrc::disk, std::string(kStillRunning));
     }
     // Zaczęta podmiana najpierw: nowy plan nadpisałby jej `.es-new`, a dziennik wstawiłby niepełny plik.
     auto jobs = store_.update_jobs();

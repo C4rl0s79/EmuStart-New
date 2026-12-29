@@ -878,6 +878,10 @@ void AppState::chooseGameMenu(const QString& key) {
     }
 }
 
+void AppState::update(const QString& gameId) {
+    post([c = core_, gameId] { c->update(gameId); });
+}
+
 void AppState::repair(const QString& gameId) {
     post([c = core_, gameId] { c->repair(gameId); });
 }

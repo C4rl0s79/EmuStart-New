@@ -66,6 +66,7 @@ struct GameView {
     // Zadania startowe zainstalowanej gry (5c-42) i klucz wybranego wariantu.
     std::vector<LaunchTask> launch_tasks;
     std::string selected_task;
+    bool newer = false;       // serwer ma nowszą wersję zainstalowanej gry (8-107)
     bool unfinished = false;  // instalacja czeka na zgodę w oknie UAC (8-35)
     // Gra z ROM-u: zestaw pakietów z serwera; bez niego `problem` mówi graczowi, dlaczego.
     std::optional<api::RuntimeResolution> runtime;
@@ -128,6 +129,8 @@ public:
     // NAPRAW (gra GOG zainstalowana): biblioteki i wpisy HKLM czekające na zgodę UAC, potem sprawdzenie
     // plików; wynik dla gracza przez `options.notice`. Uszkodzonych plików nie pobiera ponownie.
     [[nodiscard]] ClientResult<void> repair(const GameView& game, const InstallOptions& options = {});
+    // Nowsza wersja zainstalowanej gry GOG; pliki `keep` i wybór gracza zostają.
+    [[nodiscard]] ClientResult<void> update(const GameView& game, const InstallOptions& options = {});
     // Zapisuje wybrany wariant zadania startowego per gra w bazie klienta (5c-42).
     // Wersja gry z ROM-u wybrana na koncie; nullopt = domyślna serwera.
     [[nodiscard]] ClientResult<void> choose_variant(const std::string& game_id,

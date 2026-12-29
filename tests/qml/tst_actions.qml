@@ -217,6 +217,14 @@ Item {
             compare(findChild(bare, "fact_Wydawca").text, "Wydawca: GOG")
         }
 
+        function test_update_only_when_server_has_newer() {
+            var data = {gameId: "gog:5", package: "gog:7", state: "installed", description: ""}
+            verify(!hasMore(details(data, false), "update"))
+            var page = details(Object.assign({hasUpdate: true}, data), false)
+            spy.target = page; spy.signalName = "update"; spy.clear()
+            more(page, "update")
+            compare(spy.count, 1)
+        }
         function test_installed_game_play_and_uninstall_with_keys() {
             var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: ""}, false)
             compare(visibleActions(page), ["play", "repair", "uninstall"])

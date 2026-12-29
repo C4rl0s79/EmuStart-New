@@ -124,6 +124,7 @@ public slots:
     void stopExport() { export_stop_ = true; }  // z dowolnego wątku
     void chooseSystemEmulator(const QString& system, const QString& key);
     void repair(const QString& gameId);
+    void update(const QString& gameId);
     // `saves`: "" = zapytaj przy konflikcie zapisów, "local" / "remote" = wybór gracza (6c-2).
     // `state`: szybki zapis, od którego gra ma ruszyć (6c-3).
     void play(const QString& gameId, const QString& saves = {}, const QString& state = {});
