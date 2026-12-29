@@ -414,6 +414,46 @@ TestCase {
         compare(win.visible, true)                  // bez Decka nie byłoby jak otworzyć programu
     }
 
+    // 8-108: tryb TV z włączonym Deckiem chowa się i wraca; Deck widać tylko przy schowanym oknie.
+    function test_tv_hides_to_tray() {
+        var c = Qt.createComponent("EmuStart", "Main")
+        AppState.tv = true
+        AppState.setPhase("ready")
+        win = c.createObject(null)
+        tryCompare(win, "visible", true)
+        compare(win.deckOn, false)
+        win.exitOpen = true
+        var dialog = findChild(win.contentItem, "exitDialog")
+        tryVerify(function () { return dialog.item !== null })
+        verify(findChild(dialog.item, "dialogOther").visible)
+        dialog.item.confirmed({})
+        compare(win.visible, false)
+        compare(win.exitOpen, false)
+        compare(win.deckOn, true)
+        AppState.setGameMenu("menu")
+        compare(win.visible, true)
+        AppState.setGameMenu("")
+        compare(win.visible, false)
+        compare(win.deckOn, true)
+        win.reveal()
+        compare(win.visible, true)
+        compare(win.deckOn, false)
+        win.close()
+        compare(win.visible, false)
+        AppState.setSetting("deck.enabled", "0")   // bez Decka okno wraca, a pytanie ma tylko WYJDŹ
+        compare(win.visible, true)
+        win.exitOpen = true
+        tryVerify(function () { return dialog.item !== null })
+        verify(!findChild(dialog.item, "dialogOther").visible)
+        win.destroy()
+        AppState.setPhase("loading")
+        AppState.setSetting("deck.enabled", "1")
+        win = c.createObject(null, {startHidden: true})
+        AppState.setPhase("ready")
+        wait(50)
+        compare(win.visible, false)
+    }
+
     function test_main_window_hides() {
         var c = Qt.createComponent("EmuStart", "Main")
         win = c.createObject(null)
