@@ -9,11 +9,11 @@ FocusScope {
 
     property real size: 18
     property var names: []
-    property var hidden: ({})
-    property bool allHidden: false  // obejmuje też serie, które dopiero dojdą
+    property bool allHidden: false  // ukryte jest wszystko poza `marked`, także serie, które dopiero dojdą
+    property var marked: ({})       // wyjątki: ukryte, a przy `allHidden` widoczne
     // Zapamiętane wybory: {saved: {at, hidden}, before: {at, hidden}}; `hidden` jak w ustawieniu, `at` w ms.
     readonly property var kept: AppState.settings.seriesSaved ? JSON.parse(AppState.settings.seriesSaved) : ({})
-    readonly property int shownCount: allHidden ? 0 : names.filter(function (n) { return !hidden[n] }).length
+    readonly property int shownCount: names.filter(function (n) { return !isHidden(n) }).length
     readonly property var words: fold(search.text).split(/\s+/).filter(function (w) { return w !== "" })
     readonly property var found: names.filter(function (n) {
         var t = words.length > 0 ? fold(n) : ""
@@ -28,24 +28,24 @@ FocusScope {
         var c = fold(name).charAt(0)
         return c >= "a" && c <= "z" ? c : "#"
     }
+    // Zapis: ["A"] = ukryte A, *["A"] = widoczne tylko A (nowe serie zostają ukryte), * = żadna, pusty = wszystkie.
     function pack() {
-        var list = Object.keys(hidden)
-        return allHidden ? "*" : list.length > 0 ? JSON.stringify(list) : ""
+        var list = Object.keys(marked)
+        return (allHidden ? "*" : "") + (list.length > 0 ? JSON.stringify(list) : "")
     }
     function unpack(value) {
         var out = {}
-        if (value !== "" && value !== "*") JSON.parse(value).forEach(function (n) { out[n] = true })
-        hidden = out
-        allHidden = value === "*"
+        allHidden = value.charAt(0) === "*"
+        var list = allHidden ? value.slice(1) : value
+        if (list !== "") JSON.parse(list).forEach(function (n) { out[n] = true })
+        marked = out
     }
+    function isHidden(name) { return allHidden !== (marked[name] === true) }
     function toggle(name) {
-        var out = {}
-        if (allHidden) names.forEach(function (n) { out[n] = true })
-        else out = Object.assign(out, hidden)
+        var out = Object.assign({}, marked)
         if (out[name]) delete out[name]
         else out[name] = true
-        allHidden = false
-        hidden = out
+        marked = out
     }
     function keep(slot) {
         var all = Object.assign({}, kept)
@@ -167,7 +167,7 @@ FocusScope {
             anchors.right: parent.right
             anchors.rightMargin: panel.pad
             anchors.baseline: heading.baseline
-            text: "Widoczne: " + picker.shownCount + " z " + picker.names.length
+            text: "Widoczne: " + picker.shownCount + " z " + picker.names.length + (picker.allHidden ? "  ·  nowe serie będą ukryte" : "  ·  nowe serie będą widoczne")
             color: Theme.text
             font.family: Theme.bodyFont
             font.pixelSize: picker.size
@@ -238,7 +238,7 @@ FocusScope {
                 id: cell
                 required property string modelData
                 required property int index
-                readonly property bool off: picker.allHidden || picker.hidden[modelData] === true
+                readonly property bool off: picker.isHidden(modelData)
                 width: grid.cellWidth
                 height: grid.cellHeight
                 MenuRow {

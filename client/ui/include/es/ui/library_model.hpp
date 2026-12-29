@@ -262,7 +262,7 @@ private:
     QSet<QString> unfinished_;
     QHash<QString, QString> release_titles_;  // gra → tytuły innych wydań
     QSet<QString> hidden_;
-    QSet<QString> hidden_series_;
+    QSet<QString> marked_series_;  // ukryte, a przy `hide_all_series_` jedyne widoczne
     bool hide_all_series_ = false;
     std::uint32_t hidden_flags_ = 0;
     QHash<QString, QString> platform_logos_;

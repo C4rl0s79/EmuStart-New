@@ -38,7 +38,8 @@ FocusScope {
     readonly property var hiddenKinds: (AppState.settings.hide || "").split(",").filter(function (k) { return k !== "" })
     property bool choosingSeries: false
     readonly property string seriesSetting: AppState.settings.hiddenSeries || ""
-    readonly property int hiddenSeriesCount: seriesSetting === "" || seriesSetting === "*" ? 0 : JSON.parse(seriesSetting).length
+    readonly property bool seriesPicked: seriesSetting.charAt(0) === "*"  // widoczne tylko wybrane (SeriesPicker.pack)
+    readonly property int seriesMarked: seriesSetting === "" || seriesSetting === "*" ? 0 : JSON.parse(seriesSetting.replace(/^\*/, "")).length
     property bool choosingLanguages: false
     // Języki gracza (na koncie), pierwszy = główny.
     readonly property var languages: (AppState.settings.languages || "").split(",").filter(function (l) { return l !== "" })
@@ -96,7 +97,7 @@ FocusScope {
              value: (AppState.systems.length - hiddenSystems) + " z " + AppState.systems.length,
              help: "Odznaczone systemy znikają z biblioteki na tym komputerze. Zainstalowane gry zostają na dysku."},
             {key: "series", label: "Widoczne serie", opens: true,
-             value: seriesSetting === "*" ? "żadna" : hiddenSeriesCount > 0 ? "ukryte: " + hiddenSeriesCount : "wszystkie",
+             value: seriesMarked > 0 ? (seriesPicked ? "widoczne: " : "ukryte: ") + seriesMarked : seriesPicked ? "żadna" : "wszystkie",
              help: "Ukryta seria znika z widoku „Serie” na tym komputerze. Jej gry zostają na liście wszystkich gier i na swoich platformach."},
             {key: "findSeries", label: "Szukaj serii jeszcze raz",
              help: AppState.phase === "offline" ? "Serie podaje serwer, a teraz nie ma z nim połączenia."
