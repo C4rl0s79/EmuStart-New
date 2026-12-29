@@ -282,27 +282,22 @@ Item {
             AppState.setVault({})
         }
 
-        function test_two_part_key() {
-            AppState.setArtSources([{id: "igdb", label: "IGDB", about: "Serie", keyPage: "https://x", ready: false,
-                                     keyLabel: "Client ID", secretLabel: "Client Secret"}])
+        function test_key_stays_after_refusal() {
+            var source = {id: "iidb", label: "iiDB", about: "Okładki", keyPage: "https://x", ready: false, keyLabel: "Klucz API"}
+            AppState.setArtSources([source])
             var s = createTemporaryObject(sourcesC, host)
             tryVerify(function () { var k = findChild(s, "artKey0"); return k && k.activeFocus })
+            verify(findChild(s, "artKey0").password)
             findChild(s, "artKey0").text = "abc"
             keyClick(Qt.Key_Return)
-            tryVerify(function () { return findChild(s, "artSecret0").activeFocus })
-            verify(findChild(s, "artSecret0").password)
-            findChild(s, "artSecret0").text = "def"
-            shot("klucz_igdb")
+            tryVerify(function () { return findChild(s, "artSave0").activeFocus })
             AppState.tv = true  // w TV nie ma kursora, więc adres da się otworzyć tylko przyciskiem
             verify(findChild(s, "artOpen0").visible)
-            findChild(s, "artSave0").forceActiveFocus()
             keyClick(Qt.Key_Right)
             verify(findChild(s, "artOpen0").activeFocus)
             findChild(s, "artSave0").activated()
             compare(findChild(s, "artKey0").text, "abc")  // 8-37: po odmowie zostaje do poprawienia
-            AppState.setArtSources([{id: "igdb", label: "IGDB", about: "Serie", keyPage: "https://x", ready: true, checking: false,
-                                     failed: false, keyLabel: "Client ID", secretLabel: "Client Secret"}])
-            compare(findChild(s, "artSecret0").text, "")
+            AppState.setArtSources([Object.assign({}, source, {ready: true, checking: false, failed: false})])
             compare(findChild(s, "artKey0").text, "")
             AppState.setArtSources([])
         }

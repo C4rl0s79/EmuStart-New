@@ -38,6 +38,9 @@ using VaultRecords = std::map<std::string, storage::SecretValue, std::less<>>;
 
 // Czy sekret o tej nazwie wolno przenosić. Lista jest zamknięta: tokeny, hasła i PIN zostają na komputerze.
 [[nodiscard]] bool vault_allows(std::string_view name) noexcept;
+// IGDB pyta już tylko serwer (8-84). Nazwa zostaje na liście, bo paczki sprzed zmiany muszą się otworzyć, ale
+// klucz jest z nich usuwany przy pierwszym uzgodnieniu.
+inline constexpr std::string_view kDroppedKey = "art.igdb";
 
 // Kod odzyskiwania: 160 losowych bitów, 8 grup po 4 znaki. Wielkość liter, spacje i kreski nie mają
 // znaczenia.

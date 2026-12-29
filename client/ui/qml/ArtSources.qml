@@ -95,12 +95,12 @@ FocusScope {
                     id: row
                     required property int index
                     readonly property var source: AppState.artSources[index] || ({})
-                    readonly property var order: [key, secret, save, open, drop]
+                    readonly property var order: [key, save, open, drop]
                     width: content.width
                     spacing: page.size * 0.6
                     // Wpisany klucz zostaje do poprawienia, a znika po przyjęciu przez serwis.
                     readonly property bool saved: source.ready === true && !source.checking && !source.failed
-                    onSavedChanged: if (saved) { key.text = ""; secret.text = "" }
+                    onSavedChanged: if (saved) key.text = ""
                     Text {
                         objectName: "artState" + row.index
                         width: parent.width
@@ -128,15 +128,6 @@ FocusScope {
                         password: true
                         label: (row.source.keyLabel || "Klucz API") + (row.source.ready ? " (nowy, zastąpi zapisany)" : "")
                     }
-                    FormField {
-                        id: secret
-                        objectName: "artSecret" + row.index
-                        visible: (row.source.secretLabel || "").length > 0
-                        width: key.width
-                        size: page.size
-                        password: true
-                        label: row.source.secretLabel || ""
-                    }
                     ButtonRow {
                         width: parent.width
                         spacing: page.size
@@ -147,7 +138,7 @@ FocusScope {
                             size: page.size
                             onActivated: {
                                 if (row.source.checking) return
-                                AppState.setArtKey(row.source.id, key.text.trim() + (secret.visible ? ":" + secret.text.trim() : ""))
+                                AppState.setArtKey(row.source.id, key.text.trim())
                             }
                         }
                         ActionButton {

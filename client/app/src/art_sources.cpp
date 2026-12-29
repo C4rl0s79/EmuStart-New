@@ -1,6 +1,5 @@
 #include "es/cli/app/art_sources.hpp"
 
-#include "es/cli/app/igdb.hpp"
 #include "es/cli/app/iidb_art.hpp"
 #include "es/cli/app/thegamesdb_art.hpp"
 #include "es/common/url.hpp"
@@ -22,20 +21,15 @@ constexpr std::array kSources{
     ArtSource{
         api::ArtProvider::steamgriddb, "SteamGridDB",
         "Okładki, tła i logo gier, także animowane. Potrzebne jest darmowe konto (logowanie przez Steam).",
-        "https://www.steamgriddb.com/profile/preferences/api", "Klucz API", ""},
+        "https://www.steamgriddb.com/profile/preferences/api", "Klucz API"},
     ArtSource{api::ArtProvider::iidb, "iiDB",
               "Okładki, tła i logo gier z konsol, także animowane. Potrzebne jest darmowe konto iiSU.",
-              "https://iidb.iisu.network", "Klucz API", ""},
-    ArtSource{
-        api::ArtProvider::igdb, "IGDB",
-        "Serie gier oraz okładki i tła, których nie ma SteamGridDB. Potrzebne jest darmowe konto Twitch z "
-        "włączonym logowaniem dwuetapowym: zarejestruj aplikację i przepisz jej dwa pola.",
-        "https://dev.twitch.tv/console/apps", "Client ID", "Client Secret"},
+              "https://iidb.iisu.network", "Klucz API"},
     ArtSource{
         api::ArtProvider::thegamesdb, "TheGamesDB",
         "Uzupełnia braki po pozostałych serwisach. Potrzebne jest darmowe konto; serwis ma miesięczną pulę "
         "zapytań.",
-        "https://api.thegamesdb.net/key.php", "Klucz API", ""},
+        "https://api.thegamesdb.net/key.php", "Klucz API"},
 };
 
 // Klucz trafia do nagłówka HTTP: tylko widoczne znaki ASCII.
@@ -65,8 +59,7 @@ std::span<const ArtSource> art_sources() {
 }
 
 std::vector<std::string> art_key_hosts() {
-    return {"www.steamgriddb.com", "iidb-api.iisu.network", "api.thegamesdb.net",
-            "id.twitch.tv",        "api.igdb.com",          "api.github.com"};
+    return {"www.steamgriddb.com", "iidb-api.iisu.network", "api.thegamesdb.net", "api.github.com"};
 }
 
 std::string art_key_name(api::ArtProvider provider) {
@@ -76,16 +69,6 @@ std::string art_key_name(api::ArtProvider provider) {
 KeyCheck check_key(api::ArtProvider provider, std::string_view key, const ArtSend& send) {
     if (!valid_key(key) || std::ranges::find(kSources, provider, &ArtSource::provider) == kSources.end()) {
         return KeyCheck::malformed;
-    }
-    if (provider == api::ArtProvider::igdb) {
-        const auto colon = key.find(':');  // „Client ID:Client Secret”
-        if (colon == 0 || colon == std::string_view::npos || colon + 1 == key.size()) {
-            return KeyCheck::malformed;
-        }
-        const auto rows = igdb(storage::SecretValue(std::string(key)), send)("games", "fields id; limit 1;");
-        return rows                                         ? KeyCheck::saved
-               : rows.error().why == ArtFail::Why::rejected ? KeyCheck::rejected
-                                                            : KeyCheck::unavailable;
     }
     net::PublicRequest request;
     if (provider == api::ArtProvider::iidb) {

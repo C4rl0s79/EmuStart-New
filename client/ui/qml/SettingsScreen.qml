@@ -98,6 +98,9 @@ FocusScope {
             {key: "series", label: "Widoczne serie", opens: true,
              value: seriesSetting === "*" ? "żadna" : hiddenSeriesCount > 0 ? "ukryte: " + hiddenSeriesCount : "wszystkie",
              help: "Ukryta seria znika z widoku „Serie” na tym komputerze. Jej gry zostają na liście wszystkich gier i na swoich platformach."},
+            {key: "findSeries", label: "Szukaj serii jeszcze raz",
+             help: AppState.phase === "offline" ? "Serie podaje serwer, a teraz nie ma z nim połączenia."
+                                                : "Pobiera wszystkie serie z serwera i jeszcze raz szuka serii gier ze Steama. Twoje własne poprawki zostają."},
             {key: "kinds", label: "Ukryte rodzaje gier", opens: true, value: hiddenKinds.length + " z " + kinds.length,
              help: "Dema, wersje beta, hacki i podobne. Gra z choć jedną zwykłą wersją zostaje na liście."},
             {key: "languages", label: "Moje języki", opens: true,
@@ -219,6 +222,7 @@ FocusScope {
         else if (o.key === "raUse") { list.currentIndex = 0; AppState.raUse(o.family) }
         else if (o.key === "raLogout") { list.currentIndex = 0; AppState.raLogout() }
         else if (o.key === "check") AppState.checkUpdatesNow()
+        else if (o.key === "findSeries") AppState.findSeries()
         else if (o.key === "program") programRequested()
         else if (o.key === "reconnect") reconnect()
         else if (o.key.startsWith("dir.")) folderKey = o.key

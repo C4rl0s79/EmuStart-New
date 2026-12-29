@@ -1,6 +1,5 @@
 #include "es/cli/app/art_provider.hpp"
 
-#include "es/cli/app/igdb.hpp"
 #include "es/cli/app/iidb_art.hpp"
 #include "es/cli/app/libretro_art.hpp"
 #include "es/cli/app/thegamesdb_art.hpp"
@@ -212,9 +211,6 @@ std::vector<ArtProviderClient> art_providers(const storage::SecretStore* keys, c
     if (const auto key = keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::iidb))) {
         out.push_back(iidb_art(*key, send));
     }
-    if (const auto key = keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::igdb))) {
-        out.push_back(igdb_art(igdb(*key, send)));
-    }
     out.push_back(libretro_art(send, lists));
     if (const auto key =
             keys == nullptr ? std::nullopt : keys->get(art_key_name(api::ArtProvider::thegamesdb))) {
@@ -224,6 +220,9 @@ std::vector<ArtProviderClient> art_providers(const storage::SecretStore* keys, c
 }
 
 std::string_view art_label(api::ArtProvider provider) {
+    if (provider == api::ArtProvider::igdb) {
+        return "IGDB";  // tylko wybrane dawniej; nowe daje serwer
+    }
     const auto known = std::ranges::find(art_sources(), provider, &ArtSource::provider);
     return known == art_sources().end() ? "Libretro" : known->label;  // jedyny dostawca bez klucza
 }

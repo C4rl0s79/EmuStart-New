@@ -84,7 +84,7 @@ własnych kopii.
    - **Ustawienia:** wybierz adres sieciowy komputera. Na początku serwer działa tylko na tym komputerze.
    - **Biblioteka:** wskaż foldery z grami. **BIOS-y:** wskaż folder z BIOS-ami.
    - **GOG:** zaloguj się, jeśli chcesz mieć te gry w bibliotece.
-   - **Serie z IGDB:** wpisz darmowy klucz IGDB, jeśli serwer ma sam rozpoznawać serie i daty premier.
+   - **Serie z IGDB:** wpisz darmowy klucz IGDB, jeśli serwer ma rozpoznawać serie, daty premier i brakujące grafiki.
    - **Konta** i **Kody:** załóż konto i utwórz kod dla urządzenia.
 
 **Klient**

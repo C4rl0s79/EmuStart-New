@@ -842,12 +842,12 @@ TestCase {
         compare(page.systems.currentIndex, 0)
         // 7-7k: „Wszystkie” i GOG mają własne ilustracje.
         var picture = findChild(page.systems.currentItem, "platformLogo")
-        compare(picture.source.toString(), "qrc:/emustart/platform-all.png")
+        compare(picture.source.toString(), "qrc:/emustart/category-all.png")
         tryCompare(picture, "status", Image.Ready)
         key(Qt.Key_Right)
         compare(AppState.navigation.keyAt(page.systems.currentIndex), "fam:pc")
         picture = findChild(page.systems.currentItem, "platformLogo")
-        compare(picture.source.toString(), "qrc:/emustart/platform-pc.png")
+        compare(picture.source.toString(), "qrc:/emustart/category-pc.png")
         tryCompare(picture, "status", Image.Ready)
         if (Samples.shotDir() !== "") {
             win.width = 1920; win.height = 1080
@@ -855,6 +855,12 @@ TestCase {
             grabImage(win.contentItem).save(Samples.shotDir() + "/platformy_kategorie.png")
         }
         key(Qt.Key_Return)
+        // 8-84: w kategorii każda pozycja ma swój napis, nie powtórzone logo kategorii.
+        for (const [entry, name] of [["fam:pc", "all"], ["fav:fam:pc", "favorites"]]) {
+            page.systems.currentIndex = AppState.navigation.rowOf(entry)
+            compare(findChild(page.systems.currentItem, "platformLogo").source.toString(), "qrc:/emustart/category-" + name + ".png")
+        }
+        if (Samples.shotDir() !== "") { wait(700); grabImage(win.contentItem).save(Samples.shotDir() + "/platformy_pc.png") }
         page.systems.currentIndex = AppState.navigation.rowOf("src:gog")
         compare(AppState.navigation.keyAt(page.systems.currentIndex), "src:gog")
         picture = findChild(page.systems.currentItem, "platformLogo")

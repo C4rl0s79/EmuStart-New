@@ -178,6 +178,37 @@ TEST_CASE("8-24: odswiezenie biblioteki nie pokazuje pustej listy", "[fast][clie
     CHECK(fresh == 1);  // 8-25: te same gry nie przeładowują listy
 }
 
+TEST_CASE("8-84: serie w kategorii maja tylko jej gry", "[fast][client]") {
+    LibraryModel m;
+    std::vector<es::api::LibraryItem> items;
+    auto groups = std::make_shared<es::ui::LibraryGroups>();
+    for (int i = 0; i < 6; ++i) {
+        es::api::LibraryItem g;
+        const bool snes = i >= 3;
+        g.id = snes ? "emu:snes:" + std::to_string(i) : "gog:" + std::to_string(i);
+        g.source = snes ? es::api::GameSource::emu : es::api::GameSource::gog;
+        if (snes) {
+            g.system_id = "snes";
+        }
+        g.title = g.sort_title = "Gra " + std::to_string(i);
+        items.push_back(g);
+        // „Las” tylko na PC, „Morze” na PC (1) i na SNES (3).
+        groups->series.push_back({g.id, std::vector<std::string>{i < 2 ? "Las" : "Morze"}, {}, 0, false});
+    }
+    m.setItems(items);
+    m.setGroups(groups);
+    m.setFilter("grp:series");
+    CHECK(m.count() == 2);
+    m.setFilter("grp:series:fam:console");
+    REQUIRE(m.count() == 1);
+    CHECK(m.get(0).value("title").toString() == "Morze");
+    CHECK(m.get(0).value("wide").toBool());
+    REQUIRE(m.enter(0));
+    CHECK(m.count() == 3);
+    m.setFilter("grp:series:fam:arcade");
+    CHECK(m.count() == 0);
+}
+
 TEST_CASE("Ukryte serie: wybrane, wszystkie i zadne", "[fast][client]") {
     LibraryModel m;
     std::vector<es::api::LibraryItem> items;

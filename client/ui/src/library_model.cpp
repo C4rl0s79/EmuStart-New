@@ -306,7 +306,7 @@ void LibraryModel::buildSeriesAside() {
                     if (wanted == series_wanted_) {
                         series_ = std::move(*made);
                         series_late_ = false;
-                        if (filter_ == kSeriesKey) {
+                        if (inSeries()) {
                             members_.clear();
                             rebuild(true);
                         }
@@ -319,8 +319,13 @@ void LibraryModel::buildSeriesAside() {
         });
 }
 
+// „grp:series” albo „grp:series:fam:pc”: serie z grami jednej kategorii (8-84).
+bool LibraryModel::inSeries() const {
+    return filter_.startsWith(kSeriesKey);
+}
+
 const GroupTree* LibraryModel::tree() const {
-    return filter_ == kSeriesKey ? &series_ : filter_ == kCollectionsKey ? &collections_ : nullptr;
+    return inSeries() ? &series_ : filter_ == kCollectionsKey ? &collections_ : nullptr;
 }
 
 std::vector<GroupTree::Tile> LibraryModel::topTiles(const QString& key) const {
@@ -348,7 +353,7 @@ void LibraryModel::setSeriesOrder(const QString& json) {
     }
     if (order != series_order_) {
         series_order_ = std::move(order);
-        if (filter_ == kSeriesKey || !only_.isEmpty()) {
+        if (inSeries() || !only_.isEmpty()) {
             rebuild(true);
         }
     }
@@ -389,7 +394,7 @@ LibraryModel::Spot LibraryModel::spotOf(const QString& gameId) const {
             at = tile->path;
         }
     };
-    Spot out = filter_ == kSeriesKey ? below(path()) : Spot{};
+    Spot out = inSeries() ? below(path()) : Spot{};
     return out.games.empty() ? below({}) : out;
 }
 
@@ -696,6 +701,10 @@ bool LibraryModel::passes(std::size_t i, const QString& skip) const {
             return false;
         }
     } else if (tree() != nullptr) {
+        if (const QString family = filter_.sliced(std::min(filter_.size(), kSeriesKey.size() + 1));
+            inSeries() && !family.isEmpty() && family != family_key(g)) {
+            return false;
+        }
         if (skip != QStringLiteral("search") && i < members_.size() && members_[i] == 0) {
             return false;
         }
@@ -761,7 +770,7 @@ void LibraryModel::rebuild(bool keep, bool resetting) {
                          }});
         rows = std::move(level.games);
         tiles = std::move(level.tiles);
-        if (filter_ == kSeriesKey && stack_.empty()) {
+        if (inSeries() && stack_.empty()) {
             std::erase_if(tiles, [this](const GroupTree::Tile& x) { return seriesHidden(x); });
         }
         std::ranges::sort(tiles, [](const GroupTree::Tile& a, const GroupTree::Tile& b) {
@@ -820,7 +829,7 @@ QString LibraryModel::initial(int row) const {
     } else {
         const int item = visible_[at - tiles_.size()];
         const auto& game = items_[static_cast<std::size_t>(item)];
-        if (filter_ == kSeriesKey) {
+        if (inSeries()) {
             return QString::number(released(item) / kYear);
         }
         if (sort_ == QStringLiteral("new") || sort_ == QStringLiteral("old")) {
@@ -851,8 +860,7 @@ int LibraryModel::jump(int row, bool forward) const {
 }
 
 void LibraryModel::sortVisible(std::vector<int>& rows, const QString& series) const {
-    if (filter_ == kSeriesKey ||
-        !only_.isEmpty()) {  // od najstarszej, bez daty na końcu; najpierw ułożone (8-54)
+    if (inSeries() || !only_.isEmpty()) {  // od najstarszej, bez daty na końcu; najpierw ułożone (8-54)
         sortSeries(rows, series);
         return;
     }
@@ -946,9 +954,9 @@ QVariant LibraryModel::tileData(const GroupTree::Tile& tile, int role) const {
         case GroupRole:
             return true;
         case WideRole:
-            return filter_ == kSeriesKey;
+            return inSeries();
         case CoverRole: {
-            if (filter_ == kSeriesKey) {
+            if (inSeries()) {
                 return seriesPicture(tile);
             }
             const int i = pick(
@@ -968,7 +976,7 @@ QVariant LibraryModel::tileData(const GroupTree::Tile& tile, int role) const {
         case SourceRole:
             return QString();
         case LogoRole:
-            return filter_ == kSeriesKey ? seriesLogo(tile) : QString();
+            return inSeries() ? seriesLogo(tile) : QString();
         default:
             return {};
     }
@@ -1370,6 +1378,21 @@ int SourcesModel::rowCount(const QModelIndex& parent) const {
     return parent.isValid() ? 0 : count();
 }
 
+// Własne loga kategorii w formacie log platform (8-84). Pierwsza pozycja kategorii ma jej klucz, ale swój
+// napis.
+QString SourcesModel::picture(const Entry& e) {
+    if (e.key == QStringLiteral("src:gog")) {
+        return QStringLiteral("qrc:/emustart/platform-gog.png");
+    }
+    const QString name = e.label == QStringLiteral("Wszystkie")     ? QStringLiteral("all")
+                         : e.key.startsWith(kFavorites)             ? QStringLiteral("favorites")
+                         : e.key.startsWith(kSeriesKey)             ? QStringLiteral("series")
+                         : e.key == kCollectionsKey                 ? QStringLiteral("collections")
+                         : e.key.startsWith(QStringLiteral("fam:")) ? e.key.sliced(4)
+                                                                    : QString();
+    return name.isEmpty() ? QString() : QStringLiteral("qrc:/emustart/category-%1.png").arg(name);
+}
+
 QVariant SourcesModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid() || index.row() < 0 || index.row() >= count()) {
         return {};
@@ -1385,13 +1408,9 @@ QVariant SourcesModel::data(const QModelIndex& index, int role) const {
             return e.count;
         case LogoRole: {
             const QString logo = this->logo(e.key);
-            // Własne ilustracje (7-7k): „Wszystkie” nie ma logo, GOG ma je tylko w Decku.
+            // GOG ma logo tylko w Decku.
             if (logo.isEmpty() || (e.key == QStringLiteral("src:gog") && !logo.startsWith(u"file:"))) {
-                return e.key.isEmpty()                      ? QStringLiteral("qrc:/emustart/platform-all.png")
-                       : e.key == QStringLiteral("src:gog") ? QStringLiteral("qrc:/emustart/platform-gog.png")
-                       : e.key.startsWith(kGroups) || e.key.startsWith(QStringLiteral("fam:"))
-                           ? QStringLiteral("qrc:/emustart/platform-%1.png").arg(e.key.mid(kGroups.size()))
-                           : QString();
+                return picture(e);
             }
             return logo;
         }
@@ -1439,7 +1458,8 @@ LibraryNavigation::LibraryNavigation(LibraryModel& library, SourcesModel& source
 }
 
 QVariant LibraryNavigation::data(const QModelIndex& idx, int role) const {
-    if (role == LogoRole) {
+    // Pierwsza pozycja kategorii ma klucz kategorii, ale własne logo „Wszystkie”.
+    if (role == LogoRole && labelAt(idx.row()) != QStringLiteral("Wszystkie")) {
         const auto row = sources_.rowOf(keyAt(idx.row()));
         if (row >= 0) {
             return sources_.data(sources_.index(row), role);
@@ -1520,27 +1540,35 @@ void LibraryNavigation::refresh() {
         children_[family] = {{family, QStringLiteral("Wszystkie"), counts.value(family)},
                              {favorites, QStringLiteral("Ulubione"), counts.value(favorites)}};
     }
-    const auto seriesFilters = facets.value(kSeriesKey);
     const auto needle = library_.search_.trimmed();
-    const auto series = library_.series_.level(
-        {}, {.shown =
-                 [&](int row) {
-                     const auto i = static_cast<std::size_t>(row);
-                     return library_.shown(library_.items_[i]) &&
-                            library_.matches(i, seriesFilters, QStringLiteral("search"));
-                 },
-             .found =
-                 [&](int row) {
-                     return needle.isEmpty() ||
-                            library_.titled(library_.items_[static_cast<std::size_t>(row)], needle);
-                 },
-             .named =
-                 [&](const std::string& name) {
-                     return !needle.isEmpty() && qs(name).contains(needle, Qt::CaseInsensitive);
-                 }});
-    const auto seriesCount = std::ranges::count_if(
-        series.tiles, [this](const auto& tile) { return !library_.seriesHidden(tile); });
-    children_[all].push_back({kSeriesKey, QStringLiteral("Serie"), static_cast<int>(seriesCount)});
+    for (const auto& family : {all, pc, console, computer, arcade}) {
+        const QString key =
+            family.isEmpty() ? QString(kSeriesKey) : kSeriesKey + QStringLiteral(":") + family;
+        const auto filters = facets.value(key);
+        const auto level = library_.series_.level(
+            {}, {.shown =
+                     [&](int row) {
+                         const auto i = static_cast<std::size_t>(row);
+                         return (family.isEmpty() || family == family_key(library_.items_[i])) &&
+                                library_.shown(library_.items_[i]) &&
+                                library_.matches(i, filters, QStringLiteral("search"));
+                     },
+                 .found =
+                     [&](int row) {
+                         return needle.isEmpty() ||
+                                library_.titled(library_.items_[static_cast<std::size_t>(row)], needle);
+                     },
+                 .named =
+                     [&](const std::string& name) {
+                         return !needle.isEmpty() && qs(name).contains(needle, Qt::CaseInsensitive);
+                     }});
+        const auto n = std::ranges::count_if(
+            level.tiles, [this](const auto& tile) { return !library_.seriesHidden(tile); });
+        if (n > 0 || family.isEmpty() ||
+            library_.filter_ == key) {  // kategoria bez serii nie ma pustej pozycji
+            children_[family].push_back({key, QStringLiteral("Serie"), static_cast<int>(n)});
+        }
+    }
     const auto platform = [&](const QString& family, const QString& key, const QString& label) {
         if (!library_.hidden_.contains(key)) {
             children_[family].push_back({key, label, counts.value(key)});

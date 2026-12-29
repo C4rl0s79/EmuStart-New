@@ -311,6 +311,11 @@ TEST_CASE("7-7b: kolekcje i poprawka serii bez polaczenia", "[fast][client]") {
     REQUIRE(groups->series.size() == 1);
     CHECK(groups->series[0].manual);
     CHECK(groups->series[0].series == std::vector<std::string>{"Moja seria"});
+    std::optional<bool> found;
+    QObject::connect(&core, &es::ui::ClientCore::jobFinished, [&](bool ok, const QString&) { found = ok; });
+    core.findSeries();
+    CHECK(found == false);  // 8-84: bez serwera komunikat, a poprawka gracza zostaje
+    CHECK(groups->series.size() == 1);
     core.setSeries("gog:1", "auto", "");
     CHECK(std::ranges::none_of(groups->series, [](const auto& s) { return s.series.has_value(); }));
 }

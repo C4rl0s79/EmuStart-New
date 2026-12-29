@@ -1,6 +1,7 @@
 #pragma once
 
-// Serie gier na kilku poziomach (7-7c): rozpoznanie w IGDB (kluczem gracza) i w Wikidacie (bez klucza), kopia
+// Serie gier na kilku poziomach (7-7c): IGDB pyta serwer, a klient sam rozpoznaje w Wikidacie tylko gry ze
+// Steama; kopia
 // `/me/series` w bazie klienta i kolejka gier do rozpoznania. Zapytania do serwisów (`recognise_series`) nie
 // dotykają bazy, więc mogą iść w osobnym wątku.
 
@@ -29,9 +30,12 @@ class SeriesSync {
 public:
     static constexpr std::size_t kBatch = 100;
 
-    SeriesSync(Session& session, db::Database& db, bool igdb, std::function<std::int64_t()> now)
-        : session_(&session), db_(&db), igdb_(igdb), now_(std::move(now)) {}
+    SeriesSync(Session& session, db::Database& db, std::function<std::int64_t()> now)
+        : session_(&session), db_(&db), now_(std::move(now)) {}
 
+    // Na życzenie gracza (8-84): następny przebieg pobiera wszystkie serie z serwera i pyta o każdą grę
+    // Steam.
+    [[nodiscard]] static ClientResult<void> forget_answers(db::Database& db);
     // Zmiany z serwera i kolejka. false = nie ma czego rozpoznawać.
     [[nodiscard]] ClientResult<bool> begin();
     // Następna paczka; pusta = koniec.
@@ -53,7 +57,6 @@ private:
 
     Session* session_;
     db::Database* db_;
-    bool igdb_;
     std::function<std::int64_t()> now_;
     std::vector<SeriesGame> queue_;
     std::size_t at_ = 0;

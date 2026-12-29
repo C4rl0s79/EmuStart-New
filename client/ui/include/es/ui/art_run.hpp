@@ -61,7 +61,9 @@ private:
 
 class SeriesRun {
 public:
-    SeriesRun(cli::app::Session& session, db::Database& db, const storage::SecretStore* keys);
+    // `forget`: przed pierwszym krokiem kasuje dawne odpowiedzi. Robi to krok, a nie wątek okna: poprzedni
+    // przebieg kończy się w tej samej kolejce, więc niczego już nie dopisze.
+    SeriesRun(cli::app::Session& session, db::Database& db, bool forget);
     SeriesRun(const SeriesRun&) = delete;
     SeriesRun& operator=(const SeriesRun&) = delete;
     SeriesRun(SeriesRun&&) = delete;
@@ -70,9 +72,8 @@ public:
 
     struct Step {
         std::vector<std::string> errors;
-        bool groups = false;    // zmienił się zapis serii
-        bool rejected = false;  // IGDB odrzuciło klucz
-        bool waiting = false;   // serwer jeszcze rozpoznaje gry ze Steama
+        bool groups = false;   // zmienił się zapis serii
+        bool waiting = false;  // serwer jeszcze rozpoznaje gry ze Steama
         bool nothing = false;
         bool over = false;
         std::size_t position = 0;
@@ -88,6 +89,8 @@ private:
     std::unique_ptr<net::PublicHttpsClient> http_;
     std::function<cli::app::SeriesResult(std::vector<cli::app::SeriesGame>)> ask_;
     bool begun_ = false;
+    db::Database* db_;
+    bool forget_;
     std::optional<cli::app::SeriesSync> series_;
     std::future<cli::app::SeriesResult> result_;
 };

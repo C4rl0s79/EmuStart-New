@@ -197,46 +197,6 @@ TEST_CASE("8-26: serie - podobny tytul, inne wydania i sam poczatek tytulu", "[f
     CHECK(std::ranges::contains(asked, "search \"Kraina\""));
 }
 
-TEST_CASE("7-7: IGDB - okladki i tla, bez logo, animacji i zrzutow ekranu", "[fast][client]") {
-    int asked = 0;
-    const app::IgdbQuery q = [&](std::string_view endpoint,
-                                 const std::string& body) -> std::expected<json::array, app::ArtFail> {
-        ++asked;
-        CHECK(endpoint != "screenshots");
-        if (endpoint == "external_games") {
-            return json::parse(R"([{"uid":"620","game":71,"external_game_source":1}])").as_array();
-        }
-        if (endpoint == "games" && body.find("where id = (71)") != std::string::npos) {
-            return json::parse(R"([{"id":71,"name":"Portal 2"}])").as_array();
-        }
-        if (endpoint == "games") {
-            return json::parse(R"([{"id":5,"name":"Doom","first_release_date":755395200},
-                                   {"id":6,"name":"Doom","first_release_date":1463097600}])")
-                .as_array();
-        }
-        return json::parse(R"([{"image_id":"co1abc","width":600,"height":800},{"image_id":""}])").as_array();
-    };
-    const auto p = app::igdb_art(q);
-    CHECK(p.identify({"Inny tytul", {}, "620"}).value() == "71");
-    CHECK(p.identify({"Doom (USA)", 1993, {}}).value() == "5");
-    CHECK_FALSE(p.identify({"Doom", {}, {}}).value());
-
-    using K = es::api::MediaKind;
-    const auto cover = p.art("5", {K::cover, false, 0}).value();
-    REQUIRE(cover.items.size() == 1);
-    CHECK(cover.items[0].w == 600);
-    CHECK_FALSE(cover.more);
-    CHECK(app::art_url(p.provider, cover.items[0].ref) ==
-          "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co1abc.jpg");
-    CHECK(p.art("5", {K::hero, false, 0}).value().items[0].ref == "t_1080p/co1abc.jpg");
-
-    asked = 0;
-    CHECK(p.art("5", {K::logo, false, 0}).value().items.empty());
-    CHECK(p.art("5", {K::cover, true, 0}).value().items.empty());
-    CHECK(p.art("5; where id = 1", {K::cover, false, 0}).value().items.empty());  // tylko numer
-    CHECK(asked == 0);
-}
-
 TEST_CASE("7-7c: dlugi lancuch serii jest ucinany", "[fast][client]") {
     app::SeriesParents up;
     app::SeriesParents down;

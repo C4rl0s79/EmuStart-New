@@ -64,13 +64,14 @@ TEST_CASE("8-65: laczenie trzech wersji kluczy", "[fast][vault]") {
     const auto text = [](const app::VaultMerge& m, const char* name) {
         return std::string(m.records.at(name).reveal());
     };
-    const auto base = records({{"art.iidb", "1"}, {"art.igdb", "1"}, {"art.steamgriddb", "1"}});
+    const auto base = records({{"art.iidb", "1"}, {"art.thegamesdb", "1"}, {"art.steamgriddb", "1"}});
     // Różne klucze zmienione w dwóch miejscach, jeden usunięty tutaj.
-    auto m = app::merge_vault(&base, records({{"art.iidb", "2"}, {"art.igdb", "1"}}),
-                              records({{"art.iidb", "1"}, {"art.igdb", "3"}, {"art.steamgriddb", "1"}}));
+    auto m =
+        app::merge_vault(&base, records({{"art.iidb", "2"}, {"art.thegamesdb", "1"}}),
+                         records({{"art.iidb", "1"}, {"art.thegamesdb", "3"}, {"art.steamgriddb", "1"}}));
     CHECK(m.conflicts.empty());
     CHECK(text(m, "art.iidb") == "2");
-    CHECK(text(m, "art.igdb") == "3");
+    CHECK(text(m, "art.thegamesdb") == "3");
     CHECK(text(m, "art.steamgriddb").empty());
 
     // Ten sam klucz: dwie wartości albo zmiana i usunięcie.
@@ -93,8 +94,8 @@ TEST_CASE("8-65: laczenie trzech wersji kluczy", "[fast][vault]") {
     // Pierwsze spotkanie bez wspólnej wersji: usunięty gdzie indziej nie wraca po cichu.
     CHECK(app::merge_vault(nullptr, records({{"art.iidb", "2"}}), records({{"art.iidb", ""}}))
               .conflicts.size() == 1);
-    m = app::merge_vault(nullptr, records({{"art.iidb", "2"}}), records({{"art.igdb", "3"}}));
-    CHECK((m.conflicts.empty() && text(m, "art.iidb") == "2" && text(m, "art.igdb") == "3"));
+    m = app::merge_vault(nullptr, records({{"art.iidb", "2"}}), records({{"art.thegamesdb", "3"}}));
+    CHECK((m.conflicts.empty() && text(m, "art.iidb") == "2" && text(m, "art.thegamesdb") == "3"));
 }
 
 TEST_CASE("8-65: klucze przechodza na drugi komputer i zmieniaja sie razem", "[fast][client][vault]") {
@@ -103,7 +104,7 @@ TEST_CASE("8-65: klucze przechodza na drugi komputer i zmieniaja sie razem", "[f
     Pc a(f.dir.path / "a.bin", session);
     Pc b(f.dir.path / "b.bin", session);
     a.set("art.iidb", "iidb-1");
-    a.set("art.igdb", "id:sekret");
+    a.set("art.thegamesdb", "id:sekret");
     a.set("pin", "1234");
     CHECK(a.sync() == app::VaultStatus::off);
 
@@ -119,7 +120,7 @@ TEST_CASE("8-65: klucze przechodza na drugi komputer i zmieniaja sie razem", "[f
     CHECK(b.get("art.iidb") == "-");
     CHECK(b.join(code) == app::VaultStatus::on);
     CHECK(b.get("art.iidb") == "iidb-1");
-    CHECK(b.get("art.igdb") == "id:sekret");
+    CHECK(b.get("art.thegamesdb") == "id:sekret");
     CHECK(b.get("pin") == "-");
     {
         const auto reopened = SecretStore::open(f.dir.path / "b.bin").value();  // restart: bez kodu
@@ -141,15 +142,15 @@ TEST_CASE("8-65: klucze przechodza na drugi komputer i zmieniaja sie razem", "[f
     CHECK(b.get("art.iidb") == "-");
 
     // Ten sam klucz w dwóch miejscach: do wyboru nic się nie zmienia.
-    a.set("art.igdb", "id:a");
-    b.set("art.igdb", "id:b");
+    a.set("art.thegamesdb", "id:a");
+    b.set("art.thegamesdb", "id:b");
     CHECK(a.sync() == app::VaultStatus::on);
     CHECK(b.sync() == app::VaultStatus::conflict);
     CHECK(b.sync() == app::VaultStatus::conflict);
-    CHECK(b.get("art.igdb") == "id:b");
-    CHECK(b.sync({{"art.igdb", true}}) == app::VaultStatus::on);
+    CHECK(b.get("art.thegamesdb") == "id:b");
+    CHECK(b.sync({{"art.thegamesdb", true}}) == app::VaultStatus::on);
     CHECK(a.sync() == app::VaultStatus::on);
-    CHECK(a.get("art.igdb") == "id:b");
+    CHECK(a.get("art.thegamesdb") == "id:b");
 }
 
 TEST_CASE("8-65: nowy kod, usuniecie z serwera i stary stan", "[fast][client][vault]") {
@@ -179,16 +180,16 @@ TEST_CASE("8-65: nowy kod, usuniecie z serwera i stary stan", "[fast][client][va
     CHECK(b.get("art.iidb") == "iidb-1");
 
     // Klucz zmieniony w czasie rozmowy z serwerem nie ginie.
-    c.set("art.igdb", "id:c");
+    c.set("art.steamgriddb", "id:c");
     CHECK(c.sync() == app::VaultStatus::on);
     const auto old = a.state();
     const auto answer = app::sync_vault(session, old);
-    a.set("art.igdb", "id:wlasnie-wpisany");
+    a.set("art.steamgriddb", "id:wlasnie-wpisany");
     CHECK(a.take(answer, old) == app::VaultStatus::on);
-    CHECK(a.get("art.igdb") == "id:wlasnie-wpisany");
+    CHECK(a.get("art.steamgriddb") == "id:wlasnie-wpisany");
     CHECK(a.sync() == app::VaultStatus::on);
     CHECK(c.sync() == app::VaultStatus::on);
-    CHECK(c.get("art.igdb") == "id:wlasnie-wpisany");
+    CHECK(c.get("art.steamgriddb") == "id:wlasnie-wpisany");
 
     CHECK(app::delete_vault(session, "zle-haslo-konta").value() == app::VaultStatus::bad_password);
     CHECK(app::delete_vault(session, "krotkie").value() == app::VaultStatus::bad_password);
@@ -242,7 +243,7 @@ TEST_CASE("8-65: klucze poprzedniej osoby nie przechodza na inne konto", "[fast]
     CHECK_FALSE(app::has_vault(keys));
     CHECK(keys.contains("player.pin"));
     CHECK_FALSE(app::ra_account(keys));
-    REQUIRE(keys.set("art.igdb", SecretValue("jana")));
+    REQUIRE(keys.set("art.steamgriddb", SecretValue("jana")));
     CHECK(app::claim_keys(keys, jan) == false);
 
     CHECK(app::claim_keys(keys, ola) == true);  // wraca: własne klucze i otwarta paczka
@@ -285,4 +286,33 @@ TEST_CASE("8-65: dobra paczka przywrocona przed wyslaniem nowej nie jest uznana 
     CHECK(a.sync() == app::VaultStatus::locked);
     CHECK(a.join(code) == app::VaultStatus::on);
     CHECK(a.get("art.iidb") == "iidb-1");
+}
+
+TEST_CASE("8-84: klucz IGDB znika z komputera i z paczki, takze zalozonej w starszej wersji",
+          "[fast][client][vault]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Pc a(f.dir.path / "a.bin", session);
+    Pc b(f.dir.path / "b.bin", session);
+    a.set("art.iidb", "iidb-1");
+    a.set("art.igdb", "id:sekret");
+    REQUIRE(a.keys.set("kept:serwer:1:art.igdb", SecretValue("id:innego")));
+    const std::string code = a.start();  // paczka z kluczem, jak ze starszej wersji
+    const auto old = a.state();
+    CHECK(app::open_vault(old.owner, *old.base, *old.key).value().at("art.igdb").reveal() == "id:sekret");
+
+    CHECK(app::drop_unused_keys(a.keys));
+    CHECK(a.get("art.igdb") == "-");
+    CHECK(a.get("kept:serwer:1:art.igdb") == "-");
+    CHECK(a.get("art.iidb") == "iidb-1");
+    CHECK(a.sync() == app::VaultStatus::on);
+    const auto now = a.state();
+    CHECK(app::open_vault(now.owner, *now.base, *now.key).value().at("art.igdb").empty());
+    const auto revision = now.base->revision;
+    b.set("art.igdb", "id:drugi");  // drugi komputer jeszcze go ma: bez pytania o wybór
+    CHECK(b.join(code) == app::VaultStatus::on);
+    CHECK(b.get("art.igdb") == "-");
+    CHECK(b.get("art.iidb") == "iidb-1");
+    CHECK(a.sync() == app::VaultStatus::on);
+    CHECK(a.state().base->revision == revision);
 }
