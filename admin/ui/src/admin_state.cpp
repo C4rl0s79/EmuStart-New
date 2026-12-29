@@ -48,7 +48,7 @@ QString phase_label(const QString& phase) {
     for (const auto& [key, what] : {std::pair{"serwer ", "serwer"}, {"klient ", "klienta"}}) {
         if (phase.startsWith(QLatin1String(key))) {
             return QStringLiteral("znaleziono nową wersję %1, pobieram %2")
-                .arg(phase.mid(qstrlen(key)), QLatin1String(what));
+                .arg(phase.mid(QLatin1String(key).size()), QLatin1String(what));
         }
     }
     const std::string p = phase.toStdString();
