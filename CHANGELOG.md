@@ -5,6 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-108 — Chowanie do zasobnika także w trybie TV
+
+- Gdy Deck jest włączony, pytanie „Wyjść z EmuStart?” ma przyciski: SCHOWAJ DO ZASOBNIKA, ZAMKNIJ PROGRAM i ANULUJ. Dotąd w trybie TV program dało się tylko zamknąć.
+- Schowany program w trybie TV pokazuje Deck i ikonę przy zegarze. Otwarty z powrotem wraca na cały ekran, a Deck znika.
+- Zamknięcie okna w trybie TV (Alt+F4) też je chowa, tak jak w widoku okna.
+- Start razem z Windows w trybie TV zostaje schowany. Dotąd program zajmował od razu cały ekran.
+- Bez zmian: bez włączonego Decka program zamyka się jak dotąd, a Deck nie pokazuje się nad otwartym trybem TV.
+
+Zakres systemowy: jedno okno pytania i jedna funkcja chowania dla ustawień, menu trybu TV, zamknięcia okna, menu nad grą i startu z Windows.
+
+Poprzednie wersje: przeczytane `lumen/src/main/index.ts` i `lumen/src/renderer/src/tv/TvApp.tsx` z EmustartNXT.
+- przeniesione: wybór między schowaniem a całkowitym zamknięciem
+- pominięte: nic
+
+U innych użytkowników: działa tak samo na każdym komputerze; decyduje włączony Deck.
+
 ### Plan: 8-107 — Aktualizacja gry na życzenie
 
 - Strona gry GOG ma przycisk „Zaktualizuj”, gdy serwer ma nowszą wersję. Wcześniej przy domyślnym ustawieniu „Pytaj przed instalacją” gry nie dało się zaktualizować.

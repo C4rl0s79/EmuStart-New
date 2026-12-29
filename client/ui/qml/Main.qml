@@ -48,24 +48,34 @@ Window {
         function onPlayerChanged() { root.lastKey = ""; root.details = null }
     }
     // Deck (8-14): zamknięte okno chowa się do ikony przy zegarze, a wraca przy pytaniu, błędzie albo z menu ikony.
-    readonly property bool deckOn: AppState.settings.deck === "1" && !AppState.tv && AppState.phase !== "accounts" && AppState.phase !== "failed"
+    // W TV Deck jest tylko przy schowanym oknie (8-108).
+    readonly property bool deckReady: AppState.settings.deck === "1" && AppState.phase !== "accounts" && AppState.phase !== "failed"
+    readonly property bool deckOn: deckReady && (!AppState.tv || tucked)
+    property bool tucked: startHidden
     property bool menuOnly: false  // pokazane tylko na czas menu nad grą
     onClosing: (close) => {
-        if (deckOn) {
+        if (deckReady) {
             close.accepted = false
-            visible = false
-            if (AppState.settings.deckTold !== "1" && deckLoader.item) {
-                deckLoader.item.notice("EmuStart działa dalej w tle. Otworzysz go albo zamkniesz ikoną obok zegara.")
-                AppState.setSetting("deck.told", "1")
-            }
+            tuck()
         }
         else if (manageFullscreen) Qt.exit(0)
+    }
+    function tuck() {
+        exitOpen = false
+        tucked = true  // najpierw Deck z ikoną, potem znika okno
+        visible = false
+        if (AppState.settings.deckTold !== "1" && deckLoader.item) {
+            deckLoader.item.notice("EmuStart działa dalej w tle. Otworzysz go albo zamkniesz ikoną obok zegara.")
+            AppState.setSetting("deck.told", "1")
+        }
     }
     onDeckOnChanged: if (!deckOn && !visible) reveal()
     function reveal() {
         menuOnly = false
         visible = true
+        tucked = false
         if (visibility === Window.Minimized) visibility = windowedVisibility
+        applyFullscreen()
         raise()
         requestActivate()
     }
@@ -77,7 +87,7 @@ Window {
         }
         function onGameMenuChanged() {
             if (AppState.gameMenu !== "" && !root.visible) { root.reveal(); root.menuOnly = true }
-            else if (AppState.gameMenu === "" && root.menuOnly) { root.menuOnly = false; root.visible = false }
+            else if (AppState.gameMenu === "" && root.menuOnly) { root.menuOnly = false; root.tucked = true; root.visible = false }
         }
     }
     Loader {
@@ -175,10 +185,14 @@ Window {
         sourceComponent: OptionsDialog {
             size: AppState.tv ? Theme.tvText * Theme.tvScale(root.width, root.height) : 18
             title: "Wyjść z EmuStart?"
-            note: AppState.jobActive ? "Trwające zadanie zostanie przerwane. Pobieranie gry można potem wznowić." : ""
+            note: AppState.jobActive ? (root.deckReady ? "Schowany program pracuje dalej. Zamknięcie przerwie trwające zadanie; pobieranie gry można potem wznowić."
+                                                       : "Trwające zadanie zostanie przerwane. Pobieranie gry można potem wznowić.") : ""
             allowEmpty: true
-            confirmText: "WYJDŹ"
-            onConfirmed: Qt.exit(0)  // nie `quit`: ono pyta okna, a przy Decku to okno tylko się chowa
+            confirmText: root.deckReady ? "SCHOWAJ DO ZASOBNIKA" : "WYJDŹ"
+            otherText: root.deckReady ? "ZAMKNIJ PROGRAM" : ""
+            // `exit`, nie `quit`: ono pyta okna, a przy Decku to okno tylko się chowa
+            onConfirmed: root.deckReady ? root.tuck() : Qt.exit(0)
+            onOther: Qt.exit(0)
             onCanceled: root.exitOpen = false
         }
         onLoaded: Qt.callLater(function () { root.focusDialog(item) })

@@ -15,12 +15,14 @@ FocusScope {
     property var sections: []
     property var chosen: ({})  // id sekcji → zaznaczone klucze
     property string confirmText
+    property string otherText  // drugi przycisk obok potwierdzenia; pusty = brak
     property bool allowEmpty: false  // potwierdzenie także bez zaznaczonych pól
     property bool showTotal: true  // suma zaznaczonych pozycji
     property bool careful: false  // zmienia albo usuwa coś na dysku: na start zaznaczone jest ANULUJ
     property bool danger: false  // potwierdzenie usuwa albo odbiera dostęp: przycisk ostrzegawczy
     property real size: 18
     signal confirmed(var chosen)
+    signal other()
     signal canceled()
 
     function isOn(sectionId, key) {
@@ -88,7 +90,7 @@ FocusScope {
             if (row.length > 0)
                 out.push(row)
         }
-        out.push(canConfirm ? [confirmButton, cancelButton] : [cancelButton])
+        out.push([confirmButton, otherButton, cancelButton].filter(function (b) { return b.visible }))
         return out
     }
     function focusStart() {
@@ -284,6 +286,8 @@ FocusScope {
                 ActionButton { id: confirmButton; objectName: "dialogConfirm"; text: dialog.confirmText; danger: dialog.danger
                                size: dialog.size * 1.1; visible: dialog.canConfirm
                                onActivated: dialog.confirmed(dialog.chosen) }
+                ActionButton { id: otherButton; objectName: "dialogOther"; text: dialog.otherText; primary: false
+                               size: dialog.size * 1.1; visible: dialog.otherText !== ""; onActivated: dialog.other() }
                 ActionButton { id: cancelButton; objectName: "dialogCancel"; text: "ANULUJ"; primary: false
                                size: dialog.size * 1.1; quiet: true; onActivated: dialog.canceled() }
             }
