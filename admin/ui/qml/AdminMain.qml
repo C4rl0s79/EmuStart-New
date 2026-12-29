@@ -83,7 +83,7 @@ Window {
             id: logo
             x: 20; y: 18
             text: "ES ADMIN"
-            color: Theme.primary
+            color: Theme.accentPixel
             font.family: Theme.displayFont
             font.pixelSize: 26
         }
@@ -126,7 +126,7 @@ Window {
                 required property int index
                 width: ListView.view.width
                 height: 44
-                color: index === root.section ? Theme.surfaceRaised : "transparent"
+                color: index === root.section ? Theme.secondary : "transparent"
                 border.color: index === root.section && nav.activeFocus ? Theme.focusRing : "transparent"
                 border.width: 2
                 Text {
@@ -532,7 +532,6 @@ Window {
                 width: Math.min(parent.width, 460)
                 size: 14
                 label: "Google Client ID"
-                activeFocusOnTab: true
                 Keys.onDownPressed: googleSecretField.forceActiveFocus()
                 Keys.onEscapePressed: nav.forceActiveFocus()
             }
@@ -562,7 +561,6 @@ Window {
                 size: 14
                 label: "Google Client Secret"
                 password: true
-                activeFocusOnTab: true
                 Keys.onUpPressed: googleIdField.forceActiveFocus()
                 Keys.onDownPressed: pages.itemAt(root.section).forceActiveFocus()
                 Keys.onEscapePressed: nav.forceActiveFocus()
@@ -855,7 +853,7 @@ Window {
             x: 20
             anchors.verticalCenter: parent.verticalCenter
             width: 12; height: 12; radius: 2
-            color: Theme.primary
+            color: Theme.accentPixel
             // Bez płynnego przejścia: animacja odświeża całe okno z częstotliwością ekranu, a na komputerze bez
             // karty graficznej rysuje to procesor (7-24: 159% rdzenia).
             property bool dim: false
@@ -897,7 +895,7 @@ Window {
                         Rectangle {
                             height: parent.height; radius: 3
                             width: parent.width * Math.min(1, Math.max(0, modelData.fraction))
-                            color: Theme.primary
+                            color: Theme.progress
                         }
                     }
                 }
@@ -977,11 +975,11 @@ Window {
                 objectName: "currentBar"
                 visible: AdminState.current.fraction !== undefined && AdminState.current.fraction >= 0
                 width: parent.width; height: 14; radius: 7
-                color: Theme.surfaceRaised
+                color: Theme.background; border.color: Theme.surfaceRaised
                 Rectangle {
                     height: parent.height; radius: 7
                     width: parent.width * Math.min(1, Math.max(0, AdminState.current.fraction || 0))
-                    color: Theme.primary
+                    color: Theme.progress
                 }
             }
             Text {

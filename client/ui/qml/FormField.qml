@@ -1,6 +1,6 @@
 import QtQuick
 
-// Pole formularza z etykietą: obrys Świetlika przy fokusie, góra/dół przechodzą między polami (obsługuje rodzic).
+// Pole formularza z etykietą: obrys Jesieni przy fokusie, góra/dół przechodzą między polami (obsługuje rodzic).
 FocusScope {
     id: field
 
@@ -9,6 +9,9 @@ FocusScope {
     property alias text: input.text
     property bool password: false
     property real size: 20
+    activeFocusOnTab: true  // całe pole; tekst w środku nie, bo Shift+Tab stałby w miejscu
+    Keys.onTabPressed: (event) => Input.tab(field, event, true)
+    Keys.onBacktabPressed: (event) => Input.tab(field, event, false)
 
     // A na padzie otwiera klawiaturę ekranową; po „Gotowe” pole dostaje Enter jak z prawdziwej klawiatury.
     property Item keyboard: null

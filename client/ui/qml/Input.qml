@@ -60,6 +60,19 @@ QtObject {
         }
         return best
     }
+    // Tab w polu i na przycisku: następne pole albo przycisk po kolei. Z okna nałożonego na ekran (`tabFence`) nie wychodzi
+    // na to, co jest pod spodem; bez takiego okna działa zwykły Tab.
+    function tab(item, event, forward) {
+        function fenceOf(i) { while (i && i.tabFence !== true) i = i.parent; return i }
+        var fence = fenceOf(item.parent)
+        event.accepted = !!fence
+        if (!fence) return
+        var next = item.nextItemInFocusChain(forward)
+        for (var n = 0; next && next !== item && n < 500; ++n) {
+            if (fenceOf(next.parent) === fence) { next.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason); return }
+            next = next.nextItemInFocusChain(forward)
+        }
+    }
     function focused(items) {
         for (var i = 0; i < items.length; ++i)
             if (items[i].activeFocus) return items[i]

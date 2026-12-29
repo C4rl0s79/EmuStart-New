@@ -7,6 +7,7 @@ import QtQuick
 // sekcji `atLeastOne` jest „główne” (język). Sekcja `single`: zaznaczenie pola odznacza pozostałe (jeden język).
 FocusScope {
     id: dialog
+    readonly property bool tabFence: true  // Input.tab
 
     property string title
     property string note  // tekst nad przyciskami (np. co stanie się z odznaczonymi plikami)

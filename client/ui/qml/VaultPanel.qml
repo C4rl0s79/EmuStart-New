@@ -84,7 +84,7 @@ Column {
             width: parent.width
             wrapMode: Text.WordWrap
             text: panel.v.code || ""
-            color: Theme.primary
+            color: Theme.accentPixel
             font.family: "Consolas"
             font.pixelSize: panel.size * 1.4
             textFormat: Text.PlainText

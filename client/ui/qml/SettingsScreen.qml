@@ -28,6 +28,8 @@ FocusScope {
     onAskingTvChanged: if (!askingTv) forceActiveFocus()
     readonly property int hiddenSystems: AppState.systems.filter(function (s) { return !s.shown }).length
     property bool choosingSystems: false
+    property bool queueing: false
+    onQueueingChanged: if (!queueing) forceActiveFocus()
     property bool choosingKinds: false
     // Rodzaje gier do ukrycia (6b-20): klucz = GameFlag; gra ma go, gdy mają go wszystkie jej wersje.
     readonly property var kinds: [{key: "demo", label: "Dema"}, {key: "beta", label: "Wersje beta"}, {key: "prototype", label: "Prototypy"},
@@ -92,6 +94,8 @@ FocusScope {
             choice("library.show", "show", "Pokazuj gry", [["all", "Wszystkie"], ["installed", "Zainstalowane"], ["missing", "Niezainstalowane"],
                                                     ["played", "Grane"], ["unplayed", "Niegrane"]],
                    "Które gry widać na liście."),
+            {key: "queue", label: "Kolejka pobierania", opens: true, value: AppState.queue.length > 0 ? "" + AppState.queue.length : "pusta",
+             help: "Gry, które się pobierają albo czekają. Możesz je wstrzymać, zmienić kolejność albo anulować."},
             {key: "systems", label: "Widoczne systemy", opens: true,
              value: (AppState.systems.length - hiddenSystems) + " z " + AppState.systems.length,
              help: "Odznaczone systemy znikają z biblioteki na tym komputerze. Zainstalowane gry zostają na dysku."},
@@ -205,6 +209,7 @@ FocusScope {
         if (o.pad) { movePad(o, 0); return }
         if (o.values) picking = o
         else if (o.key === "systems") choosingSystems = true
+        else if (o.key === "queue") queueing = true
         else if (o.key === "deckGroups") deckGroupsRequested()
         else if (o.key === "connection") { if (AppState.phase === "offline") AppState.connectNow() }
         else if (o.key === "copyProblems") { AppState.copyProblems(); copied = true }
@@ -331,7 +336,7 @@ FocusScope {
             id: heading
             x: page.size
             text: "USTAWIENIA"
-            color: Theme.primary
+            color: Theme.accentPixel
             font.family: Theme.displayFont
             font.pixelSize: page.size * 1.6
             textFormat: Text.PlainText
@@ -564,6 +569,12 @@ FocusScope {
         anchors.fill: parent
         active: page.loggingIn
         sourceComponent: AchievementsLogin { size: page.size; onClosed: page.loggingIn = false }
+        onLoaded: item.forceActiveFocus()
+    }
+    Loader {
+        anchors.fill: parent
+        active: page.queueing
+        sourceComponent: QueueMenu { size: page.size; onDismissed: page.queueing = false }
         onLoaded: item.forceActiveFocus()
     }
     Loader {

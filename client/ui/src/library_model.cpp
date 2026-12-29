@@ -963,7 +963,7 @@ QVariant LibraryModel::tileData(const GroupTree::Tile& tile, int role) const {
                 tile, [&](int g) { return items_[static_cast<std::size_t>(g)].cover_sha256.has_value(); });
             return i >= 0
                        ? QStringLiteral("image://es/") + qs(*items_[static_cast<std::size_t>(i)].cover_sha256)
-                       : QStringLiteral("qrc:/emustart/platform-collections.png");
+                       : QStringLiteral("qrc:/emustart/menu/collections.png");
         }
         case HeroRole: {
             const int i =
@@ -1378,19 +1378,20 @@ int SourcesModel::rowCount(const QModelIndex& parent) const {
     return parent.isValid() ? 0 : count();
 }
 
-// Własne loga kategorii w formacie log platform (8-84). Pierwsza pozycja kategorii ma jej klucz, ale swój
-// napis.
+// Własne loga pozycji menu (8-87): `pc`, a w środku kategorii `pc-all`, `pc-favorites`, `pc-series`.
 QString SourcesModel::picture(const Entry& e) {
-    if (e.key == QStringLiteral("src:gog")) {
-        return QStringLiteral("qrc:/emustart/platform-gog.png");
+    const auto at = e.key.indexOf(QStringLiteral("fam:"));
+    const QString family = at < 0 ? QString() : e.key.sliced(at + 4);
+    const QString kind = e.key.startsWith(kFavorites)             ? QStringLiteral("favorites")
+                         : e.key.startsWith(kSeriesKey)           ? QStringLiteral("series")
+                         : e.key == kCollectionsKey               ? QStringLiteral("collections")
+                         : e.label == QStringLiteral("Wszystkie") ? QStringLiteral("all")
+                                                                  : QString();
+    if (family.isEmpty() && kind.isEmpty()) {
+        return {};
     }
-    const QString name = e.label == QStringLiteral("Wszystkie")     ? QStringLiteral("all")
-                         : e.key.startsWith(kFavorites)             ? QStringLiteral("favorites")
-                         : e.key.startsWith(kSeriesKey)             ? QStringLiteral("series")
-                         : e.key == kCollectionsKey                 ? QStringLiteral("collections")
-                         : e.key.startsWith(QStringLiteral("fam:")) ? e.key.sliced(4)
-                                                                    : QString();
-    return name.isEmpty() ? QString() : QStringLiteral("qrc:/emustart/category-%1.png").arg(name);
+    return QStringLiteral("qrc:/emustart/menu/%1.png")
+        .arg(family.isEmpty() || kind.isEmpty() ? family + kind : family + u'-' + kind);
 }
 
 QVariant SourcesModel::data(const QModelIndex& index, int role) const {
@@ -1408,11 +1409,7 @@ QVariant SourcesModel::data(const QModelIndex& index, int role) const {
             return e.count;
         case LogoRole: {
             const QString logo = this->logo(e.key);
-            // GOG ma logo tylko w Decku.
-            if (logo.isEmpty() || (e.key == QStringLiteral("src:gog") && !logo.startsWith(u"file:"))) {
-                return picture(e);
-            }
-            return logo;
+            return logo.isEmpty() ? picture(e) : logo;
         }
         default:
             return {};

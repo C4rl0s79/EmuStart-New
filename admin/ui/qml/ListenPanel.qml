@@ -56,7 +56,6 @@ Column {
         width: 160
         size: 14
         label: "Port"
-        activeFocusOnTab: true
         onTextChanged: panel.confirming = false
     }
     Text {

@@ -1,7 +1,7 @@
 import QtQuick
 
 // Kafelek okładki (pole 3:4, okładka zawsze w całości i w swoich proporcjach): obraz z lokalnej kopii
-// (`image://es/<sha256>`), a bez niego albo przy błędzie odczytu tytuł na Igliwiu. Fokus = obrys Świetlika i lekkie powiększenie (tylko transformacja).
+// (`image://es/<sha256>`), a bez niego albo przy błędzie odczytu tytuł na Igliwiu. Fokus = obrys Jesieni i lekkie powiększenie (tylko transformacja).
 Rectangle {
     id: tile
 

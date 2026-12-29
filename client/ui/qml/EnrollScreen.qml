@@ -65,7 +65,7 @@ FocusScope {
 
         Text {
             text: "POŁĄCZ Z BIBLIOTEKĄ GIER"
-            color: Theme.primary
+            color: Theme.accentPixel
             font.family: Theme.displayFont
             font.pixelSize: page.size * 1.6
             textFormat: Text.PlainText

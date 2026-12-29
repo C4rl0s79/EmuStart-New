@@ -9,6 +9,10 @@
       "mech": { "$value": "#5E8C3F", "$type": "color" },
       "paproc": { "$value": "#9CC26A", "$type": "color" },
       "swietlik": { "$value": "#F2C14E", "$type": "color" },
+      "lisc": { "$value": "#11AC31", "$type": "color" },
+      "wrzos": { "$value": "#AC118C", "$type": "color" },
+      "jesien": { "$value": "#F98F06", "$type": "color" },
+      "woda": { "$value": "#066CF9", "$type": "color" },
       "swietlik-cien": { "$value": "#B8862A", "$type": "color" },
       "muchomor": { "$value": "#C8553D", "$type": "color" },
       "kora": { "$value": "#7A5534", "$type": "color" },
@@ -29,13 +33,14 @@
       "border": { "$value": "{primitive.color.sosna}", "$type": "color" },
       "text": { "$value": "{primitive.color.mgla}", "$type": "color" },
       "text-muted": { "$value": "{primitive.color.szalwia}", "$type": "color" },
-      "accent-pixel": { "$value": "{primitive.color.paproc}", "$type": "color" },
-      "primary": { "$value": "{primitive.color.swietlik}", "$type": "color" },
+      "accent-pixel": { "$value": "{primitive.color.jesien}", "$type": "color" },
+      "primary": { "$value": "{primitive.color.lisc}", "$type": "color" },
       "on-primary": { "$value": "{primitive.color.noc-lesna}", "$type": "color" },
-      "secondary": { "$value": "{primitive.color.mech}", "$type": "color" },
-      "on-secondary": { "$value": "{primitive.color.noc-lesna}", "$type": "color" },
+      "secondary": { "$value": "{primitive.color.wrzos}", "$type": "color" },
+      "on-secondary": { "$value": "{primitive.color.mgla}", "$type": "color" },
+      "progress": { "$value": "{primitive.color.woda}", "$type": "color" },
       "warning": { "$value": "{primitive.color.muchomor}", "$type": "color" },
-      "focus-ring": { "$value": "{primitive.color.swietlik}", "$type": "color" }
+      "focus-ring": { "$value": "{primitive.color.jesien}", "$type": "color" }
     }
   }
 }

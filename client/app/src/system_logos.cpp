@@ -173,7 +173,7 @@ constexpr std::array kLogos = std::to_array<SystemLogo>({
     {"sys:neogeo", "neogeo", "e93e12adf2cbb9ac906a7a53f918afe71672e72475ac87fc0adbb23fe93cf1a3",
      LogoSet::carbon, "light"},
     {"src:gog", "gogdotcom", "6f8071eecbec845e9da0800beeef0fa74bf58af1f8bed82a2d88657f8add7cbe",
-     LogoSet::simple, "light"},
+     LogoSet::simple, "C77DFF"},
     {"src:steam", "steam", "4244e9408a8755093bb292305302fa323bdc3fd186408c09094418a763a05f79",
      LogoSet::carbon, "light"},
 });

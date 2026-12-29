@@ -12,7 +12,7 @@ bez czekania. Marka ma energię automatu, ale spokojne, ciepłe barwy: nie krzyc
 | Jest | Nie jest |
 |---|---|
 | radosna, dynamiczna, „jeszcze jedna runda” | korporacyjna, „prezentacja dla zarządu” |
-| ciepła i stonowana (barwy lasu nocą) | neonowa, przesycona, różowo-fioletowa |
+| ciemna i spokojna w tle, żywa w akcentach | neonowa, z kolorem bez roli |
 | czytelna z kanapy, na TV i z padem | drobna, gęsta, pisana dla myszy |
 | nasza własna | kopia postaci, logo albo automatów z prawdziwych gier |
 
@@ -28,19 +28,22 @@ Las jest **wyłącznie źródłem kolorów**. Drzewa, paprocie, mech ani polany 
 | Igliwie | #17261C | karty, panele, tło ikon |
 | Sosna | #24402E | obramowania, cień napisu, powierzchnie podniesione |
 
-### Zielenie
+### Kolory główne (2026-12-29)
 
 | Nazwa | Hex | Rola |
 |---|---|---|
-| Mech | #5E8C3F | przyciski drugorzędne, obrysy znaku |
-| Paproć | #9CC26A | akcenty pikselowe, linie ruchu, nagłówki sekcji |
+| Liść | #11AC31 | główny przycisk („Graj”), wybrana pozycja, obwódka podpowiedzi pada |
+| Wrzos | #AC118C | przyciski drugorzędne, otwarty dział menu; **tylko wypełnienie** z jasnym napisem |
 
-### Akcenty akcji
+### Akcenty
 
 | Nazwa | Hex | Rola |
 |---|---|---|
-| Świetlik | #F2C14E | główne wezwanie do działania („Graj”), „START” w logo, kulka joysticka |
-| Muchomor | #C8553D | ostrzeżenia, „START” na jasnym tle, duże akcenty |
+| Jesień | #F98F06 | ramka fokusu, nagłówki, klawisze w podpowiedziach |
+| Woda | #066CF9 | postęp i pobieranie; **tylko wypełnienie** na ciemnym torze |
+| Muchomor | #C8553D | ostrzeżenia i błędy |
+
+Każdy kolor ma jedną rolę. Znak programu zachowuje swoje barwy: Świetlik #F2C14E, Mech #5E8C3F, Paproć #9CC26A.
 
 ### Neutralne
 
@@ -58,13 +61,17 @@ Las jest **wyłącznie źródłem kolorów**. Drzewa, paprocie, mech ani polany 
 | Mgła na Igliwiu | 13,48:1 | każdy tekst |
 | Mgła na Sośnie | 9,70:1 | każdy tekst |
 | Szałwia na Nocy leśnej | 9,05:1 | tekst drugorzędny |
-| Paproć na Nocy leśnej | 8,99:1 | każdy tekst |
-| Świetlik na Nocy leśnej / Noc na Świetliku | 10,88:1 | każdy tekst, przycisk główny |
-| Noc leśna na Mchu | 4,61:1 | przycisk drugorzędny (AA) |
-| Mgła na Mchu | 3,38:1 | **tylko duży tekst** (≥ 24 px albo ≥ 18,66 px pogrubiony) |
+| Noc leśna na Liściu | 6,06:1 | przycisk główny |
+| Liść na Nocy leśnej | 6,06:1 | każdy tekst |
+| Mgła na Wrzosie | 5,58:1 | przycisk drugorzędny, otwarty dział |
+| Wrzos na Nocy leśnej | 2,79:1 | **nigdy tekst**, tylko wypełnienie |
+| Jesień na Nocy leśnej | 7,79:1 | każdy tekst, ramka fokusu |
+| Jesień na Sośnie | 4,85:1 | każdy tekst |
+| Jesień na Liściu | 1,29:1 | **nigdy obok siebie**: ramka fokusu ma odstęp |
+| Woda na Nocy leśnej | 3,93:1 | pasek postępu |
+| Woda na Sośnie | 2,45:1 | **nie używać** |
 | Muchomor na Nocy leśnej | 4,19:1 | **tylko duży tekst** i akcenty |
 | Mgła na Muchomorze | 3,72:1 | **tylko duży tekst** |
-| Muchomor na Mgle | 3,72:1 | **tylko duży tekst** (logo na jasnym tle) |
 
 Kolor nigdy nie jest jedynym nośnikiem informacji (stan zadania ma też ikonę albo tekst).
 
@@ -156,21 +163,12 @@ Tło ekranów bez własnej grafiki (2026-12-23): `assets/brand/hall-backdrop.jpg
 cabinets receding into the distance seen from a low angle, reflections on a polished dark floor, wide dark empty space
 in the center`. Rozmyte (Gauss 7 px) i przyciemnione, więc zmyślonych napisów modelu nie da się przeczytać.
 
-Loga kategorii (2026-12-29): `assets/brand/category-*.png`, wysokość 300 px, tło przezroczyste. Format jak loga platform: rysunek i obok nazwa
-kategorii. Rysunki to ilustracje opisane niżej, „Ulubione” mają gwiazdę. Napis Bungee, złoty z ciemnozieloną obwódką; materiał liter z ComfyUI
-(img2img, seed 83, siła 0,55), a kształt liter z czcionki, więc napis jest zawsze poprawny. Zastąpiły pliki `platform-all`, `-series`, `-pc`,
-`-console`, `-computer` i `-arcade`.
-
-Ilustracje platform bez logo (2026-12-23): `assets/brand/platform-gog.png` i `platform-all.png`, 1152 × 896, seed 8101, tło wycięte,
-zmyślone napisy zasłonięte. Prompt = [PRZEDMIOT] + `, single centered object, whole object visible with margin around it, isolated on a pure
-solid black background, product render, painted deep pine green and moss green with warm golden trim, screen glowing with warm firefly yellow
-light, soft rim light, cinematic, high detail, unbranded`.
-- GOG: `retro 1990s desktop gaming computer with a beige-green tower, CRT monitor, keyboard and joystick`
-- Wszystkie: `group of three classic video game machines side by side, an arcade cabinet, a home console with gamepad and a CRT computer`
-- Serie (seed 8102, wejdzie z widokiem serii): `row of four matching video game boxes standing on a small shelf like a book series, blank covers in
-  green and gold, a gamepad leaning in front`
-- Kategorie (2026-12-25, `platform-pc.png`, `-console`, `-computer`, `-arcade`; seed 8101, komputer 8102):
-  `modern gaming desktop PC tower with a glass side panel and glowing yellow fans, next to a wide flat screen monitor, keyboard and mouse`;
-  `classic home video game console with a cartridge slot and two wired gamepads lying in front of it`;
-  `1980s home computer with a built in keyboard in one wedge shaped case, a small CRT monitor standing on top, a joystick and a floppy disk
-  drive beside it`; `one upright arcade cabinet with a big screen, two joysticks and rows of round buttons, three quarter view`
+Loga pozycji menu (2026-12-29): 20 plików `assets/brand/menu/*.png`, do 1200 × 420, tło przezroczyste. Zastąpiły wszystkie wcześniejsze
+obrazki kategorii, GOG i kolekcji. Zasady:
+- Napis jest logiem, bez osobnego rysunku, jak w logach konsol. Kształt liter pochodzi z kroju, a ComfyUI maluje tylko wykończenie
+  (img2img, `dpmpp_2m` / `karras`, 28 kroków, CFG 5,5, siła 0,4, seed 87), więc napis jest zawsze poprawny.
+- Każda kategoria ma własny krój i kolor: wszystkie gry Russo One, zielony; PC Audiowide, niebieski; konsole Racing Sans One, purpurowy;
+  komputery Righteous, cztery paski; arcade Bowlby One, pomarańczowy; kolekcje Black Ops One, pomarańczowy z niebieską obwódką. Kroje są na
+  licencji SIL OFL 1.1; w programie są tylko gotowe obrazki.
+- W kategorii duże słowo stoi nad belką z jej nazwą. „Ulubione” mają gwiazdę w literze O, „Serie” są stosem napisów.
+- GOG i Steam mają prawdziwe loga pobierane przez klienta, nie leżą w repozytorium.

@@ -1,7 +1,7 @@
 import QtQuick
 
-// Przycisk akcji (GRAJ, ZAINSTALUJ…): główny na Świetliku, drugorzędny na Mchu (kontrast z brand-guidelines §2).
-// Fokus = obrys Mgły i lekkie powiększenie; Enter / A wywołuje `activated`. Jedyny przycisk klienta i panelu
+// Przycisk akcji (GRAJ, ZAINSTALUJ…): główny na Liściu, drugorzędny na Wrzosie (kontrast z brand-guidelines §2).
+// Fokus = ramka na zewnątrz i lekkie powiększenie; Enter / A wywołuje `activated`. Jedyny przycisk klienta i panelu
 // (es-admin); rzędy przycisków tylko w `ButtonRow` (zawija, nic nie jest ucinane).
 Rectangle {
     id: button
@@ -18,11 +18,11 @@ Rectangle {
     implicitHeight: Math.ceil(label.implicitHeight + size * 0.6)
     radius: size * 0.3
     color: primary ? Theme.primary : quiet ? Theme.surfaceRaised : Theme.secondary
-    border.color: activeFocus || marked ? Theme.text : "transparent"
-    border.width: Math.max(2, size * 0.12)
     scale: activeFocus ? 1.05 : 1
     Behavior on scale { NumberAnimation { duration: 120 } }
     activeFocusOnTab: true
+    Keys.onTabPressed: (event) => Input.tab(button, event, true)
+    Keys.onBacktabPressed: (event) => Input.tab(button, event, false)
     Accessible.role: Accessible.Button
     Accessible.name: text
     Accessible.focusable: true
@@ -42,13 +42,24 @@ Rectangle {
         width: Math.min(implicitWidth, button.width - button.size * 1.4)
         elide: Text.ElideRight
         text: button.text
-        color: button.quiet && !button.primary ? Theme.text : Theme.primaryInk
+        color: button.primary ? Theme.primaryInk : Theme.text
         // Bungee tylko na głównej akcji: jest szeroki i na wszystkich przyciskach zabierał miejsce (§3).
         readonly property bool loud: button.primary && !button.quiet
         font.family: loud ? Theme.displayFont : Theme.bodyFont
         font.weight: loud ? Font.Normal : Font.DemiBold
         font.pixelSize: Math.max(13, button.size * (loud ? 0.9 : 0.95))
         textFormat: Text.PlainText
+    }
+
+    Rectangle {  // odstęp od przycisku: pomarańczowy wprost na zielonym miałby kontrast 1,3:1
+        objectName: "focusFrame"
+        visible: button.activeFocus || button.marked
+        anchors.fill: parent
+        anchors.margins: -2 * border.width
+        radius: button.radius + 2 * border.width
+        color: "transparent"
+        border.color: Theme.focusRing
+        border.width: Math.max(2, button.size * 0.12)
     }
 
     MouseArea {

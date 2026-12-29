@@ -21,12 +21,12 @@ Row {
                 height: bar.s * 1.3
                 radius: height / 2
                 color: Theme.surfaceRaised
-                border.color: Theme.secondary
+                border.color: Theme.primary
                 Text {
                     id: glyph
                     anchors.centerIn: parent
                     text: Input.padName(modelData.button)
-                    color: Theme.primary
+                    color: Theme.accentPixel
                     // Symbole (✕, ↕, +) w czcionce pikselowej byłyby za małe na telewizor.
                     readonly property bool symbol: !/[A-Z]/.test(text)
                     font.family: symbol ? Theme.bodyFont : Theme.pixelFont

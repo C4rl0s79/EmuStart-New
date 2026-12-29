@@ -262,6 +262,12 @@ Item {
             keyClick(Qt.Key_Down); keyClick(Qt.Key_Return)
             tryVerify(function () { return page.activeFocus && page.picking === null })
             compare(AppState.settings.show, "installed")
+            keyClick(Qt.Key_Down)                 // 8-87: kolejka, dawniej w filtrach
+            compare(page.option.key, "queue")
+            keyClick(Qt.Key_Return)
+            tryVerify(function () { var q = findChild(page, "queueMenu"); return q !== null && q.activeFocus })
+            keyClick(Qt.Key_Escape)
+            tryVerify(function () { return page.activeFocus && findChild(page, "queueMenu") === null })
             keyClick(Qt.Key_Down)
             compare(page.option.key, "systems")
             keyClick(Qt.Key_Left)                 // wiersz bez wartości: lewo wraca do działów
@@ -329,6 +335,14 @@ Item {
             tryVerify(function () { return findChild(page, "raUser") && findChild(page, "raUser").activeFocus })
             var form = findChild(page, "raLoader").item
             for (var c of "gracz") keyClick(c)
+            // 8-87: Tab idzie po polach i przyciskach okna, w kółko, i nie wychodzi na ekran pod spodem.
+            for (var step of ["raPassword", "raLogin", "", "raBack", "raUser", "raPassword"]) {
+                keyClick(Qt.Key_Tab)
+                verify(form.activeFocus)
+                if (step !== "") verify(findChild(form, step).activeFocus, step)
+            }
+            keyClick(Qt.Key_Backtab)
+            verify(findChild(form, "raUser").activeFocus)
             keyClick(Qt.Key_Down)
             verify(findChild(form, "raPassword").activeFocus)
             for (c of "haslo") keyClick(c)

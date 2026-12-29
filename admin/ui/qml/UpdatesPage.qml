@@ -97,7 +97,7 @@ FocusScope {
                     + (page.runningCheck.progressText && page.runningCheck.progressText !== "—"
                        ? "  ·  " + page.runningCheck.progressText : "")
                   : ""
-            color: Theme.primary
+            color: Theme.accentPixel
             font.family: Theme.bodyFont
             font.pixelSize: 14
             elide: Text.ElideRight
@@ -114,7 +114,7 @@ FocusScope {
             Rectangle {
                 height: parent.height
                 radius: 3
-                color: Theme.primary
+                color: Theme.progress
                 width: {
                     if (!page.runningCheck) return 0
                     var f = Number(page.runningCheck.fraction)
@@ -216,7 +216,7 @@ FocusScope {
             text: page.autoDownload > 0
                   ? "Ręczne sprawdzanie nie uruchamia pobierania; okresowe sprawdzanie w tle ma włączone auto-pobieranie (tryb " + page.autoDownload + ")."
                   : "Sprawdzanie nie pobiera plików gier i nie uruchamia pobierania. Ręczne sprawdzenie przesuwa kolejne okresowe sprawdzenie o ustawiony interwał."
-            color: page.autoDownload > 0 ? Theme.primary : Theme.textMuted
+            color: page.autoDownload > 0 ? Theme.accentPixel : Theme.textMuted
             font.family: Theme.bodyFont
             font.pixelSize: 13
             wrapMode: Text.WordWrap

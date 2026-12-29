@@ -4,6 +4,7 @@ import QtQuick
 // miniatur. A albo kliknięcie od razu wybiera grafikę; pełny ekran z powiększaniem tylko pod Y / prawym przyciskiem.
 FocusScope {
     id: page
+    readonly property bool tabFence: true  // Input.tab
 
     property var game: null
     property var art: AppState.art
@@ -163,7 +164,7 @@ FocusScope {
                     width: parent.width - page.size - (back.visible ? back.width : kindNames.width)
                     elide: Text.ElideRight
                     text: "GRAFIKI: " + (page.game ? page.game.title : "")
-                    color: Theme.primary
+                    color: Theme.accentPixel
                     font.family: Theme.displayFont
                     font.pixelSize: page.size * 1.2
                     textFormat: Text.PlainText
@@ -355,10 +356,13 @@ FocusScope {
             ListView {
                 id: titles
                 objectName: "artTitlesList"
-                x: page.size * 0.5
-                y: page.size * 0.5
-                width: parent.width - page.size
-                height: Math.min(contentHeight, body.height * 0.6)
+                readonly property real edge: page.size * 0.3  // miejsce na ramkę zaznaczenia
+                y: page.size * 0.2
+                width: parent.width
+                topMargin: edge
+                bottomMargin: edge
+                spacing: edge
+                height: Math.min(contentHeight + 2 * edge, body.height * 0.6)
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 keyNavigationEnabled: false
@@ -366,18 +370,25 @@ FocusScope {
                 onCurrentIndexChanged: titlesWheel.follow()
                 SmoothWheel { id: titlesWheel; target: titles }
                 model: page.art.games
-                delegate: ActionButton {
+                delegate: Item {  // lista sama ustawia `x` pozycji, więc odstęp z boku musi być w środku
+                    id: found
                     required property var modelData
                     required property int index
-                    objectName: "artGame" + index
                     width: titles.width
-                    alignLeft: true
-                    text: modelData.title
-                    primary: page.art.picked === modelData.id
-                    quiet: true
-                    marked: titles.activeFocus && titles.currentIndex === index
-                    size: page.size * 0.9
-                    onActivated: page.chooseGame(index)
+                    height: title.implicitHeight
+                    ActionButton {
+                        id: title
+                        objectName: "artGame" + found.index
+                        x: page.size * 0.5
+                        width: parent.width - 2 * x
+                        alignLeft: true
+                        text: found.modelData.title
+                        primary: page.art.picked === found.modelData.id
+                        quiet: true
+                        marked: titles.activeFocus && titles.currentIndex === found.index
+                        size: page.size * 0.9
+                        onActivated: page.chooseGame(found.index)
+                    }
                 }
                 Keys.onPressed: (event) => {
                     switch (Input.action(event)) {
