@@ -226,6 +226,28 @@ TEST_CASE("8-90: gra we wlasnej serii, podseria tylko z dwiema markami", "[fast]
     CHECK_FALSE(std::ranges::contains(t.games({"Smok"}), 1));
 }
 
+TEST_CASE("8-91: wydanie bez serii bierze ja z gry podstawowej", "[fast][client]") {
+    const char* const titles[] = {"Alfa: Podroz", "Alfa: Podroz: 30th Anniversary Edition",
+                                  "Beta - Zamek", "Beta - Zamek - Dodatek",
+                                  "Gamma Kosmos", "Gamma Kosmos Demo",
+                                  "Delta",        "Delta - Inna Gra"};
+    auto items = games(8);
+    std::vector<es::api::GameSeries> s;
+    for (int i = 0; i < 8; ++i) {
+        items[static_cast<std::size_t>(i)].title = titles[i];
+        const char* const names[] = {"Wyprawa", "Mury", "Gwiazdy", "Rzeka"};
+        s.push_back(game(i, i % 2 == 0 ? Names{names[i / 2]} : Names{}));
+    }
+    GroupTree t;
+    t.build_series(items, s);
+    CHECK(t.games({"Wyprawa"}) == std::vector{0, 1});
+    CHECK(t.games({"Mury"}) == std::vector{2, 3});
+    CHECK(t.games({"Gwiazdy"}) == std::vector{4, 5});
+    CHECK(std::ranges::none_of(t.level({}, kAll).tiles,
+                               [](const auto& x) { return x.path.back() == "Gwiazdy"; }));
+    CHECK(t.games({"Rzeka"}) == std::vector{6});  // ten sam początek to jeszcze nie wydanie
+}
+
 TEST_CASE("Kolekcje: wielkosc liter, usuniete wpisy i jedna gra", "[fast][client]") {
     GroupTree t;
     t.build_collections(games(3), {{"RPG", "gog:0", true},

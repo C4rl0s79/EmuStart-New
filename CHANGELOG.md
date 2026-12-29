@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-91 — Wydanie bez serii bierze ją z gry podstawowej
+
+Wydania rocznicowe, dodatki i dema często nie mają serii w danych serwisu. Program szukał jej tylko po pełnym tytule albo po samym jego początku.
+
+- Tytuł jest skracany od końca, część po części, i porównywany z pełnymi tytułami gier o znanej serii. Najdłuższe dopasowanie wygrywa. Do samej pierwszej części tytułu skracane są tylko wydania, np. „Edition” albo „Remastered”.
+- Demo liczy się jako ta sama gra: bierze jej serię, ale samo nie tworzy z nią kafelka serii.
+
+Zmiana nie dotyczy gier, które mają serię od serwisu albo od gracza.
+
+Zakres systemowy: reguła jest jedna dla wszystkich platform. Porównany cały układ serii przed zmianą i po niej.
+
+Poprzednie wersje: przeczytane `pylinks/services/series.py` z PyLinksWeb i `emustart/emustart/igdbseries.py` z EmustartNXT.
+
+- Seria gry bazowej dla wydania wskazanego przez serwis: przeniesiona wcześniej, bez zmian.
+- Szukanie gry bazowej po tytule: nie było.
+
+U innych użytkowników: działa bez ustawień i bez ponownego pobierania danych.
+
 ### Plan: 8-90 — Serie bez podserii, każda gra we własnej serii
 
 Podserie dzieliły duże serie na wiele małych kafelków. Składanki i gry z gośćmi trafiały też do serii swoich gości.

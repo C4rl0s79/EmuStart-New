@@ -5,6 +5,7 @@
 #include <QString>
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <set>
 #include <string_view>
@@ -18,6 +19,7 @@ namespace {
 using Names = std::vector<std::string>;
 using Links = std::map<std::string, Names>;
 constexpr std::string_view kSeries = "series:";
+constexpr std::array<std::string_view, 4> kEditions{" Edition", " Demo", " Remastered", " Cut"};
 constexpr std::size_t kGuests = 4;      // tyle marek przy jednej grze to składanka albo goście
 constexpr std::size_t kMaxDepth = 40;   // dane z sieci: łańcuch serii nadrzędnych
 constexpr std::size_t kMaxAbove = 256;  // nadrzędne jednej serii
@@ -106,11 +108,13 @@ public:
 
     // Trafność na grach o znanej serii: ten sam tytuł 99%, początek jak u dwóch różnych gier 98%, początek
     // równy nazwie serii 93%.
-    [[nodiscard]] Names guess(const std::vector<std::string>& whole,
+    [[nodiscard]] Names guess(const std::vector<std::string>& whole, const std::vector<std::string>& bases,
                               const std::vector<std::string>& starts) const {
-        for (const std::string& key : whole) {
-            if (const auto it = titles_.find(key); it != titles_.end() && !it->second.series.empty()) {
-                return it->second.series;
+        for (const auto* keys : {&whole, &bases}) {
+            for (const std::string& key : *keys) {
+                if (const auto it = titles_.find(key); it != titles_.end() && !it->second.series.empty()) {
+                    return it->second.series;
+                }
             }
         }
         for (const std::string& key : starts) {
@@ -369,6 +373,30 @@ const GroupTree::TitleKeys& GroupTree::keys_of(const std::string& title) {
         for (const std::string& name : cli::app::title_names(title)) {
             add(it->second.whole, cli::app::title_key(name));
             add(it->second.starts, cli::app::title_start(name));
+            // Do samej pierwszej części („Pinball - …”) tylko od wydania: inaczej to zwykle inna gra.
+            const bool edition =
+                std::ranges::any_of(kEditions, [&](std::string_view word) { return name.ends_with(word); });
+            std::string_view rest = name;
+            if (rest.ends_with(" Demo")) {  // demo to ta sama gra, więc nie tworzy z nią serii
+                rest.remove_suffix(5);
+                add(it->second.whole, cli::app::title_key(rest));
+            }
+            for (;;) {
+                const auto before = [&](std::string_view text) {
+                    const auto dash = text.rfind(" - ");
+                    const auto colon = text.rfind(": ");
+                    return dash == std::string_view::npos    ? colon
+                           : colon == std::string_view::npos ? dash
+                                                             : std::max(dash, colon);
+                };
+                const auto cut = before(rest);
+                if (cut == std::string_view::npos || cut == 0 ||
+                    (!edition && before(rest.substr(0, cut)) == std::string_view::npos)) {
+                    break;
+                }
+                rest = rest.substr(0, cut);
+                add(it->second.bases, cli::app::title_key(rest));
+            }
         }
     }
     return it->second;
@@ -450,7 +478,7 @@ void GroupTree::build_series(const std::vector<api::LibraryItem>& items,
             continue;
         }
         const auto& keys = keys_of(items[at].title);
-        Names found = known.guess(keys.whole, keys.starts);
+        Names found = known.guess(keys.whole, keys.bases, keys.starts);
         const auto brand = brands.find(static_cast<int>(at));
         if (found.empty() && brand == brands.end()) {
             continue;
