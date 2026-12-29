@@ -1,5 +1,6 @@
 // Złożenie es-server: dane w katalogu serwera, stały server_id i pin, /info przez TLS, zadania w tle.
 #include "es/api/dto.hpp"
+#include "es/common/version.hpp"
 #include "es/srv/admin_ipc/pipe.hpp"
 #include "es/srv/infra/db_backup.hpp"
 #include "es/srv/infra/db_recovery.hpp"
@@ -324,6 +325,26 @@ TEST_CASE("Serwer 8-74: skan z nowa platforma od razu zleca pobranie emulatora",
                 "next_run_at <= updated_at")
             .value();
     };
+    // 8-83: nowa wersja serwera sprawdza emulatory raz i od początku listy.
+    const auto checked_by = [&dir] {
+        auto db = infra::Database::open(dir.path / "server.sqlite").value();
+        return db.query_text("SELECT value FROM settings WHERE key = 'emu.checked_by'").value().value_or("");
+    };
+    CHECK(checked_by() == es::common::kVersion);
+    {
+        auto db = infra::Database::open(dir.path / "server.sqlite").value();
+        REQUIRE(db.execute("UPDATE settings SET value = 'stara' WHERE key = 'emu.checked_by'").has_value());
+        REQUIRE(
+            db.execute("INSERT OR REPLACE INTO job_checkpoints(job_id, key, value) SELECT id, 'item', '7' "
+                       "FROM jobs WHERE kind = 'emu_check' AND target = '' LIMIT 1")
+                .has_value());
+    }
+    run(false);
+    CHECK(checked_by() == es::common::kVersion);
+    {
+        auto db = infra::Database::open(dir.path / "server.sqlite").value();
+        CHECK(db.query_text("SELECT count(*) FROM job_checkpoints WHERE value = '7'").value() == "0");
+    }
     const auto rescan = [&dir](bool with_game) {
         auto db = infra::Database::open(dir.path / "server.sqlite").value();
         REQUIRE(db.execute("UPDATE jobs SET state = 'completed', updated_at = 9000000000000").has_value());

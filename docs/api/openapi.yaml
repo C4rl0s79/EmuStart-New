@@ -2300,7 +2300,7 @@ components:
     ServerJobAction:
       description: (C-2).
       type: string
-      enum: [pause, resume, cancel, retry]
+      enum: [pause, resume, cancel, retry, start]
     GameChangedField:
       description: (C-2, C-23). Używane w zdarzeniu game.changed.
       type: string

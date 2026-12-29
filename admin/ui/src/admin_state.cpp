@@ -64,8 +64,7 @@ QString systems_text(const std::vector<std::string>& systems, const std::vector<
 // Postęp w bajtach (events.md §4.7): pobieranie GOG w fazach `chunks` i `extras` oraz zadania liczone w
 // bajtach.
 bool in_bytes(const QString& kind, const QString& phase) {
-    return kind == QStringLiteral("client_release_check") ||
-           (kind == QStringLiteral("launchbox_sync") && phase == QStringLiteral("download")) ||
+    return kind == QStringLiteral("client_release_check") || phase == QStringLiteral("download") ||
            ((kind == QStringLiteral("gog_ingest") || kind == QStringLiteral("rom_index")) &&
             (phase == QStringLiteral("chunks") || phase == QStringLiteral("extras") ||
              phase == QStringLiteral("checksums")));
@@ -807,8 +806,13 @@ void AdminState::rebuildActivity() {
         const qint64 done = j.value(QStringLiteral("done")).toLongLong();
         const qint64 total = j.value(QStringLiteral("total")).toLongLong();
         const QString phase = j.value(QStringLiteral("phase")).toString();
+        // Czas liczy się od uruchomienia. Między krokami zadanie bywa na chwilę „w kolejce”: to dalej ta sama
+        // praca.
+        const bool working = state == QStringLiteral("running") ||
+                             (state == QStringLiteral("queued") &&
+                              jobStartText(j.value(QStringLiteral("next")).toLongLong()).isEmpty());
         Track t = track_.contains(id) ? track_.at(id) : Track{now, done, phase};
-        if (t.phase != phase) {
+        if (!working || t.phase != phase) {
             t = Track{now, done, phase};
         }
         seen[id] = t;
@@ -1065,6 +1069,7 @@ void decorateOneJob(QVariantMap& j, const QHash<QString, QString>& titles) {
         if (state == QStringLiteral("queued") && !start.isEmpty()) {
             state_text = QStringLiteral("zaplanowane");
         }
+        j.insert(QStringLiteral("waiting"), !start.isEmpty());
         progress = start.isEmpty() ? QStringLiteral("ruszy za chwilę") : QStringLiteral("ruszy ") + start;
     }
     j.insert(QStringLiteral("what"), what);

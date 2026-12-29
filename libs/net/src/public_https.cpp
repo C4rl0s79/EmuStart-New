@@ -330,7 +330,8 @@ template <class Body, class Shared, class Prepare>
 NetResult<http::response<Body>> hop(Shared& s, const PublicHttpsOptions& o, const Url& url,
                                     const std::vector<asio::ip::address>& addresses,
                                     const http::request<http::string_body>& req, std::uint64_t limit,
-                                    Prepare& prepare, const std::string& group) {
+                                    Prepare& prepare, const std::string& group,
+                                    const std::function<void(std::uint64_t, std::uint64_t)>& progress) {
     const std::string key = url.host + ":" + std::to_string(url.port);
     std::unique_ptr<PooledConn> conn;
     if (o.keep_alive) {
@@ -402,8 +403,8 @@ NetResult<http::response<Body>> hop(Shared& s, const PublicHttpsOptions& o, cons
                     co_return;
                 }
                 beast::flat_buffer buffer;
-                const auto rec =
-                    co_await detail::read_response(stream, buffer, parser, o.timeout, o.total_timeout);
+                const auto rec = co_await detail::read_response(stream, buffer, parser, o.timeout,
+                                                                o.total_timeout, progress);
                 if (rec) {
                     result = rec == http::error::body_limit ? fail(NetErrc::too_large, "odpowiedź za duża")
                              : rec == beast::error::timeout
@@ -496,7 +497,8 @@ NetResult<http::response<Body>> run(Shared& shared, const PublicHttpsOptions& o,
         NetResult<http::response<Body>> res = fail(NetErrc::unreachable, "nie rozpoczęto");
         {
             const Slot slot(shared, url->host, o);
-            res = hop<Body>(shared, o, *url, *addresses, req, limit, prepare, request.connection_group);
+            res = hop<Body>(shared, o, *url, *addresses, req, limit, prepare, request.connection_group,
+                            request.progress);
         }
         if (!res || !is_redirect(res->result_int())) {
             return res;

@@ -429,6 +429,9 @@ AdminResult<api::Job> AdminService::job_action(Id job_id, api::ServerJobAction a
         case api::ServerJobAction::retry:
             done = jobs_->retry(job_id, now);
             break;
+        case api::ServerJobAction::start:
+            done = jobs_->run_now(job_id, now);
+            break;
     }
     if (!done) {
         return err(ErrorCode::internal);

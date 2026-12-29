@@ -139,7 +139,7 @@
 #define ES_MEDIA_FETCH_SOURCE(X) \
     X(server) X(steamgriddb) X(launchbox) X(igdb)
 #define ES_SERVER_JOB_ACTION(X) \
-    X(pause) X(resume) X(cancel) X(retry)
+    X(pause) X(resume) X(cancel) X(retry) X(start)
 #define ES_GAME_CHANGED_FIELD(X) \
     X(meta) X(description) X(media) X(packages) X(dlcs) X(runtime)
 #define ES_RESYNC_REASON(X) \

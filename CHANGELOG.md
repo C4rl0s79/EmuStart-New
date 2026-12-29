@@ -5,6 +5,52 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-84 — Klient bez IGDB, własne loga kategorii i serie w każdej kategorii
+
+Serwer pyta IGDB za wszystkich graczy, a klient nadal pytał sam tym samym kluczem. Razem przekraczały limit 4 zapytań na sekundę.
+
+- Klient nie łączy się z IGDB: znika szukanie serii, okładek i teł jego kluczem oraz pole klucza w ustawieniach. Serie, opisy, okładki i tła z IGDB podaje serwer. Gry ze Steama klient nadal rozpoznaje w Wikidacie, która klucza nie wymaga.
+- Klucz IGDB zapisany w kliencie i w sejfie jest usuwany przy aktualizacji. Klucz w panelu serwera zostaje. Wybrane wcześniej grafiki z IGDB zostają.
+- Kategorie w menu mają loga w formacie log platform: szeroki obrazek z nazwą kategorii. „Ulubione” dostają własne logo.
+- Pierwsza pozycja wewnątrz kategorii pokazuje logo „Wszystkie”, a nie powtórzony obrazek kategorii.
+- „Serie” są także w PC, Konsolach, Komputerach i Arcade, z seriami gier tej kategorii.
+- Ustawienia mają przycisk ponownego szukania serii.
+
+Zmiana nie dotyczy kolejności pozostałych serwisów z grafikami ani listy ukrytych serii.
+
+Zakres systemowy: sprawdzone wszystkie miejsca klienta z IGDB (serie, grafiki, okno wyboru grafik, klucze, sejf) i wszystkie widoki z obrazkami kategorii (TV, pulpit, Deck).
+
+Poprzednie wersje: przeczytane w `EmustartNXT` pliki `emustart/emustart/art_sources.py` i `emustart/emustart/igdbseries.py`.
+
+- Klucz IGDB po stronie serwera i jeden limit zapytań dla grafik i serii: przeniesione.
+- Szukanie w IGDB własnym kluczem gracza: pominięte, IGDB pyta tylko serwer.
+- Loga kategorii z nazwą i serie wewnątrz kategorii: nie było.
+
+U innych użytkowników: działa bez ustawień. Bez klucza IGDB w panelu serie pochodzą z Wikidaty, a grafiki z pozostałych serwisów.
+
+### Plan: 8-83 — Zadania serwera na żądanie, świeża lista emulatorów i spokojniejsze IGDB
+
+Po aktualizacji serwer czekał z nową listą emulatorów do nocy, a zaplanowanego zadania nie dało się uruchomić z panelu.
+
+- Po zmianie wersji programu serwer od razu sprawdza emulatory i rdzenie. Dotąd czekał na codzienną porę.
+- Każde zadanie czekające na swoją godzinę ma w panelu przycisk URUCHOM TERAZ.
+- Czas trwania zadania liczy się od jego uruchomienia, a nie od pojawienia się na liście.
+- Pobieranie nowej wersji programu pokazuje znaleziony numer i postęp w MB.
+- IGDB: odstęp zapytań 350 ms zamiast 300 ms, a po odpowiedzi „za dużo zapytań” serwer czeka minutę i pyta dalej. Taka odpowiedź nie liczy się do nieudanych prób.
+- Serwer pobiera z IGDB także tła gier, gdy gra nie ma tła z innego źródła. Klient używa ich jako zapasowych, tak jak okładek.
+
+Zmiana nie dotyczy zatwierdzania nowych wersji emulatorów samodzielnych ani godzin zaplanowanych zadań.
+
+Zakres systemowy: sprawdzone wszystkie rodzaje zadań serwera, wszystkie zadania kolejkowane przy starcie i oba miejsca pytające IGDB.
+
+Poprzednie wersje: przeczytane w `EmustartNXT` pliki `emustart/emustart/srvadmin.py` i `emustart/emustart/art_sources.py`.
+
+- Uruchamianie pracy przyciskiem w panelu: przeniesione, jako jeden przycisk dla wszystkich zadań.
+- Wspólny limit zapytań IGDB: przeniesione.
+- Sprawdzanie emulatorów po zmianie wersji serwera: nie było.
+
+U innych użytkowników: działa bez ustawień. Bez klucza IGDB serwer nie pobiera teł.
+
 ### Plan: 8-82 — Zapisy gier w kopii zapasowej i poprawki po audycie
 
 Audyt całego repozytorium znalazł brak zapisów gier w kopii zapasowej serwera i kilka mniejszych rzeczy.

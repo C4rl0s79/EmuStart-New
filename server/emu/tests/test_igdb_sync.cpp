@@ -86,7 +86,8 @@ struct Igdb {
             }
             if (has("where slug = (")) {
                 return rows(R"([{"slug":"alfa","summary":"Opis <b>alfy</b>","storyline":"Fabula",
-                                 "cover":{"id":1,"image_id":"co1"}},
+                                 "cover":{"id":1,"image_id":"co1"},
+                                 "artworks":[{"id":3,"image_id":"ar1"},{"id":4,"image_id":"ar2"}]},
                                 {"slug":"beta","cover":{"id":2,"image_id":"../zly"}}])");
             }
             if (has("where id = (20")) {
@@ -261,6 +262,51 @@ TEST_CASE("8-70: poprawka w trakcie zapytania do IGDB", "[fast][igdb]") {
     CHECK(count("SELECT count(*) FROM descriptions WHERE source = 'igdb' AND game_id = 1") == "0");
 }
 
+TEST_CASE("8-83: tlo z IGDB tylko dla gry bez tla, takze od dostawcy", "[fast][igdb]") {
+    Igdb f;
+    const auto dir = std::filesystem::temp_directory_path() / "es-8-83";
+    std::filesystem::remove_all(dir);
+    infra::MediaStore store(dir, f.db);
+    std::vector<std::string> urls;
+    f.covers = {
+        &store, [&](const std::string& url) -> es::imgdec::MediaResult<es::imgdec::ReencodedImage> {
+            urls.push_back(url);
+            es::imgdec::ReencodedImage img;
+            img.mime = "image/webp";
+            img.w = img.h = 1;
+            img.variants.push_back({api::MediaVariant::orig, {static_cast<std::uint8_t>(urls.size())}});
+            return img;
+        }};
+    const std::string hero = "https://images.igdb.com/igdb/image/upload/t_1080p/ar1.jpg";
+    CHECK(f.step(1000).outcome == app::JobOutcome::more);
+    CHECK(std::ranges::contains(urls, hero));
+    CHECK(f.db.query_text("SELECT group_concat(game_id || source || is_default) FROM game_media WHERE kind = "
+                          "'background'")
+              .value() == "1igdb1");
+    // Gra z tłem od dostawcy nie dostaje drugiego.
+    f.run("DELETE FROM game_media");
+    f.run("DELETE FROM igdb_search");
+    f.run(
+        "INSERT INTO art_choice(user_id, target, kind, animated, provider, ref) VALUES"
+        "(0, 'emu:snes:000000000000000a', 'hero', 0, 'steamgriddb', 'z')");
+    urls.clear();
+    CHECK(f.step(1000).outcome == app::JobOutcome::more);
+    CHECK_FALSE(std::ranges::contains(urls, hero));
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("8-83: za duzo zapytan to minuta przerwy, a nie nieudana proba", "[fast][igdb]") {
+    Igdb f;
+    f.broken = catalog::ArtFail::Why::limited;
+    const auto step = f.step(1000);
+    CHECK(step.outcome == app::JobOutcome::more);
+    CHECK(step.delay_ms >= 60'000);
+    CHECK(f.row("emu:snes:000000000000000b") == "brak");  // gry pytane jeszcze raz
+    f.broken.reset();
+    CHECK(f.step(70'000).outcome == app::JobOutcome::more);
+    CHECK(f.row("emu:snes:000000000000000b") == "[]0");
+}
+
 TEST_CASE("8-60: okladka z IGDB tylko dla gry bez okladki", "[fast][igdb]") {
     Igdb f;
     const auto dir = std::filesystem::temp_directory_path() / "es-8-60";
@@ -289,7 +335,9 @@ TEST_CASE("8-60: okladka z IGDB tylko dla gry bez okladki", "[fast][igdb]") {
     f.run(
         "INSERT INTO art_choice(user_id, target, kind, animated, provider, ref) VALUES"
         "(0, 'emu:snes:000000000000000d', 'cover', 0, 'libretro', 'x'),"
-        "(0, 'emu:snes:000000000000000a', 'cover', 0, 'iidb', 'y')");
+        "(0, 'emu:snes:000000000000000a', 'cover', 0, 'iidb', 'y'),"
+        "(0, 'emu:snes:000000000000000a', 'hero', 0, 'steamgriddb', 'z'),"
+        "(0, 'emu:snes:000000000000000d', 'hero', 0, 'steamgriddb', 'z')");
 
     CHECK(f.step(1000).outcome == app::JobOutcome::more);
     CHECK(urls ==

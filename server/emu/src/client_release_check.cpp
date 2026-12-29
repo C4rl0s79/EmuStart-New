@@ -122,6 +122,9 @@ std::expected<std::string, std::string> check_release(const EmuNet& net, const f
     if (!zip || zip->asset != release->file) {
         return std::unexpected("wydanie bez pliku " + release->file);
     }
+    if (net.found) {
+        net.found(release->version);
+    }
     if (auto got = download_file(net, zip->url, dir / release->file, digest, release->size); !got) {
         return std::unexpected(got.error());
     }

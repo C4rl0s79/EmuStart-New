@@ -387,7 +387,16 @@ TEST_CASE("PublicHttps: limit tresci, plik docelowy i usuniecie przy bledzie", "
     CHECK(head->body().empty());
 
     const auto file = dir.path / u8"pobrane ż.bin";
-    const auto saved = client.send_to_file({.url = url("api.test.example", server.port())}, file, 5000);
+    std::uint64_t got = 0;
+    std::uint64_t all = 0;
+    PublicRequest watched{.url = url("api.test.example", server.port())};
+    watched.progress = [&](std::uint64_t done, std::uint64_t total) {
+        got = done;
+        all = total;
+    };
+    const auto saved = client.send_to_file(watched, file, 5000);
+    CHECK(got == 5000);  // 8-83: postęp kończy się na całości
+    CHECK(all == 5000);
     REQUIRE(saved.has_value());
     CHECK(saved->result() == bhttp::status::ok);
     CHECK(std::filesystem::file_size(file) == 5000);

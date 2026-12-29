@@ -494,8 +494,9 @@ TEST_CASE("7-6: logo dostawcy zastepuje logo sklepu GOG, okladka sklepu zostaje"
     CHECK(app::ArtSync::pictures(db, api::MediaKind::hero).value().contains("gog:1"));
     CHECK_FALSE(app::replaces_store("gog:1", api::MediaKind::cover));
     CHECK_FALSE(app::replaces_store("steam:1", api::MediaKind::logo));
-    // Okładka ROM-u z serwera (IGDB) jest tylko zapasowa.
+    // Okładka i tło ROM-u z serwera (IGDB) są tylko zapasowe.
     CHECK(app::replaces_store("emu:snes:1", api::MediaKind::cover));
+    CHECK(app::replaces_store("emu:snes:1", api::MediaKind::hero));
     CHECK_FALSE(app::replaces_store("emu:snes:1", api::MediaKind::logo));
 }
 

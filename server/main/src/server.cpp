@@ -147,6 +147,7 @@ bool queue_now(infra::JobStore& jobs, api::ServerJobKind kind, std::int64_t at,
 }
 
 constexpr std::string_view kRomRulesKey = "roms.rules_rev";
+constexpr std::string_view kEmuCheckedKey = "emu.checked_by";  // wersja serwera, która sprawdziła emulatory
 // Chunki GOG są zapisywane bez czekania na nośnik; system oddaje je w sekundy, reszta to zapas.
 constexpr std::int64_t kUnsafeWindowMs = 10LL * 60 * 1000;
 constexpr std::int64_t kGcIntervalMs = 24LL * 60 * 60 * 1000;
@@ -734,12 +735,12 @@ struct Server::Impl {
             return InBackground{[this](app::JobContext& x) { return rom_index_step(x); }}(c);
         });
         executor.on(api::ServerJobKind::dat_load,
-                    Interruptible{{[this](app::JobContext&) { return arcade_index_step(); }}, &stopping});
+                    Interruptible{{[this](app::JobContext& c) { return arcade_index_step(c); }}, &stopping});
         executor.on(api::ServerJobKind::launchbox_sync,
                     Interruptible{{[this](app::JobContext& c) {
                                       const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
                                       auto step = emu::launchbox_step(
-                                          c, db, emu_net(), extractor,
+                                          c, db, emu_net(c), extractor,
                                           emu_downloads.parent_path() / "launchbox", now());
                                       // Nowe pozycje w bazie LaunchBox łączą kolejne wydania (8-75).
                                       if (step.outcome == app::JobOutcome::done && !group_releases()) {
@@ -766,7 +767,7 @@ struct Server::Impl {
             igdb_opt.resolve = [](const std::string&) { return std::vector<boost::asio::ip::address>{}; };
         }
         igdb_opt.allowed_hosts = {std::string(catalog::kIgdbImageHost)};
-        // Do 40 plików w paczce, a zadania serwera idą po kolei.
+        // Do 80 plików w paczce (okładki i tła), a zadania serwera idą po kolei.
         net::PublicHttpsOptions image_opt = igdb_opt;
         image_opt.timeout = std::chrono::seconds(5);
         image_opt.total_timeout = std::chrono::seconds(10);
@@ -779,8 +780,11 @@ struct Server::Impl {
                 return false;  // tytuły czekają na klucz
             }
             auto job = jobs.active(api::ServerJobKind::description_resolve, emu::kIgdbTarget);
-            // Po błędzie zadanie czeka na swój termin: nowe tytuły go nie przyspieszają.
-            if (start && job && (!*job || (*job)->state != api::ServerJobState::retry_wait)) {
+            // Po błędzie i w minucie przerwy od IGDB zadanie czeka na swój termin: nowe tytuły go nie
+            // przyspieszają.
+            if (start && job &&
+                (!*job || ((*job)->state != api::ServerJobState::retry_wait &&
+                           ((*job)->next_run_at <= now() || (*job)->next_run_at > now() + 120'000)))) {
                 if (!queue_now(jobs, api::ServerJobKind::description_resolve, now(), emu::kIgdbTarget)) {
                     std::cerr << "es-server: nie udalo sie zakolejkowac danych z IGDB\n";
                 }
@@ -797,9 +801,9 @@ struct Server::Impl {
         executor.on(
             api::ServerJobKind::client_release_check,
             Interruptible{
-                {[this](app::JobContext&) {
-                    const auto own = emu::check_server_release(emu_net(), releases_dir, common::kVersion);
-                    const auto client = emu::check_client_release(emu_net(), clients_dir, common::kVersion);
+                {[this](app::JobContext& c) {
+                    const auto own = emu::check_server_release(emu_net(c), releases_dir, common::kVersion);
+                    const auto client = emu::check_client_release(emu_net(c), clients_dir, common::kVersion);
                     std::string error;
                     for (const auto& [name, r] : {std::pair{"serwer", &own}, {"klient", &client}}) {
                         std::cerr << "es-server: wydanie, " << name << ": "
@@ -832,7 +836,7 @@ struct Server::Impl {
         if (c.job().target.empty()) {
             if (const auto cp = c.checkpoint("item"); cp && !*cp) {
                 const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
-                const auto snapshot = emu::refresh_core_catalog(db, systems, emu_catalog, emu_net(),
+                const auto snapshot = emu::refresh_core_catalog(db, systems, emu_catalog, emu_net(c),
                                                                 extractor, emu_downloads / "libretro-info");
                 std::cerr << "es-server: lista rdzeni: "
                           << (snapshot ? *snapshot : "blad — " + snapshot.error()) << '\n';
@@ -859,7 +863,7 @@ struct Server::Impl {
         if (idx >= items->size()) {
             return {};
         }
-        const emu::EmuNet net = emu_net();
+        const emu::EmuNet net = emu_net(c);
         const emu::NeededItem& item = (*items)[idx];
         const auto t0 = std::chrono::steady_clock::now();
         // Wybór rdzenia nie odświeża RetroArcha (~250 MB), jeżeli serwer już go ma.
@@ -962,7 +966,7 @@ struct Server::Impl {
                                          ? net::NetResult<net::Response>(std::unexpected(net::NetError{}))
                                          : igdb_images->send(req);
                     const auto fail = [](imgdec::MediaErrc code) {
-                        return std::unexpected(imgdec::MediaError{code, "okładka z IGDB"});
+                        return std::unexpected(imgdec::MediaError{code, "grafika z IGDB"});
                     };
                     if (!res || res->result_int() != 200) {
                         const bool gone = res && (res->result_int() == 404 || res->result_int() == 410);
@@ -971,7 +975,7 @@ struct Server::Impl {
                     const std::string& body = res->body();
                     const auto* data =
                         reinterpret_cast<const std::uint8_t*>(body.data());  // NOLINT(*-reinterpret-cast)
-                    return imgdec->decode(std::span(data, body.size()), imgdec::DecodeRequest{930, {}});
+                    return imgdec->decode(std::span(data, body.size()), imgdec::DecodeRequest{1920, {}});
                 }};
     }
 
@@ -997,23 +1001,41 @@ struct Server::Impl {
         return step;
     }
 
-    // Sieć wydawców emulatorów bez blokady bazy.
-    emu::EmuNet emu_net() {
+    // Sieć wydawców emulatorów bez blokady bazy; duże pliki zapisują postęp zadania `c` co sekundę.
+    emu::EmuNet emu_net(app::JobContext& c) {
         emu::EmuNet net;
+        const auto phase = std::make_shared<std::string>("download");
+        net.found = [&c, phase](const std::string& version) {
+            *phase = "wersja " + version;
+            std::ignore = c.set_progress(0, 0, *phase);
+        };
         net.send = [this](const net::PublicRequest& r) {
             return app::DbLock::unlocked([&] { return emu_http->send(r); });
         };
-        net.send_to_file = [this](const net::PublicRequest& r, const std::filesystem::path& f,
-                                  std::uint64_t max) {
-            return app::DbLock::unlocked([&] { return emu_http->send_to_file(r, f, max); });
+        net.send_to_file = [this, &c, phase](const net::PublicRequest& r, const std::filesystem::path& f,
+                                             std::uint64_t max) {
+            net::PublicRequest req = r;
+            req.progress = [&c, phase, last = std::chrono::steady_clock::time_point{}](
+                               std::uint64_t done, std::uint64_t total) mutable {
+                const auto t = std::chrono::steady_clock::now();
+                if (t - last < std::chrono::seconds(1)) {
+                    return;
+                }
+                last = t;
+                app::DbLock::relocked([&] {
+                    std::ignore = c.set_progress(static_cast<std::int64_t>(done),
+                                                 static_cast<std::int64_t>(total), *phase);
+                });
+            };
+            return app::DbLock::unlocked([&] { return emu_http->send_to_file(req, f, max); });
         };
         return net;
     }
 
     // `dat_load` (6b-10c): nazwy gier z automatów, potem skan, który je zapisze w bibliotece.
-    app::JobStep arcade_index_step() {
+    app::JobStep arcade_index_step(app::JobContext& c) {
         const archive::ArchiveExtractor extractor(exe_dir() / "es-extract.exe");
-        const auto r = emu::refresh_arcade_index(db, emu_net(), extractor, emu_downloads / "arcade", now());
+        const auto r = emu::refresh_arcade_index(db, emu_net(c), extractor, emu_downloads / "arcade", now());
         if (!r) {
             return {app::JobOutcome::retry, "dat_load: " + r.error()};
         }
@@ -1509,6 +1531,19 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
         (!queue_now(raw->jobs, api::ServerJobKind::client_release_check, raw->now()) ||
          !queue_now(raw->jobs, api::ServerJobKind::launchbox_sync, raw->now()))) {
         return std::unexpected("baza: zadania po starcie");
+    }
+    // Nowa wersja może znać więcej emulatorów i rdzeni: lista od razu, a nie o dobowej porze.
+    if (options.schedule_maintenance) {
+        infra::SettingsStore settings(raw->db);
+        const auto checked = settings.text(kEmuCheckedKey);
+        if (!checked || (*checked != common::kVersion &&
+                         // Przerwane w połowie zaczyna od początku: jego pozycje są ze starej listy.
+                         (!raw->db.execute("DELETE FROM job_checkpoints WHERE job_id IN (SELECT id FROM jobs "
+                                           "WHERE kind = 'emu_check' AND target = '')") ||
+                          !queue_now(raw->jobs, api::ServerJobKind::emu_check, raw->now()) ||
+                          !settings.set_text(kEmuCheckedKey, std::string(common::kVersion))))) {
+            return std::unexpected("baza: sprawdzenie emulatorów po zmianie wersji");
+        }
     }
     if (unclean) {
         const auto recheck = impl->content.recheck_last_gog_chunks(kUnsafeWindowMs);
