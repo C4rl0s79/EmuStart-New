@@ -1039,16 +1039,13 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
             args = {L"-statefile", (req.state_dir / common::path_of(state)).wstring()};
         }
     }
-    // „Zapisz i wyjdź” (8-69): stan wczytuje się raz. Znak znika przed grą, żeby po awarii nie cofnął jej
-    // drugi raz.
+    // „Zapisz i wyjdź” (8-69): stan wczytuje się raz. Znak znika tuż przed grą, żeby po awarii nie
+    // cofnął jej drugi raz.
     const bool hardcore = req.achievements && req.achievements->hardcore;
     const auto resumed = family == "dolphin" && !hardcore ? resume_state(saves) : std::nullopt;
     if (resumed) {
         args.push_back(L"--save_state=" +
                        (emulator_dir / "User" / "StateSaves" / common::path_of(*resumed)).wstring());
-        if (auto r = set_resume_state(saves, {}); !r) {
-            return std::unexpected(std::move(r.error()));
-        }
     }
     for (const std::string& a : spec->args) {
         args.push_back(wide(a));
@@ -1062,6 +1059,11 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
     }
     if (auto r = enter_saves(root, family, emulator_dir, saves); !r) {
         return fail(ClientErrc::disk, r.error());
+    }
+    if (resumed) {
+        if (auto r = set_resume_state(saves, {}); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
     }
     GameShortcuts shortcuts(std::move(keys), menu_);
     auto played = run(runtime.game_id, spec->executable, args, spec->working_dir, &shortcuts, spec->env);

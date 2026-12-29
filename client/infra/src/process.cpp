@@ -268,6 +268,13 @@ bool running_under(const std::filesystem::path& dir) {
     std::error_code ec;
     const auto real = std::filesystem::weakly_canonical(dir, ec);
     const std::wstring prefix = (ec ? dir : real).wstring() + L'\\';
+    // Ścieżkę programu z ramdysku Windows podaje z nazwą urządzenia zamiast litery dysku.
+    std::wstring device(1024, L'\0');
+    const bool letter =
+        prefix.size() > 2 && prefix[1] == L':' &&
+        QueryDosDeviceW(prefix.substr(0, 2).c_str(), device.data(), static_cast<DWORD>(device.size())) != 0;
+    device =
+        letter ? device.c_str() + prefix.substr(2) : prefix;  // NOLINT(readability-redundant-string-cstr)
     HANDLE list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (list == INVALID_HANDLE_VALUE) {  // NOLINT(performance-no-int-to-ptr)
         return false;
@@ -282,9 +289,14 @@ bool running_under(const std::filesystem::path& dir) {
             continue;  // proces systemu albo innego konta
         }
         auto size = static_cast<DWORD>(image.size());
-        found = QueryFullProcessImageNameW(p, 0, image.data(), &size) != 0 && size > prefix.size() &&
-                CompareStringOrdinal(image.data(), static_cast<int>(prefix.size()), prefix.data(),
-                                     static_cast<int>(prefix.size()), TRUE) == CSTR_EQUAL;
+        found = QueryFullProcessImageNameW(p, 0, image.data(), &size) != 0 &&
+                std::ranges::any_of(
+                    std::array<const std::wstring*, 2>{&prefix, &device}, [&](const std::wstring* folder) {
+                        return size > folder->size() &&
+                               CompareStringOrdinal(image.data(), static_cast<int>(folder->size()),
+                                                    folder->data(), static_cast<int>(folder->size()),
+                                                    TRUE) == CSTR_EQUAL;
+                    });
         CloseHandle(p);
     }
     CloseHandle(list);

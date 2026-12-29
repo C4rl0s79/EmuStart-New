@@ -1,6 +1,7 @@
 #include "es/cli/app/game_actions.hpp"
 
 #include "es/cli/app/account_prefs.hpp"
+#include "es/cli/infra/process.hpp"
 #include "es/common/path.hpp"
 #include "es/manifest/plan.hpp"
 
@@ -799,6 +800,11 @@ ClientResult<void> GameActions::uninstall(const GameView& game, bool keep_extras
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
     }
+    auto installed = installer_->installed(*pkg);
+    // Przed pierwszą zmianą: inaczej działająca gra zostałaby odinstalowana w połowie.
+    if (installed && infra::running_under(installer_->dir_of(installed->first))) {
+        return fail(ClientErrc::disk, std::string(kStillRunning));
+    }
     if (game.extras && game.extras_installed) {
         // Katalog docelowy z lokalnego wpisu (`games/<Gra>` → `extras/<Gra>`): bez serwera extras nie giną.
         auto extras = installer_->installed(*game.extras);
@@ -815,7 +821,6 @@ ClientResult<void> GameActions::uninstall(const GameView& game, bool keep_extras
     if (!pkg->starts_with("gog:")) {
         return provisioner_->uninstall_game(game.details.id, *pkg);
     }
-    auto installed = installer_->installed(*pkg);
     if (!installed) {
         return installer_->uninstall(*pkg);  // przerwana instalacja: bez finalizacji do cofnięcia
     }

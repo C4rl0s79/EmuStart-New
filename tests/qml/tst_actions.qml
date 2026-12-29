@@ -88,7 +88,8 @@ Item {
             var busy = details({gameId: "gog:5", package: "gog:7", state: "installing", description: ""}, true)
             compare(visibleActions(busy), ["cancel"])
             var paused = details({gameId: "gog:5", package: "gog:7", state: "installing", description: ""}, false)
-            compare(visibleActions(paused), ["resume"])
+            compare(visibleActions(paused), ["resume", "uninstall"])
+            compare(findChild(paused, "option_uninstall").text, "Usuń pobrane pliki")
 
             // Wąskie okno: wszystkie przyciski mieszczą się w szerokości (zawijanie), WRÓĆ też.
             var narrow = createTemporaryObject(narrowC, host, {

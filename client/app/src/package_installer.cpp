@@ -4,6 +4,7 @@
 #include "es/cli/app/emu_config.hpp"
 #include "es/cli/app/gog_script.hpp"
 #include "es/cli/infra/package_files.hpp"
+#include "es/cli/infra/process.hpp"
 #include "es/common/error_text.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
@@ -984,9 +985,14 @@ ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
     if (!r) {
         return std::unexpected(std::move(r.error()));
     }
+    const auto started = started_dir(package_id);
+    if (!started) {
+        return std::unexpected(started.error());
+    }
     // Domyślnie `games/<install_dir>`: jeden segment ścieżki sprawdzony przy walidacji indeksu.
-    const std::string rel_dir =
-        requested_dir.empty() ? base_dir(kGamesDirKey, "games") + "/" + r->index.install_dir : requested_dir;
+    const std::string rel_dir = !requested_dir.empty() ? requested_dir
+                                : *started ? **started
+                                           : base_dir(kGamesDirKey, "games") + "/" + r->index.install_dir;
     if (!safe_dir(rel_dir)) {
         return fail(ClientErrc::protocol, "katalog instalacji z indeksu poza <root>");
     }
@@ -1113,6 +1119,8 @@ ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
         ChunkResume resume;
         if (auto saved = store_.partial(*job, file_idx); saved && *saved) {
             resume.bitmap = std::move(**saved);
+        } else if (auto r1 = store_.save_partial(*job, file_idx, fp.target.path, {}); !r1) {
+            return from_db(r1.error());  // wpis przed plikiem na dysku: bez niego nikt by go nie usunął
         }
         resume.save = [&](const std::vector<std::uint8_t>& bitmap) {
             // Błąd zapisu bitmapy nie przerywa pobierania: najwyżej wznowienie pobierze więcej.
@@ -1313,7 +1321,82 @@ ClientResult<void> PackageInstaller::relocate(const std::string& package_id, con
     return {};
 }
 
+ClientResult<std::optional<std::string>> PackageInstaller::started_dir(const std::string& package_id) {
+    auto found = store_.find(package_id);
+    if (!found) {
+        return from_db(found.error());
+    }
+    std::error_code ec;
+    if (!*found || (*found)->state != "installing" || !safe_dir((*found)->rel_dir) ||
+        !fs::exists(dir_of(**found).root_path(), ec)) {
+        return std::nullopt;
+    }
+    return (*found)->rel_dir;
+}
+
+// Przerwana instalacja. Jak przy anulowaniu: gdy w folderze jest plik gry, którego nie pobrała ta instalacja,
+// gra była tu wcześniej i znikają tylko niedokończone pliki.
+ClientResult<void> PackageInstaller::discard(const infra::InstalledPackage& package) {
+    const fs::path dir = dir_of(package);
+    auto files = store_.downloaded(package.package_id);
+    if (!files) {
+        return from_db(files.error());
+    }
+    bool had_files = false;
+    // Listy plików ROM-u nie ma przed końcem instalacji, ale ROM-y zawsze mają własny, nowy folder.
+    if (const auto bytes = infra::load_manifest(root_.data(), crypto::to_hex(package.manifest_sha256),
+                                                mf::kMaxDocumentBytes)) {
+        if (const auto m = mf::parse_manifest(*bytes)) {
+            for (const mf::File& f : m->files) {
+                const bool ours = std::ranges::any_of(
+                    *files, [&](const auto& have) { return have.second && have.first == f.path; });
+                std::error_code ec;
+                had_files = had_files || (!ours && !f.has_flag(api::FileFlag::keep) &&
+                                          fs::exists(file_in(dir, f.path), ec));
+            }
+        }
+    }
+    std::vector<fs::path> parents{dir};
+    for (const auto& [path, done] : *files) {
+        const fs::path target = file_in(dir, path);
+        for (const char* suffix : {"", ".es-part"}) {
+            if (auto safe = no_reparse(dir, with_suffix(target, suffix)); !safe) {
+                return safe;
+            }
+        }
+        std::error_code ec;
+        fs::remove(with_suffix(target, ".es-part"), ec);
+        if (!ec && done && !had_files) {
+            remove_file_clear_ro(target, ec);
+        }
+        if (ec) {
+            return fail(ClientErrc::disk, "usuwanie " + path + ": " + es::common::error_text(ec));
+        }
+        parents.push_back(target.parent_path());
+    }
+    std::ranges::sort(parents, [](const fs::path& a, const fs::path& b) {
+        return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
+    });
+    for (const fs::path& p : parents) {
+        remove_empty_parents(p, dir);
+    }
+    if (auto r = store_.remove(package.package_id); !r) {
+        return from_db(r.error());
+    }
+    return {};
+}
+
 ClientResult<void> PackageInstaller::uninstall(const std::string& package_id) {
+    auto found = store_.find(package_id);
+    if (!found) {
+        return from_db(found.error());
+    }
+    if (*found && infra::running_under(dir_of(**found))) {
+        return fail(ClientErrc::disk, std::string(kStillRunning));
+    }
+    if (*found && (*found)->state == "installing") {
+        return discard(**found);
+    }
     auto pkg = load_installed(store_, root_, package_id);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));

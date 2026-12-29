@@ -230,6 +230,8 @@ FocusScope {
             add("saves_folder", "Folder zapisów")
         if (idle && installed && view.package.indexOf("steam:") !== 0)  // to robi sam Steam
             add("uninstall", "Odinstaluj")
+        else if (idle && pkgState === "installing")
+            add("uninstall", "Usuń pobrane pliki")
         else if (idle && pkgState === "none" && !view.found && extras === "installed")
             add("remove_extras", "Usuń materiały dodatkowe")
         return out
@@ -850,6 +852,7 @@ FocusScope {
                    : page.dialogKind === "extras" ? "Materiały dodatkowe: " + (page.game ? page.game.title : "")
                    : page.dialogKind === "variant" ? "Sposób uruchomienia: " + (page.game ? page.game.title : "")
                    : page.pkgState === "none" ? "Usunięcie materiałów dodatkowych: " + (page.game ? page.game.title : "")
+                   : page.pkgState === "installing" ? "Usunięcie pobranych plików: " + (page.game ? page.game.title : "")
                    : "Odinstalowanie: " + (page.game ? page.game.title : "")
             // Instalacja bez DLC i extras albo usunięcie wszystkich DLC to też wybór.
             allowEmpty: page.dialogKind === "install" || page.dialogKind === "dlc" || page.dialogKind === "adopt"
@@ -859,12 +862,14 @@ FocusScope {
                          : page.dialogKind === "dlc" ? "ZAPISZ WYBÓR"
                          : page.dialogKind === "extras" ? (page.extras === "installed" ? "ZAPISZ WYBÓR" : "POBIERZ")
                          : page.dialogKind === "variant" ? "WYBIERZ"
-                         : page.pkgState === "none" ? "USUŃ ZAZNACZONE"
+                         : page.pkgState !== "installed" ? "USUŃ ZAZNACZONE"
                          : "ODINSTALUJ ZAZNACZONE"
             note: page.dialogKind === "adopt"
                     ? "Folder: " + (page.view.foundDir || "") + ". Program sprawdzi pliki w tym folderze i pobierze z serwera brakujące albo inne. "
                       + "Pliki zmienione ręcznie (np. mody) wrócą do oryginału. " + page.askNote
                   : page.dialogKind === "install" ? (installNote !== "" ? installNote + "\n" : "") + page.askNote
+                  : page.dialogKind === "remove" && page.pkgState === "installing"
+                    ? "Następna instalacja zacznie pobieranie od początku. Pliki, które były w folderze wcześniej, zostają."
                   : page.dialogKind === "remove" ? "Odznaczone pliki zostają na dysku. " + (page.pkgState !== "none" ? page.askNote : "")
                   : page.dialogKind === "dlc" ? "Odznaczone DLC zostaną usunięte z dysku."
                   : page.dialogKind === "extras" && page.extras === "installed"

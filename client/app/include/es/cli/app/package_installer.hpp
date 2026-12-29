@@ -56,6 +56,9 @@ struct DiskPlace {
     return bytes + bytes / 20U;
 }
 
+inline constexpr std::string_view kStillRunning =
+    "program z tego folderu jeszcze działa; zamknij go i spróbuj ponownie";
+
 class PackageInstaller {
 public:
     PackageInstaller(Session& session, db::Database& database, infra::ClientRoot root) noexcept
@@ -69,7 +72,10 @@ public:
     // Pliki zainstalowanego pakietu, których treść nie zgadza się z manifestem (bez plików `keep`).
     [[nodiscard]] ClientResult<std::vector<std::string>> verify(const std::string& package_id,
                                                                 const InstallOptions& options = {});
-    // Usuwa pliki manifestu (bez `keep`) i puste katalogi, potem wpis w bazie.
+    // Folder zaczętej, niedokończonej instalacji; nullopt = nie ma jej albo nie ma już tego dysku.
+    [[nodiscard]] ClientResult<std::optional<std::string>> started_dir(const std::string& package_id);
+    // Usuwa pliki manifestu (bez `keep`) i puste katalogi, potem wpis w bazie. Przerwana instalacja: tylko
+    // to, co sama pobrała. Odmawia, gdy z folderu działa program.
     [[nodiscard]] ClientResult<void> uninstall(const std::string& package_id);
     // Przenosi pliki zainstalowanego pakietu do `<root>/<rel_dir>` (ten sam wolumin: zmiana nazwy) i zapisuje
     // nowy katalog. Ścieżki sprawdzone przed pierwszym ruchem; brakujący plik pominięty (pokaże `verify`).
@@ -122,6 +128,7 @@ public:
     }
 
 private:
+    ClientResult<void> discard(const infra::InstalledPackage& package);
     std::function<ClientResult<void>(const std::string& package_id)> before_update_;
     // `chosen`: nowy wybór (zmiana także przy tej samej wersji); nullptr = zapisany wybór, tylko nowa wersja.
     [[nodiscard]] ClientResult<void> install_once(const std::string& package_id, const std::string& rel_dir,
