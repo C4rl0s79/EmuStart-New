@@ -22,6 +22,7 @@ TestCase {
         var c = Qt.createComponent("EsAdmin", "AdminMain")
         compare(c.status, Component.Ready, c.errorString())
         win = c.createObject(null)
+        win.open("requests")
         win.requestActivate()
         tryVerify(function () { return win.active })
     }
@@ -79,12 +80,41 @@ TestCase {
         win.section = 0
     }
 
+    // 8-92: osiem działów, każda strona w dokładnie jednym; zakładki myszą i strzałkami.
+    function test_groups_and_tabs() {
+        compare(win.groups.length, 8)
+        var pages = win.groups.reduce(function (a, g) { return a.concat(g.pages) }, [])
+        compare(pages.slice().sort(), win.sections.map(function (s) { return s.key }).sort())
+        var badge = findChild(win.contentItem, "requestsBadge")
+        verify(badge.visible)
+        win.open("roots")
+        verify(!findChild(win.contentItem, "tabs").visible)  // jedna strona: bez zakładek
+        win.open("users")
+        tryVerify(function () { return findChild(win.contentItem, "tab_requests") !== null })
+        verify(findChild(win.contentItem, "tab_requests").text.indexOf("(2)") > 0)
+        waitForRendering(win.contentItem)  // zakładki ułożone
+        mouseClick(findChild(win.contentItem, "tab_devices"))
+        compare(win.sections[win.section].key, "devices")
+        findChild(win.contentItem, "tab_devices").forceActiveFocus()
+        keyClick(Qt.Key_Left)
+        compare(win.sections[win.section].key, "requests")
+        verify(findChild(win.contentItem, "tab_requests").activeFocus)
+        keyClick(Qt.Key_Down)
+        verify(findChild(win.contentItem, "table_requests").activeFocus)
+        for (var i = 0; i < win.sections.length; ++i) {  // na każdą stronę da się wejść klawiaturą
+            win.section = i
+            win.page(i).forceActiveFocus()
+            verify(win.page(i).activeFocus, win.sections[i].key)
+        }
+        win.section = 0
+    }
+
     function test_settings_rows() {
         AdminState.setSection("settings", [
             {key: "emu.check_interval", text: "Jak często szukać nowych wersji emulatorów", value: 24, valueText: "24 godziny", min: 1, max: 168, range: "1–168"},
             {key: "gog.auto_download", text: "x", value: 1, valueText: "1 tryb", min: 0, max: 2, range: "0–2"}])
-        win.open("settings")
-        compare(findChild(win.contentItem, "table_settings").rows.length, 1)  // GOG ma jedno miejsce: „Konto GOG”
+        win.open("intervals")
+        compare(findChild(win.contentItem, "table_intervals").rows.length, 1)  // GOG ma jedno miejsce: „Konto GOG”
         AdminState.setSection("settings", [])
         win.section = 0
     }
@@ -125,8 +155,7 @@ TestCase {
 
         keyClick(Qt.Key_Escape)
         verify(nav.activeFocus)
-        keyClick(Qt.Key_Down)   // Konta
-        compare(win.section, 1)
+        win.open("users")
         keyClick(Qt.Key_Right)
         keyClick(Qt.Key_Right)  // WYŁĄCZ
         var before = AdminState.lastAction
@@ -135,8 +164,8 @@ TestCase {
         compare(AdminState.lastAction, "setDisabled:1:1")
 
         keyClick(Qt.Key_Escape)
-        keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Down)  // Zadania
-        compare(win.section, 5)
+        for (var i = 0; i < 5; ++i) keyClick(Qt.Key_Down)
+        compare(win.sections[win.section].key, "jobs")
         keyClick(Qt.Key_Right)
         keyClick(Qt.Key_Return)  // PAUZA
         compare(AdminState.lastAction, "jobAction:3:pause")
@@ -147,8 +176,8 @@ TestCase {
                                          stateText: "—"}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 7; ++i) keyClick(Qt.Key_Down)
-        compare(win.section, 7)
+        keyClick(Qt.Key_Down)
+        compare(win.sections[win.section].key, "roots")
         keyClick(Qt.Key_Right) // tabela korzeni, SKANUJ (8-49)
         verify(findChild(win.contentItem, "table_roots").activeFocus)
         keyClick(Qt.Key_Return)
@@ -179,8 +208,8 @@ TestCase {
         win.width = 640
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 8; ++i) keyClick(Qt.Key_Down)
-        compare(win.section, 8)
+        for (var i = 0; i < 2; ++i) keyClick(Qt.Key_Down)
+        compare(win.sections[win.section].key, "gog")
         var first = findChild(win.contentItem, "gogAction_0")
         var row = first.parent
         var lines = {}
@@ -201,8 +230,8 @@ TestCase {
                                        extras: "nie wybrano, więc dodatki nie są pobierane", autoDownload: 1}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 8; ++i) keyClick(Qt.Key_Down)
-        compare(win.section, 8)
+        for (var i = 0; i < 2; ++i) keyClick(Qt.Key_Down)
+        compare(win.sections[win.section].key, "gog")
         compare(findChild(win.contentItem, "gog_Konto").text, "WYMAGA LOGOWANIA (id 48151623)")
         compare(findChild(win.contentItem, "gog_Gry").text, "954 na koncie, 0 na serwerze")
         compare(findChild(win.contentItem, "gog_Pliki gier").text, "sprawdzone 3 z 5, naprawy: 2, nieużywane pliki: 1 (0.0 GB)")
@@ -248,7 +277,7 @@ TestCase {
     // Pasek pracy (2026-12-10): widoczny w każdej sekcji, zadania w kolejce i postęp z fazą; znika po końcu.
     function test_work_bar() {
         var bar = findChild(win.contentItem, "workBar")
-        win.section = 8  // GOG: inna sekcja niż Zadania
+        win.open("gog")  // inna strona niż Zadania
         AdminState.setSection("jobs", [
             {id: 5, kind: "gog_verify", state: "running", done: 120, total: 256, phase: "scan", progress: "120 z 256"},
             {id: 6, kind: "gog_ingest", state: "queued", done: 0, total: 0, target: "1207658924", progress: "—"}])
@@ -334,18 +363,18 @@ TestCase {
         compare(AdminState.sizeText(3e9), "3.0 GB")
         AdminState.setSection("goggames", [{title: "Wiedźmin", productId: "1207664663", build: "111", size: "3.0 GB",
                                             state: "ingested", stateText: "pobrana"}])
-        var table = findChild(win.contentItem, "table_goggames")
+        var table = findChild(win.contentItem, "table_updates")
         verify(table !== null)
         // Hidden tables intentionally do not receive data.
         verify(!table.visible)
         compare(table.rows.length, 0)
-        win.section = win.sections.findIndex(function (s) { return s.key === "goggames" })
+        win.open("updates")
         tryVerify(function () { return table.visible })
         tryCompare(table.list, "count", 1)
         compare(table.rows.length, 1)
         compare(table.rows[0].productId, "1207664663")
-        compare(table.columns.length, 5)
-        compare(table.columns[0].label, "Tytuł")
+        compare(table.columns.length, 7)
+        compare(table.columns[0].label, "Gra")
         AdminState.setSection("goggames", [])
     }
 
@@ -355,8 +384,8 @@ TestCase {
             {title: "beta", productId: "1", build: "—", size: "900 MB", sizeRaw: 900e6, state: "ingested", stateText: "x"},
             {title: "Alfa", productId: "2", build: "—", size: "1.5 GB", sizeRaw: 1.5e9, state: "ingested", stateText: "x"},
             {title: "gamma", productId: "3", build: "—", size: "20 MB", sizeRaw: 20e6, state: "ingested", stateText: "x"}])
-        win.section = win.sections.findIndex(function (s) { return s.key === "goggames" })
-        var table = findChild(win.contentItem, "table_goggames")
+        win.open("updates")
+        var table = findChild(win.contentItem, "table_updates")
         tryVerify(function () { return table.visible })
         tryCompare(table.list, "count", 3)
         var ids = function () { return table.shown.map(function (r) { return r.productId }).join(",") }
@@ -384,8 +413,8 @@ TestCase {
             many.push({title: "G" + i, productId: String(i), build: "—", size: "—", state: "not_ingested",
                        stateText: "nie pobrana", downloaded: false})
         AdminState.setSection("goggames", many)
-        win.section = win.sections.findIndex(function (s) { return s.key === "goggames" })
-        var table = findChild(win.contentItem, "table_goggames")
+        win.open("updates")
+        var table = findChild(win.contentItem, "table_updates")
         tryVerify(function () { return table.visible })
         tryCompare(table.list, "count", 60)
         table.currentRow = 40
@@ -403,8 +432,8 @@ TestCase {
             many.push({title: "G" + i, productId: String(i), build: "—", size: "—", state: "not_ingested",
                        stateText: "nie pobrana", downloaded: false})
         AdminState.setSection("goggames", many)
-        win.section = win.sections.findIndex(function (s) { return s.key === "goggames" })
-        var table = findChild(win.contentItem, "table_goggames")
+        win.open("updates")
+        var table = findChild(win.contentItem, "table_updates")
         table.currentRow = 0
         tryVerify(function () { return table.list.contentHeight > table.list.height })
         table.list.contentY = table.list.originY + 600  // użytkownik przewinął w dół, zaznaczenie zostało na górze
@@ -421,7 +450,7 @@ TestCase {
         AdminState.setSection("jobs", [
             {id: 7, kind: "gog_ingest", state: "running", done: 0, total: 0, target: "1"},
             {id: 6, kind: "gog_ingest", state: "queued", done: 0, total: 0, target: "2"}])
-        win.section = win.sections.findIndex(function (s) { return s.key === "jobs" })
+        win.open("jobs")
         var table = findChild(win.contentItem, "table_jobs")
         table.currentRow = 1
         compare(table.rows[table.currentRow].id, 6)
@@ -473,8 +502,8 @@ TestCase {
         many.push({title: "Wiedźmin 3: Dziki Gon", productId: "w3", build: "—", size: "—", state: "not_ingested",
                    stateText: "nie pobrana", downloaded: false})
         AdminState.setSection("goggames", many)
-        win.section = win.sections.findIndex(function (s) { return s.key === "goggames" })
-        var table = findChild(win.contentItem, "table_goggames")
+        win.open("updates")
+        var table = findChild(win.contentItem, "table_updates")
         var bar = findChild(table, "scrollBar")
         verify(bar !== null)
         tryCompare(bar, "visible", true)  // 61 wierszy nie mieści się w oknie
@@ -502,7 +531,7 @@ TestCase {
              bytes: 2e9, size: "2.0 GB", decision: "pending", pending: true, stateText: "czeka na decyzję"},
             {productId: "1423049311", extraId: "3", game: "Cyberpunk 2077", name: "Soundtrack (MP3)",
              bytes: 300e6, size: "300 MB", decision: "include", pending: false, stateText: "pobierane"}])
-        win.section = win.sections.findIndex(function (s) { return s.key === "gogextras" })
+        win.open("gogextras")
         var table = findChild(win.contentItem, "table_gogextras")
         verify(table !== null)
         compare(table.rows.length, 2)  // domyślnie tylko czekające
@@ -533,16 +562,16 @@ TestCase {
                                             state: "not_ingested", stateText: "nie pobrana", downloaded: false}])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 9; ++i) keyClick(Qt.Key_Down)
-        compare(win.section, 9)
+        win.open("updates")
         keyClick(Qt.Key_Right)  // tabela gier: NAPRAW (pobrana gra nie ma POBIERZ)
-        verify(findChild(win.contentItem, "table_goggames").activeFocus)
+        verify(findChild(win.contentItem, "table_updates").activeFocus)
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogGameAction:1207664663:repair")
         keyClick(Qt.Key_Right)  // USUŃ Z SERWERA
         keyClick(Qt.Key_Return)
         confirmAsk("gogGameAction:1207664663:repair")
         compare(AdminState.lastAction, "gogGameAction:1207664663:delete")
+        if (Samples.shotDir() !== "") grabImage(win.contentItem).save(Samples.shotDir() + "/panel_gry_gog.png")
         keyClick(Qt.Key_Down)  // gra niepobrana: POBIERZ jako pierwsza akcja
         keyClick(Qt.Key_Return)
         compare(AdminState.lastAction, "gogGameAction:42:download")
@@ -555,7 +584,7 @@ TestCase {
              options: [{key: "pcsx2||stable", label: "PCSX2"}, {key: "retroarch|pcsx2|nightly", label: "RetroArch: LRPS2"}]},
             {id: "xbox360", title: "Xbox 360", emulatorText: "Xenia", sourceText: "z katalogu", choice: "",
              options: [{key: "xenia||stable", label: "Xenia"}]}])
-        win.section = win.sections.findIndex(function (s) { return s.key === "platforms" })
+        win.open("platforms")
         var table = findChild(win.contentItem, "table_platforms")
         compare(table.rows.length, 2)
         var a = win.actionsFor("platforms", table.rows[1])
@@ -579,7 +608,7 @@ TestCase {
              releaseId: 5, previous: "v0", pendingId: 7, pendingSha: "ab", manualCore: false, stateText: "czeka", note: "UWAGA: zapisy"},
             {id: "fbneo", title: "FBNeo", kind: "rdzeń", version: "2026", size: "9 MB", sizeRaw: 1, source: "x",
              releaseId: 0, pendingId: 0, pendingSha: "", manualCore: true, stateText: "gotowy", note: "na żądanie"}])
-        win.section = win.sections.findIndex(function (s) { return s.key === "emulators" })
+        win.open("emulators")
         var table = findChild(win.contentItem, "table_emulators")
         compare(table.rows.length, 2)
         compare(findChild(win.contentItem, "emulatorNote").text, "DuckStation v1 — UWAGA: zapisy")
@@ -627,7 +656,7 @@ TestCase {
     }
 
     function test_bios_section() {
-        win.section = win.sections.findIndex(function (s) { return s.key === "bios" })
+        win.open("bios")
         verify(findChild(win.contentItem, "biosFolderText").text.indexOf("Wybierz folder") === 0)
         compare(findChild(win.contentItem, "biosRefresh").visible, false)
         AdminState.setSection("biosfolder", ["D:\\bios"])
@@ -643,7 +672,7 @@ TestCase {
     }
 
     function test_backup_section() {
-        win.section = win.sections.findIndex(function (s) { return s.key === "backup" })
+        win.open("backup")
         verify(findChild(win.contentItem, "backupStatus").text.indexOf("Nie ma jeszcze kopii") === 0)
         verify(findChild(win.contentItem, "backupFolder").text.indexOf("tylko na dysku serwera") > 0)
         verify(findChild(win.contentItem, "backupContent").text.indexOf("dopiero po wybraniu folderu") > 0)
@@ -668,7 +697,7 @@ TestCase {
         AdminState.setSection("jobs", [
             {id: 5, kind: "description_resolve", target: "igdb", state: "running", done: 40, total: 100, next: 0, phase: "", error: ""},
             {id: 4, kind: "gc", target: "", state: "completed", done: 1, total: 1, next: 0, phase: "", error: ""}])
-        win.section = win.sections.findIndex(function (s) { return s.key === "igdb" })
+        win.open("igdb")
         var id = findChild(win.contentItem, "igdbId"), secret = findChild(win.contentItem, "igdbSecret")
         var save = findChild(win.contentItem, "igdbSave"), check = findChild(win.contentItem, "igdbCheck")
         verify(!check.visible)
@@ -699,7 +728,7 @@ TestCase {
     }
 
     function test_listen_address() {
-        for (var i = 0; i < win.sections.length; ++i) if (win.sections[i].key === "settings") win.section = i
+        win.open("settings")
         AdminState.setSection("listen", [{address: "127.0.0.1", port: 8443, localOnly: true, addresses: ["127.0.0.1", "192.168.1.10"]}])
         verify(findChild(win.contentItem, "listenNow").text.indexOf("tylko na tym komputerze") > 0)
         var save = findChild(win.contentItem, "listenSave")
@@ -749,7 +778,7 @@ TestCase {
     }
 
     function test_web_section() {
-        for (var i = 0; i < win.sections.length; ++i) if (win.sections[i].key === "web") win.section = i
+        win.open("web")
         AdminState.setSection("web", [
             {id: 4, invite: true, email: "jan@example.com", login: "nowe konto", stateText: "zaproszenie"},
             {id: 9, invite: false, email: "ola@example.com", login: "ola", stateText: "połączone z Google"}])
@@ -844,8 +873,8 @@ TestCase {
         ])
         var nav = findChild(win.contentItem, "nav")
         tryVerify(function () { return nav.activeFocus })
-        for (var i = 0; i < 5; ++i) keyClick(Qt.Key_Down)  // Zadania (indeks 5)
-        compare(win.section, 5)
+        for (var i = 0; i < 5; ++i) keyClick(Qt.Key_Down)
+        compare(win.sections[win.section].key, "jobs")
         var jobsTable = findChild(win.contentItem, "table_jobs")
         compare(jobsTable.rows.length, 1)  // domyślnie tylko aktywne (bez cancelled/completed)
 
@@ -859,10 +888,7 @@ TestCase {
         confirmAsk("purgeJobs:0")
         compare(AdminState.lastAction, "purgeJobs:1")
 
-        // Przejście do zakładki Aktualizacje (ostatnia pozycja, indeks 10).
-        nav.forceActiveFocus()
-        for (var j = 4; j < 10; ++j) keyClick(Qt.Key_Down)
-        compare(win.section, 11)
+        win.open("updates")
         var updatesTable = findChild(win.contentItem, "table_updates")
         compare(updatesTable.rows.length, 2)
         mouseClick(findChild(win.contentItem, "updatesFilterUpdate"))

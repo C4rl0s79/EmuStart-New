@@ -17,48 +17,62 @@ Window {
     // Otwarta sekcja odświeża się sama (AdminState.showSection), bez przycisku „Odśwież”.
     onSectionChanged: AdminState.showSection(sections[section].key)
     Component.onCompleted: AdminState.showSection(sections[section].key)
-    // `about`: jedno zdanie pod nagłówkiem, do czego służy dział (8-88).
+    // Osiem działów w menu (8-92). Dział z kilkoma stronami ma zakładki; `sections` to strony po kolei.
+    readonly property var groups: [
+        {label: "Gracze i urządzenia", pages: ["users", "requests", "devices", "codes", "web"]},
+        {label: "Foldery z grami", pages: ["roots"]},
+        {label: "GOG", pages: ["gog", "updates", "gogextras"]},
+        {label: "Emulatory", pages: ["platforms", "emulators", "bios"]},
+        {label: "Serie i daty gier", pages: ["igdb"]},
+        {label: "Co robi serwer", pages: ["jobs"]},
+        {label: "Kopie zapasowe", pages: ["backup"]},
+        {label: "Ustawienia", pages: ["settings", "google", "intervals"]}]
+    readonly property int group: groups.findIndex(function (g) { return g.pages.indexOf(sections[section].key) >= 0 })
+    function openGroup(i) { open(groups[i].pages[0]) }
+    // `about`: jedno zdanie pod nagłówkiem, do czego służy strona (8-88). `form`: strona bez tabeli.
     readonly property var sections: [
-        {key: "requests", label: "Prośby o dostęp",
-         about: "Urządzenia, które chcą połączyć się z serwerem. Zezwól tylko tym, które znasz."},
         {key: "users", label: "Konta",
          about: "Każdy gracz ma swoje konto. Tu dodasz gracza i utworzysz kod, którym połączy swój komputer."},
+        {key: "requests", label: "Prośby o dostęp",
+         about: "Urządzenia, które chcą połączyć się z serwerem. Zezwól tylko tym, które znasz."},
+        {key: "devices", label: "Urządzenia",
+         about: "Komputery połączone z serwerem. Tu odbierzesz dostęp zgubionemu albo nieużywanemu."},
         {key: "codes", label: "Kody dostępu",
          about: "Jednorazowe kody do połączenia nowego komputera z kontem gracza."},
         {key: "web", label: "Zaproszenia Google",
          about: "Zaproś gracza, który ma się logować kontem Google zamiast kodem."},
-        {key: "devices", label: "Urządzenia",
-         about: "Komputery połączone z serwerem. Tu odbierzesz dostęp zgubionemu albo nieużywanemu."},
-        {key: "jobs", label: "Co robi serwer",
-         about: "Zadania, które trwają, czekają albo się nie udały. Możesz je wstrzymać, uruchomić od razu albo anulować."},
-        {key: "settings", label: "Ustawienia serwera",
-         about: "Wersja i adres serwera, logowanie Google oraz to, jak często serwer sprawdza nowości."},
         {key: "roots", label: "Foldery z grami",
          about: "Foldery na dysku serwera, w których leżą gry. Usunięcie folderu z listy nie kasuje plików."},
-        {key: "gog", label: "Konto GOG",
-         about: "Konto, z którego serwer pobiera gry, oraz to, co ma pobierać sam."},
-        {key: "goggames", label: "Gry GOG",
-         about: "Wszystkie gry z konta GOG. Tu pobierzesz, naprawisz albo usuniesz grę z serwera."},
-        {key: "gogextras", label: "Dodatki GOG",
+        {key: "gog", label: "Konto", form: true,
+         about: "Konto GOG, z którego serwer pobiera gry, oraz to, co ma pobierać sam."},
+        {key: "updates", label: "Gry i aktualizacje", form: true,
+         about: "Wszystkie gry z konta GOG. Tu pobierzesz grę albo jej nową wersję, naprawisz pliki lub usuniesz grę z serwera."},
+        {key: "gogextras", label: "Dodatki",
          about: "Ścieżki dźwiękowe, instrukcje i inne pliki dołączone do gier. Zdecyduj, które pobrać."},
-        {key: "updates", label: "Nowe wersje GOG",
-         about: "Sprawdź, które gry GOG mają nowszą wersję, i pobierz je razem."},
-        {key: "platforms", label: "Domyślne emulatory",
+        {key: "platforms", label: "Domyślne dla platform",
          about: "Emulator, którym domyślnie uruchamiają się gry danej platformy. Gracz może wybrać inny u siebie."},
-        {key: "emulators", label: "Wersje emulatorów",
+        {key: "emulators", label: "Wersje",
          about: "Emulatory, które serwer pobrał dla graczy. Tu zatwierdzisz nową wersję albo wrócisz do poprzedniej."},
         {key: "bios", label: "Pliki BIOS",
          about: "Pliki systemowe konsol, bez których część gier się nie uruchomi."},
         {key: "igdb", label: "Serie i daty gier",
          about: "Serwer pyta serwis IGDB, do jakiej serii należy gra i kiedy wyszła."},
+        {key: "jobs", label: "Co robi serwer",
+         about: "Zadania, które trwają, czekają albo się nie udały. Możesz je wstrzymać, uruchomić od razu albo anulować."},
         {key: "backup", label: "Kopie zapasowe",
-         about: "Kopie bazy serwera: konta, ustawienia i lista gier. Pliki gier nie są kopiowane."}]
+         about: "Kopie bazy serwera: konta, ustawienia i lista gier. Pliki gier nie są kopiowane."},
+        {key: "settings", label: "Serwer", form: true,
+         about: "Wersja i adres serwera oraz jego ponowne uruchomienie."},
+        {key: "google", label: "Logowanie Google", form: true,
+         about: "Dane z Google Cloud, dzięki którym gracze mogą logować się kontem Google."},
+        {key: "intervals", label: "Jak często sprawdzać",
+         about: "Jak często serwer sam szuka nowości i sprawdza pliki oraz ile rzeczy robi naraz."}]
     function open(key) { section = sections.findIndex(function (s) { return s.key === key }) }
     property string platformId: ""  // platforma, której domyślny emulator się wybiera
     property bool showAllJobs: false
 
     function count(key) {
-        if (key === "gog" || key === "igdb") return 0
+        if (key === "igdb") return 0
         if (key === "updates") return AdminState.goggames.length
         return rowsFor(key).length
     }
@@ -74,17 +88,12 @@ Window {
         if (askedFrom) askedFrom.forceActiveFocus()
         if (yes) q.run()
     }
-    // Wyszukiwanie gier po tytule: bez wielkości liter i polskich znaków; każde słowo w dowolnym miejscu tytułu.
-    property string gameQuery: ""
-    function fold(t) {
-        return t.toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    }
     // Extras GOG (5c-12): szybki filtr „tylko czekające na decyzję”, domyślnie włączony, gdy coś czeka.
     property bool onlyPending: true
     readonly property var pendingExtras: AdminState.gogextras.filter(function (x) { return x.pending })
     readonly property real pendingBytes: pendingExtras.reduce(function (s, x) { return s + Number(x.bytes) }, 0)
     function rowsFor(key) {
-        if (key === "gog" || key === "updates") return []
+        if (sections.find(function (x) { return x.key === key }).form) return []
         if (key === "igdb") return AdminState.jobs.filter(function (j) { return j.kind === "description_resolve" })
         if (key === "jobs") {
             if (showAllJobs) return AdminState.jobs
@@ -93,18 +102,14 @@ Window {
             })
         }
         if (key === "gogextras") return onlyPending && pendingExtras.length > 0 ? pendingExtras : AdminState.gogextras
-        if (key === "settings")  // pobieranie z GOG ma jedno miejsce: „Konto GOG”
+        if (key === "intervals")  // pobieranie z GOG ma jedno miejsce: GOG → Konto
             return AdminState.settings.filter(function (x) { return x.key !== "gog.auto_download" })
-        if (key !== "goggames" || gameQuery.trim() === "") return AdminState[key]
-        var words = fold(gameQuery).split(/\s+/).filter(function (w) { return w.length > 0 })
-        return AdminState.goggames.filter(function (g) {
-            var t = fold(String(g.title))
-            return words.every(function (w) { return t.indexOf(w) >= 0 })
-        })
+        return AdminState[key]
     }
     function page(i) {
         var k = root.sections[i].key
-        return k === "gog" ? gogPage : k === "updates" ? updatesPage : pages.itemAt(i)
+        return k === "gog" ? gogPage : k === "updates" ? updatesPage : k === "settings" ? serverReload
+               : k === "google" ? googleImport : pages.itemAt(i)
     }
 
     Rectangle {
@@ -148,8 +153,8 @@ Window {
             anchors.topMargin: 20
             anchors.bottom: updateNote.top
             width: parent.width
-            model: root.sections
-            currentIndex: root.section
+            model: root.groups
+            currentIndex: root.group
             focus: true
             activeFocusOnTab: true
             boundsBehavior: Flickable.StopAtBounds
@@ -161,8 +166,8 @@ Window {
                 required property int index
                 width: ListView.view.width
                 height: 44
-                color: index === root.section ? Theme.secondary : "transparent"
-                border.color: index === root.section && nav.activeFocus ? Theme.focusRing : "transparent"
+                color: index === root.group ? Theme.secondary : "transparent"
+                border.color: index === root.group && nav.activeFocus ? Theme.focusRing : "transparent"
                 border.width: 2
                 Text {
                     textFormat: Text.PlainText
@@ -175,7 +180,7 @@ Window {
                 }
                 Rectangle {
                     // licznik oczekujących zgłoszeń: liczba, nie sam kolor (brand-guidelines §2)
-                    visible: modelData.key === "requests" && AdminState.requests.length > 0
+                    visible: modelData.pages.indexOf("requests") >= 0 && AdminState.requests.length > 0
                     objectName: "requestsBadge"
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: parent.right
@@ -195,12 +200,12 @@ Window {
                         font.pixelSize: 14
                     }
                 }
-                MouseArea { anchors.fill: parent; onClicked: { root.section = index; nav.forceActiveFocus() } }
+                MouseArea { anchors.fill: parent; onClicked: { root.openGroup(index); nav.forceActiveFocus() } }
             }
             Keys.onPressed: (event) => {
                 switch (Input.action(event)) {
-                case "up": root.section = Math.max(0, root.section - 1); break
-                case "down": root.section = Math.min(root.sections.length - 1, root.section + 1); break
+                case "up": if (root.group > 0) root.openGroup(root.group - 1); break
+                case "down": if (root.group < root.groups.length - 1) root.openGroup(root.group + 1); break
                 case "right": case "accept": root.page(root.section).forceActiveFocus(); break
                 default: return
                 }
@@ -220,20 +225,52 @@ Window {
         Text {
             textFormat: Text.PlainText
             id: heading
-            text: root.sections[root.section].label.toUpperCase()
-                  + (root.sections[root.section].key === "goggames" && root.gameQuery.trim() !== ""
-                     ? "  (" + root.rowsFor("goggames").length + " z " + root.count("goggames") + ")"
-                     : root.count(root.sections[root.section].key) > 0 ? "  (" + root.count(root.sections[root.section].key) + ")" : "")
+            text: root.groups[root.group].label.toUpperCase()
+                  + (tabs.visible || root.count(root.sections[root.section].key) === 0
+                     ? "" : "  (" + root.count(root.sections[root.section].key) + ")")
             color: Theme.text
             font.family: Theme.displayFont
             font.pixelSize: 24
         }
 
+        ButtonRow {  // zakładki działu: strzałki w bok przełączają, w dół wchodzi na stronę
+            id: tabs
+            objectName: "tabs"
+            readonly property var keys: root.groups[root.group].pages
+            visible: keys.length > 1
+            anchors.top: heading.bottom
+            anchors.topMargin: 12
+            height: visible ? implicitHeight : 0
+            spacing: 8
+            Repeater {
+                model: tabs.keys
+                ActionButton {
+                    required property string modelData
+                    required property int index
+                    readonly property bool current: root.sections[root.section].key === modelData
+                    readonly property int items: current || modelData === "requests" ? root.count(modelData) : 0
+                    objectName: "tab_" + modelData
+                    text: root.sections.find(function (x) { return x.key === modelData }).label
+                          + (items > 0 ? " (" + items + ")" : "")
+                    size: 14
+                    primary: current
+                    quiet: !current
+                    Accessible.role: Accessible.PageTab
+                    onActivated: root.open(modelData)
+                    Keys.onLeftPressed: if (index > 0) tabs.go(index - 1); else nav.forceActiveFocus()
+                    Keys.onRightPressed: if (index < tabs.keys.length - 1) tabs.go(index + 1)
+                    Keys.onDownPressed: root.page(root.section).forceActiveFocus()
+                    Keys.onEscapePressed: nav.forceActiveFocus()
+                }
+            }
+            function go(i) { root.open(keys[i]); children[i].forceActiveFocus() }
+        }
+
         Text {
             id: about
             objectName: "about"
-            anchors.top: heading.bottom
-            anchors.topMargin: 6
+            anchors.top: tabs.bottom
+            anchors.topMargin: tabs.visible ? 12 : 6
             width: parent.width
             wrapMode: Text.WordWrap
             text: root.sections[root.section].about
@@ -457,7 +494,7 @@ Window {
                 textFormat: Text.PlainText
                 color: Theme.text
                 font.family: Theme.bodyFont; font.pixelSize: 15
-                text: "Serwer działa tylko na tym komputerze, więc inne urządzenie się nie połączy. Zmień adres w Ustawieniach serwera i utwórz nowy kod."
+                text: "Serwer działa tylko na tym komputerze, więc inne urządzenie się nie połączy. Zmień adres w dziale „Ustawienia” i utwórz nowy kod."
             }
             TextEdit {  // niewidoczny nośnik schowka: QML nie ma innego dostępu do schowka
                 id: linkClip
@@ -474,8 +511,8 @@ Window {
             }
         }
 
-        Column {  // Sterowanie serwerem i Autoryzacja Google OAuth (DPAPI)
-            id: googleSecrets
+        Column {  // Ustawienia → Serwer
+            Keys.onEscapePressed: nav.forceActiveFocus()
             visible: root.sections[root.section].key === "settings"
             anchors.left: parent.left
             anchors.right: parent.right
@@ -532,6 +569,7 @@ Window {
                     onActivated: listenPanel.open = !listenPanel.open
                 }
                 ActionButton {
+                    id: serverReload
                     objectName: "serverReloadBtn"
                     text: "WCZYTAJ USTAWIENIA Z PLIKU"
                     primary: false
@@ -549,8 +587,19 @@ Window {
                 }
             }
 
+        }
+
+        Column {  // Ustawienia → Logowanie Google (DPAPI)
+            visible: root.sections[root.section].key === "google"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: about.bottom
+            anchors.topMargin: 16
+            spacing: 10
+            Keys.onEscapePressed: nav.forceActiveFocus()
+
             Text {
-                text: "Logowanie Google (dane z Google Cloud, zaszyfrowane na serwerze). Client ID: "
+                text: "Dane są zaszyfrowane na serwerze. Client ID: "
                       + (AdminState.secrets["google_client_id"] ? "zapisany" : "brak")
                       + ". Client Secret: "
                       + (AdminState.secrets["google_client_secret"] ? "zapisany" : "brak")
@@ -566,6 +615,7 @@ Window {
                 onAccepted: AdminState.importGoogleJson(selectedFile)
             }
             ActionButton {
+                id: googleImport
                 objectName: "importGoogleJson"
                 text: "WCZYTAJ DANE GOOGLE Z PLIKU…"
                 size: 14
@@ -610,7 +660,6 @@ Window {
                 label: "Client Secret"
                 password: true
                 Keys.onUpPressed: googleIdField.forceActiveFocus()
-                Keys.onDownPressed: pages.itemAt(root.section).forceActiveFocus()
                 Keys.onEscapePressed: nav.forceActiveFocus()
             }
             ButtonRow {
@@ -651,29 +700,6 @@ Window {
                   : "Czeka na decyzję: " + root.pendingExtras.length + ", " + AdminState.sizeText(root.pendingBytes)
                     + (root.onlyPending ? "  —  POKAŻ WSZYSTKIE" : "  —  TYLKO CZEKAJĄCE")
             onActivated: { root.onlyPending = !root.onlyPending; var t = pages.itemAt(root.section); if (t) t.currentRow = 0 }
-        }
-
-        Rectangle {  // wyszukiwanie w liście gier GOG (ok. 900 pozycji)
-            id: gameSearch
-            visible: root.sections[root.section].key === "goggames"
-            anchors.top: about.bottom
-            anchors.topMargin: 16
-            width: Math.min(parent.width, 420); height: visible ? 40 : 0; radius: 6; color: Theme.surface
-            border.color: search.activeFocus ? Theme.focusRing : Theme.surfaceRaised; border.width: 2
-            TextInput {
-                id: search
-                objectName: "gameSearch"
-                anchors.fill: parent; anchors.margins: 10
-                verticalAlignment: TextInput.AlignVCenter
-                clip: true
-                color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15
-                activeFocusOnTab: true
-                onTextChanged: { root.gameQuery = text; var t = pages.itemAt(root.section); if (t) t.resetScroll() }
-                Keys.onDownPressed: pages.itemAt(root.section).forceActiveFocus()
-                Keys.onReturnPressed: pages.itemAt(root.section).forceActiveFocus()
-                Keys.onEscapePressed: text = ""
-                Text { visible: parent.text.length === 0; text: "Szukaj tytułu…"; color: Theme.textMuted; font: parent.font }
-            }
         }
 
         IgdbPanel {
@@ -719,23 +745,22 @@ Window {
             DataTable {
                 required property var modelData
                 required property int index
-                objectName: (modelData.key === "gog" || modelData.key === "updates") ? "" : "table_" + modelData.key
-                visible: index === root.section && modelData.key !== "gog" && modelData.key !== "updates"
+                objectName: modelData.form ? "" : "table_" + modelData.key
+                visible: index === root.section && !modelData.form
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: (modelData.key === "users" ? newUser : modelData.key === "codes" ? newCode
-                              : modelData.key === "web" ? webPanel : modelData.key === "roots" ? newRoot : modelData.key === "goggames" ? gameSearch
+                              : modelData.key === "web" ? webPanel : modelData.key === "roots" ? newRoot
                               : modelData.key === "gogextras" ? extrasFilter
                               : modelData.key === "platforms" ? platformsBar
                               : modelData.key === "emulators" ? emulatorsBar
                               : modelData.key === "bios" ? biosBar
                               : modelData.key === "igdb" ? igdbPanel
                               : modelData.key === "backup" ? backupPanel
-                              : modelData.key === "jobs" ? jobsBar
-                              : modelData.key === "settings" ? googleSecrets : about).bottom
+                              : modelData.key === "jobs" ? jobsBar : about).bottom
                 anchors.topMargin: 20
                 anchors.bottom: parent.bottom
-                rows: (index === root.section && modelData.key !== "gog" && modelData.key !== "updates")
+                rows: index === root.section && !modelData.form
                       ? root.rowsFor(modelData.key) : []
                 columns: ({
                     requests: [{key: "login", label: "Konto", width: 180}, {key: "deviceName", label: "Urządzenie", width: 220},
@@ -754,14 +779,11 @@ Window {
                            {key: "progressText", label: "Sprawdzone gry", width: 240, bar: "fraction"}, {key: "note", label: "Uwagi", width: 520}],
                     jobs: [{key: "what", label: "Zadanie", width: 380}, {key: "stateText", label: "Stan", width: 130},
                            {key: "progressText", label: "Postęp", width: 240, bar: "fraction"}, {key: "note", label: "Uwagi", width: 420}],
-                    settings: [{key: "text", label: "Ustawienie", width: 520}, {key: "valueText", label: "Teraz", width: 130},
+                    intervals: [{key: "text", label: "Ustawienie", width: 520}, {key: "valueText", label: "Teraz", width: 130},
                                {key: "range", label: "Zakres", width: 110}],
                     roots: [{key: "kindText", label: "Rodzaj", width: 140}, {key: "path", label: "Folder", width: 330},
                             {key: "files", label: "Pliki", width: 100}, {key: "games", label: "Gry", width: 70},
                             {key: "systemsText", label: "Platformy", width: 420}, {key: "stateText", label: "Stan", width: 200}],
-                    goggames: [{key: "title", label: "Tytuł", width: 320}, {key: "productId", label: "Numer w GOG", width: 120},
-                               {key: "build", label: "Wersja", width: 170}, {key: "size", label: "Rozmiar", width: 90, sortBy: "sizeRaw"},
-                               {key: "stateText", label: "Stan", width: 260}],
                     gogextras: [{key: "game", label: "Gra", width: 260}, {key: "name", label: "Dodatek", width: 380},
                                 {key: "size", label: "Rozmiar", width: 90, sortBy: "bytes"},
                                 {key: "stateText", label: "Stan", width: 220}],
@@ -777,12 +799,10 @@ Window {
                            {key: "usedBy", label: "Dla emulatorów", width: 460}]
                 })[modelData.key] || []  // sekcja bez tabeli: puste kolumny, nie undefined
                 actions: function (row) { return root.actionsFor(modelData.key, row) }
-                actionsOnCurrentRow: modelData.key === "goggames" || modelData.key === "gogextras"
+                actionsOnCurrentRow: modelData.key === "gogextras"
                                      || modelData.key === "emulators"
                 emptyText: modelData.key === "requests" ? "Brak próśb. Nowe pojawią się tu same."
-                           : modelData.key === "gogextras" ? "Brak dodatków. Pojawią się po pobraniu gier GOG, gdy w „Konto GOG” jest wybrany folder na dodatki."
-                           : modelData.key === "goggames" ? (root.gameQuery.trim() !== "" ? "Brak gier o takim tytule."
-                                                             : "Brak gier GOG. Zaloguj konto i użyj SPRAWDŹ NOWE WERSJE w dziale „Nowe wersje GOG”.")
+                           : modelData.key === "gogextras" ? "Brak dodatków. Pojawią się po pobraniu gier GOG, gdy w zakładce „Konto” jest wybrany folder na dodatki."
                            : modelData.key === "platforms" ? "Brak platform. Pojawią się po znalezieniu pierwszych gier."
                            : modelData.key === "emulators" ? "Brak emulatorów. Pojawią się, gdy w bibliotece będą gry na konsole."
                            : modelData.key === "bios" ? "Lista pojawi się, gdy serwer pobierze emulator RetroArch."
@@ -790,9 +810,6 @@ Window {
                 Keys.onPressed: (event) => {
                     if (Input.action(event) === "back" || (event.key === Qt.Key_Left && currentAction === 0)) {
                         nav.forceActiveFocus()
-                        event.accepted = true
-                    } else if (modelData.key === "goggames" && Input.action(event) === "up" && currentRow === 0) {
-                        search.forceActiveFocus()
                         event.accepted = true
                     } else if (modelData.key === "gogextras" && event.key === Qt.Key_F) {
                         root.onlyPending = !root.onlyPending  // F: przełącz filtr „tylko czekające”
@@ -855,21 +872,6 @@ Window {
                     run: function () { AdminState.deleteRoot(row.id) }})
             }})
             return r
-        case "goggames":
-            var g = []
-            var busy = row.state === "queued" || row.state === "ingesting"
-            if (!busy && (!row.downloaded || row.state === "update_available" || row.state === "failed"))
-                g.push({label: row.state === "update_available" ? "POBIERZ NOWĄ WERSJĘ" : "POBIERZ GRĘ", primary: true,
-                        run: function () { AdminState.gogGameAction(row.productId, "download") }})
-            if (row.downloaded && !busy) {
-                g.push({label: "SPRAWDŹ I NAPRAW PLIKI", primary: false, run: function () { AdminState.gogGameAction(row.productId, "repair") }})
-                g.push({label: "USUŃ Z SERWERA", danger: true, run: function () {
-                    root.ask({title: "Usunąć z serwera grę " + row.title + "?", button: "USUŃ Z SERWERA",
-                        note: "Gracze nie pobiorą tej gry, a serwer nie pobierze jej sam. Zostaje na koncie GOG i można ją pobrać ponownie.",
-                        run: function () { AdminState.gogGameAction(row.productId, "delete") }})
-                }})
-            }
-            return g
         case "gogextras":
             var x = []
             if (row.decision !== "include" && row.decision !== "include_admin")
@@ -895,7 +897,7 @@ Window {
                         run: function () { AdminState.emulatorAction(row.id, row.releaseId, "revoke") }})
                 }})
             return e
-        case "settings": return [{label: "−",
+        case "intervals": return [{label: "−",
                                   run: function () { if (row.value > row.min) AdminState.setSetting(row.key, row.value - 1) }},
                                  {label: "+",
                                   run: function () { if (row.value < row.max) AdminState.setSetting(row.key, row.value + 1) }}]
