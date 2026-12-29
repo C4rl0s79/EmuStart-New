@@ -11,7 +11,6 @@ Column {
     readonly property bool hasId: AdminState.secrets["igdb_client_id"] === true
     readonly property bool hasSecret: AdminState.secrets["igdb_client_secret"] === true
     readonly property bool ready: hasId && hasSecret
-    property bool confirming: false
 
     function submit() {
         AdminState.saveIgdbKey(idField.text, secretField.text)
@@ -63,7 +62,7 @@ Column {
         ActionButton {
             objectName: "igdbCheck"
             visible: panel.ready
-            text: "SPRAWDŹ TERAZ"
+            text: "SZUKAJ SERII I DAT TERAZ"
             size: 13
             primary: true
             onActivated: AdminState.checkIgdb()
@@ -71,13 +70,12 @@ Column {
         ActionButton {
             objectName: "igdbDelete"
             visible: panel.hasId || panel.hasSecret
-            text: panel.confirming ? "POTWIERDŹ USUNIĘCIE" : "USUŃ KLUCZ"
+            text: "USUŃ KLUCZ"
             size: 13
-            primary: panel.confirming
-            onActivated: {
-                if (panel.confirming) AdminState.deleteIgdbKey()
-                panel.confirming = !panel.confirming
-            }
+            danger: true
+            onActivated: Window.window.ask({title: "Usunąć klucz IGDB?", button: "USUŃ KLUCZ",
+                note: "Serwer przestanie rozpoznawać nowe serie i daty premier. To, co już rozpoznał, zostaje.",
+                run: function () { AdminState.deleteIgdbKey() }})
         }
     }
     Text {

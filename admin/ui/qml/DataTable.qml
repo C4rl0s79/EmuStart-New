@@ -36,6 +36,9 @@ FocusScope {
         else if (!sortDesc) sortDesc = true
         else { sortKey = ""; sortDesc = false }
     }
+    // Gdy kolumny nie mieszczą się w oknie, wszystkie zwężają się tak samo: żadna nie wychodzi za krawędź.
+    readonly property real fit: Math.min(1, (width - 48 - 16 * columns.length)
+                                            / Math.max(1, columns.reduce(function (s, c) { return s + c.width }, 0)))
     // Wolne miejsce szerokiego okna dla pierwszej kolumny (tytuł, nazwa zadania), zamiast ucinać ją przy pustej
     // prawej części. 340 px zostaje na przyciski akcji wiersza (do dwóch), żeby nie zasłaniały ostatniej kolumny.
     readonly property real firstExtra: Math.max(0, width - 48 - 340 - columns.reduce(function (s, c) {
@@ -156,7 +159,7 @@ FocusScope {
                 id: head
                 objectName: "sort_" + modelData.key
                 readonly property bool sorted: table.sortKey === modelData.key
-                width: modelData.width + (index === 0 ? table.firstExtra : 0)
+                width: modelData.width * table.fit + (index === 0 ? table.firstExtra : 0)
                 height: label.height
                 Text {
                     id: label
@@ -228,7 +231,7 @@ FocusScope {
                 Repeater {
                     model: table.columns
                     Text {
-                        width: modelData.width + (index === 0 ? table.firstExtra : 0)
+                        width: modelData.width * table.fit + (index === 0 ? table.firstExtra : 0)
                         elide: Text.ElideRight
                         readonly property var cellVal: rowItem.sig.length >= 0 ? rowItem.rowData[modelData.key] : undefined
                         text: cellVal === undefined ? "" : String(cellVal)
@@ -273,6 +276,7 @@ FocusScope {
                         marked: selected && table.activeFocus
                         activeFocusOnTab: false
                         primary: modelData.primary === true
+                        danger: modelData.danger === true
                         text: modelData.label
                         size: 13
                         onActivated: modelData.run()

@@ -9,17 +9,17 @@ std::string_view job_kind_text(ServerJobKind kind) noexcept {
     using K = ServerJobKind;
     switch (kind) {
         case K::gc:
-            return "Sprzątanie magazynu";
+            return "Usuwanie nieużywanych plików";
         case K::gog_library_refresh:
             return "Odświeżanie listy gier GOG";
         case K::gog_check:
-            return "Sprawdzanie buildów GOG";
+            return "Szukanie nowych wersji gier GOG";
         case K::gog_ingest:
             return "Pobieranie gry GOG";
         case K::gog_verify:
-            return "Sprawdzanie magazynu GOG";
+            return "Sprawdzanie pobranych plików GOG";
         case K::rom_index:
-            return "Indeksowanie ROM-ów";
+            return "Szukanie gier w folderach";
         case K::dat_load:
             return "Nazwy gier z automatów";
         case K::emu_check:
@@ -41,7 +41,7 @@ std::string_view job_kind_text(ServerJobKind kind) noexcept {
 std::string_view job_phase_text(std::string_view phase) noexcept {
     static constexpr std::array<std::pair<std::string_view, std::string_view>, 18> kPhases{{
         {"scan", "katalogi"},
-        {"content", "treść chunków"},
+        {"content", "zawartość plików"},
         {"checksums", "sumy kontrolne"},
         {"freeze", "przygotowanie listy"},
         {"delete", "usuwanie"},
@@ -54,7 +54,7 @@ std::string_view job_phase_text(std::string_view phase) noexcept {
         {"extras", "dodatki"},
         {"indexing", "kolejka gier"},
         {"media", "grafiki"},
-        {"plan", "buildy i plan pobierania"},
+        {"plan", "wersje gier i plan pobierania"},
         {"download", "pobieranie"},
         {"unpack", "rozpakowywanie i dopasowanie"},
         {"save", "zapisywanie"},

@@ -38,7 +38,7 @@ Column {
         font.family: Theme.bodyFont; font.pixelSize: 15
         text: !AdminState.webInfo.redirectUri ? "Strona jest wyłączona: w es-server.json brakuje public.tunnel_host."
               : AdminState.webInfo.googleReady ? "Logowanie Google jest gotowe. Zaproszenie działa 30 dni i jeden raz."
-              : "Najpierw wczytaj dane Google w Ustawieniach."
+              : "Najpierw wczytaj dane Google w dziale „Ustawienia serwera”."
     }
     TextEdit {
         objectName: "webRedirect"
