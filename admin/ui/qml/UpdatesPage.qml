@@ -1,7 +1,7 @@
 import QtQuick
 import EmuStart
 
-// Zakładka Aktualizacje w układzie PLAN AKTUALIZACJI ARCHIWUM (GogGui): wyraźnie oddziela sprawdzanie buildów
+// Nowe wersje gier GOG, w układzie z GogGui: wyraźnie oddziela sprawdzanie wersji
 // od uruchamiania pobierania/aktualizacji, z przesunięciem okresowego harmonogramu przy ręcznym sprawdzeniu.
 FocusScope {
     id: page
@@ -29,13 +29,13 @@ FocusScope {
         // Komplet danych w magazynie też wymaga wykonania planu: dopiero ono udostępnia grę klientom (8-49).
         var allOnDisk = g.downloadRaw === 0 && (st === "update_available" || st === "not_ingested")
         var planText = st === "ingested" ? "aktualna"
-                       : allOnDisk ? "do udostępnienia (0 B)"
-                       : st === "update_available" ? "plan aktualizacji gotowy"
+                       : allOnDisk ? "pliki już są, do udostępnienia"
+                       : st === "update_available" ? "jest nowa wersja"
                        : st === "ingesting" ? "aktualizacja w toku"
                        : st === "queued" ? "w kolejce"
                        : st === "failed" ? String(g.stateText || "błąd")
                        : st === "excluded" ? "pominięta"
-                       : "nowa archiwizacja"
+                       : "jeszcze niepobrana"
         var canDownload = st === "update_available" || st === "failed" || st === "not_ingested"
         var dlText = g.downloadBytes && g.downloadBytes !== "—" ? String(g.downloadBytes)
                      : st === "ingested" ? "0 B"
@@ -67,6 +67,7 @@ FocusScope {
         return true
     })
     readonly property var actionableRows: filteredRows.filter(function (r) { return r.canDownload })
+    readonly property real actionableBytes: actionableRows.reduce(function (s, r) { return s + Math.max(0, r.toDownloadRaw) }, 0)
 
     Column {
         id: topBar
@@ -77,10 +78,10 @@ FocusScope {
 
         Text {
             objectName: "updatesHeading"
-            text: "PLAN AKTUALIZACJI ARCHIWUM  ·  Sprawdzono: " + page.planRows.length
-                  + "  ·  Do aktualizacji / pobrania: " + page.actionableRows.length
+            text: "Gry: " + page.planRows.length
+                  + "  ·  Do pobrania: " + page.actionableRows.length
                   + "  ·  Błędy: " + page.errorGames
-                  + "  ·  Następne okresowe sprawdzanie: " + (page.gog.nextCheck ? page.gog.nextCheck : "—")
+                  + "  ·  Następne sprawdzenie: " + (page.gog.nextCheck ? page.gog.nextCheck : "—")
             color: Theme.textMuted
             font.family: Theme.bodyFont
             font.pixelSize: 14
@@ -139,21 +140,21 @@ FocusScope {
             }
             ActionButton {
                 objectName: "updatesFilterUpdate"
-                text: "TYLKO Z AKTUALIZACJĄ"
+                text: "NOWE WERSJE"
                 size: 13
                 primary: page.filter === "update"
                 onActivated: { page.filter = "update"; planTable.resetScroll() }
             }
             ActionButton {
                 objectName: "updatesFilterDownload"
-                text: "NOWE DO POBRANIA"
+                text: "JESZCZE NIEPOBRANE"
                 size: 13
                 primary: page.filter === "download"
                 onActivated: { page.filter = "download"; planTable.resetScroll() }
             }
             ActionButton {
                 objectName: "updatesFilterFailed"
-                text: "TYLKO BŁĘDY"
+                text: "BŁĘDY"
                 size: 13
                 primary: page.filter === "failed"
                 onActivated: { page.filter = "failed"; planTable.resetScroll() }
@@ -182,13 +183,13 @@ FocusScope {
         columns: [
             {key: "title", label: "Gra", width: 260},
             {key: "planState", label: "Stan", width: 210},
-            {key: "build", label: "Build", width: 160},
-            {key: "toDownload", label: "Do pobrania", width: 130, sortBy: "toDownloadRaw"},
-            {key: "reused", label: "Ponownie użyte", width: 165, sortBy: "reusedRaw"},
+            {key: "build", label: "Wersja", width: 160},
+            {key: "toDownload", label: "Do pobrania", width: 170, sortBy: "toDownloadRaw"},
+            {key: "reused", label: "Na dysku", width: 125, sortBy: "reusedRaw"},
             {key: "size", label: "Rozmiar", width: 100, sortBy: "sizeRaw"}
         ]
         actionsOnCurrentRow: true
-        emptyText: "Brak pozycji w tym widoku. Użyj SPRAWDŹ AKTUALIZACJE, aby zbudować plan aktualizacji."
+        emptyText: "Brak pozycji w tym widoku. Użyj SPRAWDŹ NOWE WERSJE."
         actions: function (row) {
             var a = []
             if (row.canDownload) {
@@ -213,10 +214,10 @@ FocusScope {
         spacing: 8
 
         Text {
-            text: page.autoDownload > 0
-                  ? "Ręczne sprawdzanie nie uruchamia pobierania; okresowe sprawdzanie w tle ma włączone auto-pobieranie (tryb " + page.autoDownload + ")."
-                  : "Sprawdzanie nie pobiera plików gier i nie uruchamia pobierania. Ręczne sprawdzenie przesuwa kolejne okresowe sprawdzenie o ustawiony interwał."
-            color: page.autoDownload > 0 ? Theme.accentPixel : Theme.textMuted
+            objectName: "updatesAuto"
+            text: "Sprawdzanie niczego nie pobiera. Serwer sam pobiera: " + AdminState.autoDownloadText(page.autoDownload)
+                  + ". Zmienisz to w dziale „Konto GOG”."
+            color: Theme.textMuted
             font.family: Theme.bodyFont
             font.pixelSize: 13
             wrapMode: Text.WordWrap
@@ -229,20 +230,24 @@ FocusScope {
             // 5d-1, jak GogGui: synchronizacja liczy plan (buildy, manifesty, rozmiary), POBIERZ go wykonuje.
             ActionButton {
                 objectName: "updatesCheckAll"
-                text: "SPRAWDŹ AKTUALIZACJE"
+                text: "SPRAWDŹ NOWE WERSJE"
                 size: 13
+                primary: page.actionableRows.length === 0
                 onActivated: AdminState.gogSync("gog_library_refresh")
             }
             ActionButton {
                 objectName: "updatesDownloadAll"
-                text: "POBIERZ (" + page.actionableRows.length + ")"
+                text: "POBIERZ WIDOCZNE GRY (" + page.actionableRows.length + ", " + AdminState.sizeText(page.actionableBytes) + ")"
+                visible: page.actionableRows.length > 0
                 size: 13
-                primary: page.actionableRows.length > 0
                 onActivated: {
                     // Kolejka w kolejności widocznej w tabeli (sortowanie nagłówkiem).
                     var ids = planTable.shown.filter(function (r) { return r.canDownload })
                                              .map(function (r) { return r.productId })
-                    if (ids.length > 0) AdminState.gogDownloadBatch(ids)
+                    if (ids.length === 0) return
+                    Window.window.ask({title: "Pobrać gry: " + ids.length + "?", button: "POBIERZ", safe: true,
+                        note: "Do pobrania: " + AdminState.sizeText(page.actionableBytes) + ". Gry trafią na dysk serwera, a postęp zobaczysz na dole okna.",
+                        run: function () { AdminState.gogDownloadBatch(ids) }})
                 }
             }
             ActionButton {
@@ -250,14 +255,8 @@ FocusScope {
                 text: "PRZERWIJ SPRAWDZANIE"
                 size: 13
                 visible: page.activeChecks.length > 0
+                danger: true
                 onActivated: AdminState.cancelGogChecks()
-            }
-            ActionButton {
-                objectName: "updatesDisableAutoDownload"
-                // 5d-3: przełącznik (wcześniej znikał po kliknięciu); „wyłączone” zatrzymuje też gry „zawsze”.
-                text: page.autoDownload > 0 ? "WYŁĄCZ AUTO-POBIERANIE" : "WŁĄCZ AUTO-POBIERANIE"
-                size: 13
-                onActivated: AdminState.setAutoDownload(page.autoDownload > 0 ? 0 : 2)
             }
         }
     }

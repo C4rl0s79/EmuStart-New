@@ -8,6 +8,7 @@ Rectangle {
 
     property string text
     property bool primary: true
+    property bool danger: false     // usuwa albo odbiera dostęp: ciemne tło i czerwona ramka, zamiast koloru `primary`
     property bool quiet: false      // opcja na pasku: ciemne tło, żeby nie zagłuszała treści
     property real size: 24
     property bool alignLeft: false  // pozycja listy (okno wyboru): tekst od lewej
@@ -17,7 +18,9 @@ Rectangle {
     implicitWidth: Math.ceil(label.implicitWidth + size * 1.4) + 2
     implicitHeight: Math.ceil(label.implicitHeight + size * 0.6)
     radius: size * 0.3
-    color: primary ? Theme.primary : quiet ? Theme.surfaceRaised : Theme.secondary
+    color: danger ? Theme.background : primary ? Theme.primary : quiet ? Theme.surfaceRaised : Theme.secondary
+    border.color: Theme.warning
+    border.width: danger ? 2 : 0
     scale: activeFocus ? 1.05 : 1
     Behavior on scale { NumberAnimation { duration: 120 } }
     activeFocusOnTab: true
@@ -42,9 +45,9 @@ Rectangle {
         width: Math.min(implicitWidth, button.width - button.size * 1.4)
         elide: Text.ElideRight
         text: button.text
-        color: button.primary ? Theme.primaryInk : Theme.text
+        color: button.primary && !button.danger ? Theme.primaryInk : Theme.text
         // Bungee tylko na głównej akcji: jest szeroki i na wszystkich przyciskach zabierał miejsce (§3).
-        readonly property bool loud: button.primary && !button.quiet
+        readonly property bool loud: button.primary && !button.quiet && !button.danger
         font.family: loud ? Theme.displayFont : Theme.bodyFont
         font.weight: loud ? Font.Normal : Font.DemiBold
         font.pixelSize: Math.max(13, button.size * (loud ? 0.9 : 0.95))

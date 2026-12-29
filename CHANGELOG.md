@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-88 — Panel serwera: zrozumiałe nazwy, kolory i potwierdzenia
+
+W panelu trudno było odgadnąć, co robi przycisk, a część usuwania działała od pierwszego kliknięcia.
+
+- Działy mają nowe nazwy, a pod nagłówkiem każdego jest jedno zdanie, do czego służy.
+- Przyciski, stany, zadania i komunikaty są opisane zwykłym językiem. Znikają słowa „GC”, „build”, „chunk” i „indeksowanie”, a stan urządzenia i rola konta są po polsku.
+- Zielony przycisk to główna czynność działu albo wybrana opcja. Usuwanie i odbieranie dostępu ma ciemny przycisk z czerwoną ramką.
+- Potwierdzenie jest osobnym oknem, które mówi, co zniknie, a co zostanie. Na początku zaznaczone jest ANULUJ, więc podwójne kliknięcie niczego nie usuwa. Potwierdzenie nie czeka już po przejściu do innego działu.
+- Okno pojawia się także tam, gdzie go nie było: przy odbieraniu dostępu urządzeniu, wyłączaniu konta, odłączaniu konta Google, usuwaniu danych Google i pobieraniu wielu gier naraz.
+- Ustawienia są zdaniami z jednostką, bez nazw technicznych. Kolumny mieszczą się w oknie.
+- To, co serwer sam pobiera z GOG, wybiera się w jednym miejscu, z trzech opcji. Dotąd wyłączenie i włączenie zmieniało „tylko aktualizacje” na „wszystkie gry”.
+- Kod dostępu pokazuje nazwę konta zamiast jego numeru.
+
+Zmiana nie dotyczy układu menu (następny krok), działania zadań, uprawnień, nazw poleceń w `es-admin-cli` ani adresów API. Żadna funkcja nie znika.
+
+Zakres systemowy: sprawdzone wszystkie 17 działów panelu, wszystkie przyciski działów i wierszy, wszystkie potwierdzenia, nazwy zadań i faz wspólne z dziennikiem serwera oraz opisy ustawień wspólne z `es-admin-cli`.
+
+Poprzednie wersje: przeczytane w `EmustartNXT` pliki `emustart/web/server.html` i `emustart/web/server.js`.
+
+- Opis pod nagłówkiem działu i pytanie przed usunięciem: przeniesione.
+- Oznaczenie przycisku usuwania dopiero po najechaniu myszą: pominięte, tu jest widoczne od razu.
+- Edycja grafik i opisów, motywy oraz wymagane ustawienia emulatorów na serwerze: pominięte, nie dotyczą tej zmiany.
+
+U innych użytkowników: działa bez ustawień. Zapisane wartości ustawień się nie zmieniają.
+
 ### Plan: 8-87 — Nowa paleta, nowe loga w menu i okno filtrów na środku
 
 Loga kategorii miały ten sam krój i kolor, więc trudno było je odróżnić. Jeden żółty kolor oznaczał naraz przycisk, nagłówek, zaznaczenie i postęp.

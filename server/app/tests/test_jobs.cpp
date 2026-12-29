@@ -134,7 +134,7 @@ TEST_CASE("JobExecutor 5d-4: activity pokazuje biezacy krok (rodzaj, cel, faza, 
     CHECK(seen->done == 3);
     CHECK(seen->total == 4);
     CHECK_FALSE(exec.activity().has_value());
-    CHECK(es::api::job_kind_text(ServerJobKind::rom_index) == "Indeksowanie ROM-ów");
+    CHECK(es::api::job_kind_text(ServerJobKind::rom_index) == "Szukanie gier w folderach");
     CHECK(es::api::job_phase_text("scan") == "katalogi");
     CHECK(es::api::job_phase_text("nieznana") == "nieznana");
 
