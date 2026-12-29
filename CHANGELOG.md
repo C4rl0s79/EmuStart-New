@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-114 — Drobne naprawy panelu, ustawień i grafik
+
+- Przeładowanie konfiguracji w panelu obejmuje też nazwę serwera i zgodę na rejestrację z internetu. Dotąd zmieniało tylko adresy.
+- Gdy połączenie panelu z serwerem zerwie się w trakcie czynności, komunikat o tym nie znika po ponownym połączeniu.
+- Panel czeka na odpowiedź serwera najwyżej dwie minuty, potem pokazuje błąd.
+- Klient nie zapisuje i nie przyjmuje z serwera uszkodzonego wpisu wyboru serii, kolejności serii ani układu Decka.
+- Grafika proszona tylko o wysokość jest od razu wczytywana w tym rozmiarze, więc zajmuje mniej pamięci.
+- Bez zmian: wygląd ekranów i zapisane wybory graczy.
+
+Zakres systemowy: jedno miejsce stosujące konfigurację przy starcie i przeładowaniu; jedna kontrola wszystkich ustawień zapisanych jako JSON; jeden dostawca grafik dla całego klienta.
+
+Poprzednie wersje: przeczytany `lumen/engine/emustart/srvadmin.py` z EmustartNXT.
+- przeniesione: nic
+- pominięte: nic
+
+U innych użytkowników: działa od razu, bez ustawień.
+
 ### Plan: 8-113 — Kolejka pobierania pod przyciskiem Y w TV
 
 - W TV przycisk Y otwiera kolejkę pobierania z menu, z biblioteki i ze strony gry. Dotąd była tylko w Ustawieniach, w dziale „Gry”.

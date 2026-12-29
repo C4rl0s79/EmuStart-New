@@ -128,7 +128,9 @@ public:
     PipeClient& operator=(const PipeClient&) = delete;
     ~PipeClient();
 
-    [[nodiscard]] IpcResult<Response> send(Request request);
+    // `timeout` dotyczy każdego odczytu i zapisu; po nim połączenie nie nadaje się do dalszych żądań.
+    [[nodiscard]] IpcResult<Response> send(Request request,
+                                           std::chrono::milliseconds timeout = std::chrono::minutes(2));
 
     // Kanał zdarzeń panelu na tym połączeniu (upgrade WebSocket). Po nim `send` nie działa: połączenie należy
     // do kanału.

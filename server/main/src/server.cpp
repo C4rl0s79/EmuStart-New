@@ -418,6 +418,8 @@ struct Server::Impl {
     http::TlsServerOptions listen_options(const ServerConfig& cfg) {
         active = cfg;
         dispatcher->set_hosts(hosts_of(cfg));
+        dispatcher->set_name(cfg.name);
+        auth->set_allow_public_enroll(cfg.allow_public_enroll);
         const std::string web_host = cfg.public_listener ? cfg.tunnel_host : std::string{};
         portal->configure(
             {web_host, [this](std::string_view code) { return enroll_uri(code); }, clients_dir});

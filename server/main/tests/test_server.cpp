@@ -537,4 +537,13 @@ TEST_CASE("Serwer 7-15: zmiana portu z panelu dziala od razu, zajety port zostaw
     CHECK(info.local_only);
     CHECK_FALSE(get_info({asio::ip::make_address("127.0.0.1"), next}).empty());
     CHECK(load_config(file).value().private_listeners.front().port == next);
+
+    // 8-114: przeładowanie stosuje też nazwę, nie tylko adresy.
+    std::ofstream(file) << R"({"name":"Nowa nazwa","data_dir":")" << dir.path.generic_string()
+                        << R"(","hosts":["127.0.0.1"],"private":[{"address":"127.0.0.1","port":)" << next
+                        << "}]}";
+    ipc::Request reload{bhttp::verb::post, "/api/v1/admin/server/reload", 11};
+    reload.prepare_payload();
+    CHECK(client->send(reload).value().result() == bhttp::status::ok);
+    CHECK(get_info({asio::ip::make_address("127.0.0.1"), next}).find("Nowa nazwa") != std::string::npos);
 }

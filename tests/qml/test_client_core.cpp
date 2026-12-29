@@ -218,6 +218,15 @@ TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala bibliote
     auto watch = infra::open_client_db(root / "data" / "client.sqlite").value();
     const auto waiting = [&] { return watch.query_text("SELECT count(*) FROM setting_pending").value(); };
     CHECK(waiting() == std::optional<std::string>("1"));
+    // 8-114: uszkodzony wpis nie zastępuje dobrego.
+    for (const char* bad : {"[", "{}", "*[\"A\"", "x"}) {
+        core.setSetting("library.hidden_series", bad);
+    }
+    core.setSetting("library.series_saved", "[1]");
+    core.setSetting("deck.layout", "{");
+    CHECK(watch.query_text("SELECT value FROM settings WHERE key = 'library.hidden_series'").value() ==
+          std::optional<std::string>("[\"Seria\"]"));
+    CHECK(waiting() == std::optional<std::string>("1"));
 
     es::srv::main::ServerConfig cfg;
     cfg.data_dir = f.dir.path / "server";

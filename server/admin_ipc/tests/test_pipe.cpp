@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <future>
 #include <random>
 #include <set>
 #include <string>
@@ -146,6 +147,23 @@ TEST_CASE("Pipe: brak serwera i limit tresci", "[fast][admin_ipc]") {
     REQUIRE(res.has_value());
     CHECK(res->result() == http::status::payload_too_large);
     CHECK(res->at(http::field::content_type) == "application/problem+json");
+}
+
+TEST_CASE("Pipe 8-114: serwer bez odpowiedzi - klient nie czeka bez konca", "[fast][admin_ipc]") {
+    const std::wstring name = unique_pipe_name();
+    std::promise<void> release;
+    auto server = PipeServer::start(test_options(name), [gate = release.get_future().share()](
+                                                            const Request& req, const LocalCaller& caller) {
+        gate.wait();
+        return echo(req, caller);
+    });
+    REQUIRE(server.has_value());
+    auto client = PipeClient::connect(name, current_process_image(), 2s);
+    REQUIRE(client.has_value());
+    const auto res = client->send(get("/api/v1/admin/x"), 200ms);
+    release.set_value();
+    REQUIRE_FALSE(res.has_value());
+    CHECK(res.error().code == IpcErrc::timeout);
 }
 
 TEST_CASE("Pipe: wyjatek w obsludze daje 500, a stop konczy oczekujace watki", "[fast][admin_ipc]") {

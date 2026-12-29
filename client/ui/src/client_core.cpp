@@ -19,6 +19,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
+#include <QJsonDocument>
 #include <QLocale>
 #include <QSet>
 #include <QUrl>
@@ -1557,6 +1558,17 @@ void ClientCore::rememberArt(const app::ArtSync::Matches& changed) {
 namespace {
 
 // Poza folderami, które mają własne sprawdzenie. Ta sama reguła dla wyboru gracza i wartości z serwera.
+// Ustawienia czytane w QML przez `JSON.parse`: uszkodzony wpis zatrzymałby wybór serii albo menu Decka.
+bool valid_json_setting(const std::string& k, const std::string& v) {
+    const bool list = k == "library.hidden_series";  // przedrostek `*` = lista widocznych, nie ukrytych
+    const std::string body = list && v.starts_with('*') ? v.substr(1) : v;
+    if (body.empty()) {
+        return true;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(body));
+    return list ? doc.isArray() : doc.isObject();
+}
+
 bool valid_setting(const std::string& k, const std::string& v) {
     static const std::array<std::pair<const char*, std::array<std::string_view, 6>>, 14> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
@@ -1580,9 +1592,10 @@ bool valid_setting(const std::string& k, const std::string& v) {
     return k == "library.hidden" || k == "library.hide" ||
            (k == "look.art_size" && v.size() <= 8 && number() >= 0.7 && number() <= 2.2) ||
            ((k == "pads.order" || k == "library.filters") && v.size() <= std::size_t{64} * 1024) ||
-           (k == "library.series_order" && v.size() <= api::kMaxAccountSettingValue) ||
+           (k == "library.series_order" && v.size() <= api::kMaxAccountSettingValue &&
+            valid_json_setting(k, v)) ||
            ((k == "library.hidden_series" || k == "library.series_saved" || k == "deck.layout") &&
-            v.size() <= std::size_t{1024} * 1024) ||
+            v.size() <= std::size_t{1024} * 1024 && valid_json_setting(k, v)) ||
            std::ranges::any_of(kAllowed, [&](const auto& e) {
                return k == e.first && !v.empty() && std::ranges::find(e.second, v) != e.second.end();
            });

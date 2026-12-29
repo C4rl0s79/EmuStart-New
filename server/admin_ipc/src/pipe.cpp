@@ -98,8 +98,12 @@ std::optional<std::string> token_user_sid(HANDLE token) {
 // Spełnia SyncReadStream i SyncWriteStream z Asio, więc Beast czyta i pisze HTTP wprost po pipe.
 class HandleStream {
 public:
-    explicit HandleStream(HANDLE h, HANDLE stop_event = nullptr, bool overlapped = false) noexcept
-        : h_(h), stop_event_(stop_event), overlapped_(overlapped || stop_event != nullptr) {}
+    explicit HandleStream(HANDLE h, HANDLE stop_event = nullptr, bool overlapped = false,
+                          DWORD wait_ms = INFINITE) noexcept
+        : h_(h),
+          stop_event_(stop_event),
+          overlapped_(overlapped || stop_event != nullptr),
+          wait_ms_(wait_ms) {}
 
     // Wymagany przez `websocket::stream`, który tworzy na nim timer także dla operacji synchronicznych.
     // Kontekst nigdy nie jest uruchamiany: używane są tylko operacje synchroniczne.
@@ -226,9 +230,9 @@ private:
         DWORD wait = WAIT_OBJECT_0;
         if (stop_event_ != nullptr) {
             const HANDLE waits[2] = {ov.hEvent, stop_event_};
-            wait = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
+            wait = WaitForMultipleObjects(2, waits, FALSE, wait_ms_);
         } else {
-            wait = WaitForSingleObject(ov.hEvent, INFINITE);
+            wait = WaitForSingleObject(ov.hEvent, wait_ms_);
         }
         if (wait == WAIT_OBJECT_0) {
             ok = GetOverlappedResult(h_, &ov, &count, FALSE);
@@ -237,13 +241,14 @@ private:
             CancelIoEx(h_, &ov);
             GetOverlappedResult(h_, &ov, &count, TRUE);
             ok = FALSE;
-            err = ERROR_OPERATION_ABORTED;
+            err = wait == WAIT_TIMEOUT ? WAIT_TIMEOUT : ERROR_OPERATION_ABORTED;
         }
     }
 
     HANDLE h_;
     HANDLE stop_event_ = nullptr;
     bool overlapped_ = false;
+    DWORD wait_ms_ = INFINITE;
 };
 
 // Beast woła `teardown` przy zamknięciu WebSocket; pipe zamyka właściciel uchwytu.
@@ -744,8 +749,8 @@ IpcResult<PipeClient::Events> PipeClient::open_events() {
     return Events(std::move(events));
 }
 
-IpcResult<Response> PipeClient::send(Request request) {
-    HandleStream stream(impl_->pipe.get(), nullptr, true);
+IpcResult<Response> PipeClient::send(Request request, std::chrono::milliseconds timeout) {
+    HandleStream stream(impl_->pipe.get(), nullptr, true, static_cast<DWORD>(timeout.count()));
     request.version(11);
     request.prepare_payload();
     boost::system::error_code ec;
@@ -758,6 +763,9 @@ IpcResult<Response> PipeClient::send(Request request) {
     http::read(stream, impl_->buffer, parser, ec);
     if (ec == http::error::end_of_stream || ec == net::error::eof) {
         return std::unexpected(IpcError{IpcErrc::closed, 0, "serwer rozłączył bez odpowiedzi"});
+    }
+    if (ec == boost::system::error_code(WAIT_TIMEOUT, boost::system::system_category())) {
+        return std::unexpected(IpcError{IpcErrc::timeout, WAIT_TIMEOUT, "serwer nie odpowiada"});
     }
     if (ec) {
         return std::unexpected(

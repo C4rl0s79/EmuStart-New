@@ -79,11 +79,15 @@ QImage EsImageProvider::requestImage(const QString& id, QSize* size, const QSize
     // pusty obraz (5c-21).
     // Grafika wektorowa (logo platform) rysuje się od razu w docelowym rozmiarze, także większym od własnego.
     const bool vector = svg.isOpen();
-    if (full.isValid() && requestedSize.width() > 0 && (vector || full.width() > requestedSize.width())) {
-        const QSize want(requestedSize.width(), requestedSize.height() > 0
-                                                    ? requestedSize.height()
-                                                    : full.height() * requestedSize.width() / full.width());
-        reader.setScaledSize(full.scaled(want, Qt::KeepAspectRatio));
+    const int w = requestedSize.width();
+    const int h = requestedSize.height();
+    if (!full.isEmpty() && (w > 0 || h > 0)) {
+        const QSize want(w > 0 ? w : full.width() * h / full.height(),
+                         h > 0 ? h : full.height() * w / full.width());
+        const QSize scaled = full.scaled(want, Qt::KeepAspectRatio);
+        if (!scaled.isEmpty() && (vector || scaled.width() < full.width())) {
+            reader.setScaledSize(scaled);
+        }
     }
     QImage image = reader.read();
     if (tint == u"light") {
