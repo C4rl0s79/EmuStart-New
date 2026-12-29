@@ -974,6 +974,7 @@ QVariant LibraryModel::tileData(const GroupTree::Tile& tile, int role) const {
         }
         case GameIdRole:
         case SourceRole:
+        case PlatformLogoRole:
             return QString();
         case LogoRole:
             return inSeries() ? seriesLogo(tile) : QString();
@@ -1159,6 +1160,8 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
             return g.system_id ? qs(*g.system_id).toUpper() : source_label(g.source);
         case SourceRole:
             return qs(std::string(api::to_string(g.source)));
+        case PlatformLogoRole:
+            return SourcesModel::logoUrl(platform_logos_.value(g.system_id ? system_key(g) : source_key(g)));
         case GroupRole:
         case WideRole:
             return false;
@@ -1183,9 +1186,10 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
 }
 
 QHash<int, QByteArray> LibraryModel::roleNames() const {
-    return {{GameIdRole, "gameId"}, {TitleRole, "title"}, {SystemRole, "system"}, {SourceRole, "source"},
-            {YearRole, "year"},     {CoverRole, "cover"}, {HeroRole, "hero"},     {LogoRole, "logo"},
-            {GroupRole, "group"},   {WideRole, "wide"},   {StatusRole, "status"}};
+    return {{GameIdRole, "gameId"}, {TitleRole, "title"},   {SystemRole, "system"},
+            {SourceRole, "source"}, {YearRole, "year"},     {CoverRole, "cover"},
+            {HeroRole, "hero"},     {LogoRole, "logo"},     {GroupRole, "group"},
+            {WideRole, "wide"},     {StatusRole, "status"}, {PlatformLogoRole, "platformLogo"}};
 }
 
 void LibraryModel::setArt(std::map<std::string, std::string> hero, std::map<std::string, std::string> logo) {
@@ -1193,6 +1197,13 @@ void LibraryModel::setArt(std::map<std::string, std::string> hero, std::map<std:
     logo_ = std::move(logo);
     if (count() > 0) {
         emit dataChanged(index(0), index(count() - 1), {HeroRole, LogoRole});
+    }
+}
+
+void LibraryModel::setPlatformLogos(QHash<QString, QString> logos) {
+    platform_logos_ = std::move(logos);
+    if (count() > 0) {
+        emit dataChanged(index(0), index(count() - 1), {PlatformLogoRole});
     }
 }
 
@@ -1416,8 +1427,7 @@ QVariant SourcesModel::data(const QModelIndex& index, int role) const {
     }
 }
 
-QString SourcesModel::logo(const QString& key) const {
-    const QString logo = logos_.value(key);
+QString SourcesModel::logoUrl(const QString& logo) {
     return logo.isEmpty()        ? QString()
            : logo.contains(u'.') ? QUrl::fromLocalFile(logo).toString()   // plik gracza
                                  : QStringLiteral("image://es/") + logo;  // SHA-256 w lokalnej kopii

@@ -64,9 +64,10 @@ public:
         CoverRole,
         HeroRole,
         LogoRole,
-        GroupRole,   // kafel serii albo kolekcji; false = gra
-        StatusRole,  // „ready” = zainstalowana, „paused” = wstrzymana instalacja, pusty = do pobrania
-        WideRole     // kafel serii (8-6): poziomy 20:9 z ilustracją i logo
+        GroupRole,         // kafel serii albo kolekcji; false = gra
+        PlatformLogoRole,  // adres logo platformy gry; pusty = nie ma logo
+        StatusRole,        // „ready” = zainstalowana, „paused” = wstrzymana instalacja, pusty = do pobrania
+        WideRole           // kafel serii (8-6): poziomy 20:9 z ilustracją i logo
     };
 
     explicit LibraryModel(QObject* parent = nullptr);
@@ -103,6 +104,7 @@ public:
     // Tło (hero) i logo: game_id → sha256 (hex) z lokalnej kopii.
     void setArt(std::map<std::string, std::string> hero, std::map<std::string, std::string> logo);
     // Ilustracje serii (8-6): `title_words` nazwy serii → plik lokalnej kopii; brak = ilustracja ogólna.
+    void setPlatformLogos(QHash<QString, QString> logos);  // jak `SourcesModel::setLogos`
     void setSeriesArt(QHash<QString, QString> art);
 
     [[nodiscard]] const std::vector<api::LibraryItem>& items() const noexcept { return items_; }
@@ -259,6 +261,7 @@ private:
     QSet<QString> hidden_series_;
     bool hide_all_series_ = false;
     std::uint32_t hidden_flags_ = 0;
+    QHash<QString, QString> platform_logos_;
     QString sort_;
     QString genre_;
     QString decade_;
@@ -286,7 +289,10 @@ public:
                  std::uint32_t hidden_flags = 0, int series = 0, int collections = 0);
     // Klucz pozycji → SHA-256 pliku logo (z „/kolor”) albo ścieżka własnego pliku gracza; brak wpisu = nazwa.
     void setLogos(QHash<QString, QString> logos);
-    [[nodiscard]] QString logo(const QString& key) const;  // adres obrazka; pusty = nie ma logo
+    [[nodiscard]] static QString logoUrl(const QString& logo);
+    [[nodiscard]] QString logo(const QString& key) const {
+        return logoUrl(logos_.value(key));
+    }  // adres obrazka; pusty = nie ma logo
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
     [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;

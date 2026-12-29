@@ -7,6 +7,7 @@ Rectangle {
 
     property string title
     property string system
+    property string platformLogo: ""  // zamiast nazwy platformy (8-89); pusty = nazwa
     property string cover
     property string gameId      // animacja okładki (7-12); pusty = bez
     property bool still: false  // widok się przewija albo kafelek jest poza ekranem
@@ -22,6 +23,7 @@ Rectangle {
     border.color: focused ? Theme.focusRing : Theme.surfaceRaised
     border.width: shown.visible ? 0 : frame
     readonly property Item shown: motion.ready ? motion : art
+    readonly property bool logoShown: !named && platformArt.status === Image.Ready
     readonly property real frame: focused ? Math.max(3, width * 0.025) : 1
     scale: focused ? 1.06 : 1.0
     Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
@@ -67,6 +69,7 @@ Rectangle {
         visible: !tile.shown.visible
         anchors.fill: parent
         anchors.margins: tile.width * 0.08
+        anchors.bottomMargin: tile.logoShown ? platform.height + tile.width * 0.08 : anchors.margins
         text: tile.title
         color: Theme.text
         font.family: Theme.bodyFont
@@ -80,17 +83,31 @@ Rectangle {
     }
 
     Rectangle {
+        id: platform
         objectName: "platformBadge"
-        visible: tile.badge && tile.shown.visible && tile.system !== ""
+        visible: tile.system !== "" && (tile.shown.visible ? tile.badge : tile.logoShown)
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: tile.width * 0.05
+        anchors.bottomMargin: tile.logoShown ? tile.frame : tile.width * 0.05
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(Math.max(badgeText.implicitWidth, tile.named ? nameSize.width : 0) + tile.textSize, tile.width * 0.92)
-        height: badgeLines.height + tile.textSize * 0.4
-        radius: tile.textSize * 0.35
+        width: tile.logoShown ? (tile.shown.visible ? tile.shown.paintedWidth : tile.width - 2 * tile.frame)
+               : Math.min(Math.max(badgeText.implicitWidth, tile.named ? nameSize.width : 0) + tile.textSize, tile.width * 0.92)
+        height: tile.logoShown ? tile.width * 0.2 : badgeLines.height + tile.textSize * 0.4
+        radius: tile.logoShown ? 0 : tile.textSize * 0.35
         color: Theme.background
         border.color: Theme.surfaceRaised
-        border.width: 1
+        border.width: tile.logoShown ? 0 : 1
+        Image {
+            id: platformArt
+            objectName: "platformArt"
+            anchors.fill: parent
+            anchors.margins: parent.height * 0.18
+            visible: tile.logoShown
+            source: tile.named ? "" : tile.platformLogo
+            // Od kafelka, nie od paska: przed wczytaniem pasek ma jeszcze rozmiar napisu.
+            sourceSize: Qt.size(Math.ceil(tile.width / 32) * 32, Math.ceil(tile.width * 0.2 / 16) * 16)
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+        }
         TextMetrics {  // szerokość bez zawijania; `implicitWidth` zawiniętego tekstu zależy od szerokości plakietki
             id: nameSize
             text: tile.title
@@ -98,6 +115,7 @@ Rectangle {
         }
         Column {
             id: badgeLines
+            visible: !tile.logoShown
             anchors.centerIn: parent
             width: parent.width - tile.textSize * 0.6
             Text {
@@ -156,7 +174,7 @@ Rectangle {
     }
 
     Text {
-        visible: !tile.shown.visible
+        visible: !tile.shown.visible && !tile.logoShown
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottomMargin: tile.width * 0.06

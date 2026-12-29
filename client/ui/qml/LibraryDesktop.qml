@@ -456,6 +456,7 @@ FocusScope {
             required property bool wide
             required property string logo
             required property string status
+            required property string platformLogo
             width: GridView.view.cellWidth
             height: GridView.view.cellHeight
             CoverTile {
@@ -465,6 +466,7 @@ FocusScope {
                 anchors.centerIn: parent
                 title: parent.title
                 system: parent.system
+                platformLogo: parent.platformLogo
                 cover: parent.wide ? "" : parent.cover
                 gameId: parent.gameId
                 still: grid.moving || parent.y + parent.height <= grid.contentY || parent.y >= grid.contentY + grid.height
