@@ -1160,7 +1160,7 @@ json::value to_value(const WebLinkInfo& v) {
 LibraryRoot read_library_root(const json::value& v, const std::string& ptr) {
     Scope o(v, ptr,
             {"id", "kind", "path", "label", "system_hint", "io_threads", "scan_interval_h", "files", "games",
-             "systems", "unknown", "last_scan_at"});
+             "files_missing", "systems", "unknown", "last_scan_at"});
     LibraryRoot out;
     out.id = o->id("id");
     out.kind = o->enum_of<LibraryRootKind>("kind");
@@ -1171,6 +1171,7 @@ LibraryRoot read_library_root(const json::value& v, const std::string& ptr) {
     out.scan_interval_h = o->small_int_opt("scan_interval_h", 1, 168);
     out.files = o->small_int("files", 0, 2'000'000'000);
     out.games = o->small_int("games", 0, 2'000'000'000);
+    out.files_missing = o->small_int_opt("files_missing", 0, 2'000'000'000).value_or(0);
     const auto system_id = [](const json::value& e, const std::string& p) {
         if (!e.is_string() || !valid_system_id(std::string_view(e.get_string()))) {
             invalid(p, "oczekiwano identyfikatora systemu");
@@ -1199,6 +1200,7 @@ json::value to_value(const LibraryRoot& v) {
                    {"io_threads", v.io_threads},
                    {"files", v.files},
                    {"games", v.games},
+                   {"files_missing", v.files_missing},
                    {"systems", json::array(v.systems.begin(), v.systems.end())},
                    {"unknown", json::array(v.unknown.begin(), v.unknown.end())},
                    {"last_scan_at", opt_value(v.last_scan_at)}};

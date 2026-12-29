@@ -213,6 +213,7 @@ public:
     // `kind` = "gog" albo "roms"; `path` = ścieżka na dysku serwera.
     Q_INVOKABLE void addRoot(const QString& kind, const QString& path);
     Q_INVOKABLE void scanRoot(qint64 rootId);
+    Q_INVOKABLE void forgetMissing(qint64 rootId);
     Q_INVOKABLE void deleteRoot(qint64 rootId);
     // Przejęcie archiwum GogGui z korzenia `gog` (5b-2).
 

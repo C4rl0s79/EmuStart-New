@@ -1079,6 +1079,8 @@ struct Server::Impl {
         const std::string only = target.starts_with(emu::kSystemScanTarget)
                                      ? target.substr(emu::kSystemScanTarget.size())
                                      : std::string();
+        const bool forget = target.starts_with(emu::kForgetMissingTarget);
+        const std::string root = forget ? target.substr(emu::kForgetMissingTarget.size()) : target;
         std::vector<std::pair<std::int64_t, std::string>> roots;
         {
             auto st = db.prepare("SELECT id, path FROM library_roots WHERE kind = 'roms' ORDER BY id");
@@ -1090,7 +1092,7 @@ struct Server::Impl {
                 if (!row || !*row) {
                     break;
                 }
-                if (target.empty() || !only.empty() || target == std::to_string(st->column_int(0))) {
+                if (target.empty() || !only.empty() || root == std::to_string(st->column_int(0))) {
                     roots.emplace_back(st->column_int(0), st->column_text(1));
                 }
             }
@@ -1140,7 +1142,7 @@ struct Server::Impl {
                 app::DbLock::relocked(
                     [&] { std::ignore = c.set_progress(n, n < before ? before : 0, "scan"); });
             },
-            [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); }, only);
+            [](const std::function<void()>& fn) { app::DbLock::unlocked(fn); }, only, forget);
         if (!res) {
             std::cerr << "es-server: " << res.error() << '\n';  // reszta folderów i tak się przeskanuje
             failed = true;

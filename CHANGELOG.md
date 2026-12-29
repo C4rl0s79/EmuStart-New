@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-98 — Skan folderów z grami niczego sam nie usuwa
+
+Gdy folder z grami był chwilowo pusty, na przykład przy odłączonym dysku, skan usuwał z listy jego gry razem z wyborami wersji graczy.
+
+- Gra, której plik zniknął, zostaje na liście razem z wybraną wersją i poprawkami. Gdy plik wróci, wszystko działa jak przedtem.
+- Gdy gra ma kilka wersji, domyślnie wybierana jest ta, która ma pliki. Pobieranie wersji bez plików dalej mówi, że brakuje ich na serwerze.
+- Panel pokazuje przy folderze liczbę brakujących plików. Przycisk „USUŃ Z LISTY BRAKUJĄCE GRY” z potwierdzeniem usuwa z listy gry, których plików naprawdę już nie będzie.
+- Plik przeniesiony albo przemianowany w folderze to nadal ta sama gra; wybór gracza przechodzi na nowe miejsce.
+- Plik, który zniknął i wrócił bez zmian, znów można pobrać. Dotąd zostawał oznaczony jako brakujący.
+- Gra złożona z wielu plików nie traci części listy, gdy jednego z jej podfolderów nie dało się odczytać.
+- Bez zmian: pliki na dysku (serwer nigdy ich nie zmienia), rozpoznawanie gier, usuwanie z listy plików, które nie są grami.
+
+Zakres systemowy: usuwanie wersji gier jest w jednym miejscu skanu i obejmuje pełny skan, skan jednego folderu i jednej platformy.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/scanner.py` i `library.py` z EmustartNXT.
+- przeniesione: nic nowego
+- pominięte: usuwanie gier z listy przy każdym skanie
+
+U innych użytkowników: działa tak samo na każdym serwerze; gry usunięte przez wcześniejsze skany wrócą, gdy skan znajdzie ich pliki.
+
 ### Plan: 8-97 — Przerwana aktualizacja gry nie psuje plików
 
 Gdy podmiana plików zatrzymała się w połowie, bo plik był zajęty, następna próba zaczynała pobieranie od nowa, nie pamiętając o poprzedniej. Gdy i ona się przerwała, po restarcie program mógł wstawić niepełny plik i uznać grę za zaktualizowaną.

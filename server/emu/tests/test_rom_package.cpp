@@ -51,9 +51,10 @@ struct Rom {
         fs::create_directories(p.parent_path());
         std::ofstream(p, std::ios::binary) << body;
     }
-    ScanStats scan() {
-        const auto s =
-            scan_rom_root(db, 1, roms, systems, ++clock, {}, [](const std::function<void()>& fn) { fn(); });
+    ScanStats scan(bool forget_missing = false) {
+        const auto s = scan_rom_root(
+            db, 1, roms, systems, ++clock, {}, [](const std::function<void()>& fn) { fn(); }, {},
+            forget_missing);
         REQUIRE(s.has_value());
         return *s;
     }
@@ -269,13 +270,20 @@ TEST_CASE("6b-10b: brak pliku rom - blad z przerwa, znikniecie, numer wersji nie
     r.file("snes/A (USA).sfc", "a");
     r.scan();
     r.prepare(v);
-    fs::remove(r.roms / "snes" / "A (USA).sfc");
+    fs::rename(r.roms / "snes" / "A (USA).sfc", r.dir / "obok.sfc");
     r.scan();
     CHECK(r.ready(v) == RomReadiness::missing);
     CHECK_FALSE(r.packager.step(v, r.clock, 60s).has_value());
 
-    r.file("snes/B (USA).sfc", "b");
+    // 8-98: plik wrócił (ten sam numer, rozmiar i data) — wersję znów można pobrać.
+    fs::rename(r.dir / "obok.sfc", r.roms / "snes" / "A (USA).sfc");
     r.scan();
+    r.prepare(v);
+    CHECK(r.ready(v) == RomReadiness::ready);
+    fs::remove(r.roms / "snes" / "A (USA).sfc");
+
+    r.file("snes/B (USA).sfc", "b");
+    r.scan(true);
     CHECK(r.number("SELECT id FROM rom_variants") > v);
 }
 

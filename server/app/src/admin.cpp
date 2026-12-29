@@ -738,7 +738,8 @@ AdminResult<api::GogExtrasFolder> AdminService::set_gog_extras_folder(const api:
     return api::GogExtrasFolder{std::move(path)};
 }
 
-AdminResult<api::JobsCreated> AdminService::scan_library_root(Id root_id, std::string_view actor) {
+AdminResult<api::JobsCreated> AdminService::scan_library_root(Id root_id, std::string_view actor,
+                                                              bool forget_missing) {
     const auto all = roots_.list();
     if (!all) {
         return err(ErrorCode::internal);
@@ -751,8 +752,10 @@ AdminResult<api::JobsCreated> AdminService::scan_library_root(Id root_id, std::s
         return err(ErrorCode::validation_failed);
     }
     const UnixMs now = now_();
-    const auto id = jobs_->enqueue(api::ServerJobKind::rom_index, std::to_string(root_id), 0, now, now);
-    if (!id || !audit(actor, "library_root.scan", std::nullopt, std::nullopt, std::to_string(root_id))) {
+    const std::string target = (forget_missing ? "missing:" : "") + std::to_string(root_id);
+    const auto id = jobs_->enqueue(api::ServerJobKind::rom_index, target, 0, now, now);
+    if (!id || !audit(actor, forget_missing ? "library_root.forget_missing" : "library_root.scan",
+                      std::nullopt, std::nullopt, std::to_string(root_id))) {
         return err(ErrorCode::internal);
     }
     return api::JobsCreated{{*id}};

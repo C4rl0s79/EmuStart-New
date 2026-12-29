@@ -288,13 +288,16 @@ public:
                 return;
             for (const auto& x : *r) {
                 const bool gog = x.kind == api::LibraryRootKind::gog;
-                const QString state = QStringLiteral("—");
+                const QString state = x.files_missing > 0
+                                          ? QStringLiteral("brakuje plików: %1").arg(x.files_missing)
+                                          : QStringLiteral("—");
                 out.push_back(QVariantMap{
                     {"id", QVariant::fromValue<qint64>(x.id)},
                     {"kind", qs(std::string(api::to_string(x.kind)))},
                     {"kindText", gog ? QStringLiteral("gry GOG") : QStringLiteral("gry na konsole")},
                     {"path", qs(x.path)},
                     {"files", x.files},
+                    {"missing", x.files_missing},
                     {"games", gog ? QString() : QString::number(x.games)},
                     {"systemsText", gog ? QString() : systems_text(x.systems, x.unknown)},
                     {"stateText", state}});
@@ -1878,6 +1881,11 @@ void AdminState::addRoot(const QString& kind, const QString& path) {
 void AdminState::scanRoot(qint64 rootId) {
     post([c = core_, rootId] { c->act(c->client_->scan_library_root(rootId), {"jobs"}); },
          QStringLiteral("scanRoot:%1").arg(rootId));
+}
+
+void AdminState::forgetMissing(qint64 rootId) {
+    post([c = core_, rootId] { c->act(c->client_->forget_missing(rootId), {"jobs"}); },
+         QStringLiteral("forgetMissing:%1").arg(rootId));
 }
 
 void AdminState::deleteRoot(qint64 rootId) {

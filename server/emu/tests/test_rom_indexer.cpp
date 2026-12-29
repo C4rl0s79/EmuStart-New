@@ -2,6 +2,7 @@
 #include "es/srv/emu/rom_indexer.hpp"
 #include "es/srv/emu/rom_rules.hpp"
 #include "es/srv/emu/runtime_service.hpp"
+#include "es/srv/infra/library_root_store.hpp"
 #include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/migrations.hpp"
 
@@ -152,13 +153,15 @@ TEST_CASE("6b-5: szybki skan - hardlink jednym obiektem, bez czytania plikow i b
     CHECK(s2->objects_changed == 0);
     CHECK(count(db, "SELECT COUNT(*) FROM file_objects WHERE state='changed'") == 1);
 
-    // Zniknięcie plików: gry usunięte z biblioteki, obiekt `missing`.
+    // Zniknięcie plików: obiekt `missing`, gry zostają (8-98) do polecenia administratora.
     fs::remove(t.dir / "mame" / "mslug.zip");
     fs::remove(t.dir / "fbneo" / "mslug.zip");
     const auto s3 = scan_rom_root(db, 1, t.dir, systems, 3000);
     REQUIRE(s3.has_value());
-    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE source='emu' AND deleted=0") == 0);
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE source='emu' AND deleted=0") == 2);
     CHECK(count(db, "SELECT COUNT(*) FROM file_objects WHERE state='missing'") == 1);
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 4000, {}, {}, {}, true).has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE source='emu' AND deleted=0") == 0);
 }
 
 TEST_CASE("7-7c: BIOS konsoli nie jest gra i znika z biblioteki po skanie", "[fast][server][emu]") {
@@ -415,7 +418,10 @@ TEST_CASE("6b-10a: gra z ROM-u u klienta - migawka, delta, znikniecie i powrot",
 
     fs::remove_all(t.dir / "snes");
     scan(3000);
-    CHECK(library.snapshot(0, 10).value().empty());
+    CHECK(library.snapshot(0, 10).value().size() == 1);  // 8-98: brak pliku nie usuwa gry
+    CHECK(library.server_rev().value() == rev);
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 3100, {}, {}, {}, true).has_value());
+    CHECK(library.snapshot(0, 10).value().empty());  // polecenie administratora
     auto delta = library.changes_since(rev, 10).value();
     REQUIRE(delta.size() == 1);
     CHECK(delta[0].key == first[0].key);
@@ -475,7 +481,7 @@ TEST_CASE("8-31: skan jednej platformy nie rusza pozostalych", "[fast][server][e
     fs::remove(t.dir / "nes" / "Zniknie (USA).nes");
     t.file("gba/Nowa (USA).gba");
     t.file("nes/Nowa NES (USA).nes");
-    const auto one = scan_rom_root(db, 1, t.dir, systems, 2000, {}, {}, "gba");
+    const auto one = scan_rom_root(db, 1, t.dir, systems, 2000, {}, {}, "gba", true);
     REQUIRE(one.has_value());
     CHECK(one->paths_seen == 2);  // tylko pliki GBA
     CHECK(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0 AND system_id = 'gba'") == 2);
@@ -485,8 +491,8 @@ TEST_CASE("8-31: skan jednej platformy nie rusza pozostalych", "[fast][server][e
     CHECK(count(db, "SELECT COUNT(*) FROM root_file_paths") == 3);
     CHECK(count(db, "SELECT last_scan_at FROM library_roots WHERE id = 1") == 1000);
 
-    // Pełny skan nadal sprząta wszystko.
-    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 3000).has_value());
+    // Pełny skan z poleceniem administratora obejmuje wszystkie platformy.
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 3000, {}, {}, {}, true).has_value());
     CHECK(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0 AND title LIKE 'Zniknie%'") == 0);
     CHECK(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0") == 3);
 }
@@ -516,10 +522,10 @@ TEST_CASE("8-31: skan platformy po przeniesieniu folderu, wspolne pliki i nieczy
     REQUIRE(scan_rom_root(db, 1, t.dir, systems, 2200).has_value());
     CHECK(rev() > before);
 
-    // Folder zniknął: skan platformy zapomina wersję i ścieżkę.
+    // Folder zniknął: skan platformy zapomina ścieżki, a gra i jej wersje zostają (8-98).
     fs::rename(t.dir / "gba", t.dir / "schowek");
     REQUIRE(scan_rom_root(db, 1, t.dir, systems, 3000, {}, {}, "gba").has_value());
-    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id = 'gba'") == 0);
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id = 'gba'") == 2);
     CHECK(count(db, "SELECT COUNT(*) FROM root_file_paths WHERE rel_path LIKE 'gba/%'") == 0);
 
     // Folder zajęty na wyłączność nie jest pusty: gry i ścieżki zostają, w skanie platformy i pełnym.
@@ -537,6 +543,122 @@ TEST_CASE("8-31: skan platformy po przeniesieniu folderu, wspolne pliki i nieczy
     CHECK(count(db, "SELECT COUNT(*) FROM root_file_paths WHERE rel_path = 'mame/mslug.zip'") == 1);
     REQUIRE(scan_rom_root(db, 1, t.dir, systems, 6000).has_value());
     CHECK(count(db, "SELECT COUNT(*) FROM rom_variants WHERE system_id = 'mame'") == 1);
+}
+
+TEST_CASE("8-98: pusty folder nie usuwa gier ani wyborow, powrot plikow przywraca", "[fast][server][emu]") {
+    const Tree t("es-rom-scan-empty");
+    t.file("snes/Gra (USA).sfc", "u");
+    t.file("snes/Gra (Japan).sfc", "jj");
+    t.file("snes/Inna (USA).sfc", "iii");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'C:/test')").has_value());
+    REQUIRE(db.execute("INSERT INTO users(id, login, pw_hash, role, created_at) "
+                       "VALUES(7, 'gracz', 'h', 'user', 1)")
+                .has_value());
+    const auto scan = [&](std::int64_t now) {
+        REQUIRE(scan_rom_root(db, 1, t.dir, systems, now).has_value());
+    };
+    scan(1000);
+    REQUIRE(db.execute("INSERT INTO user_variant_choice(user_id, game_id, variant_id) SELECT 7, game_id, id "
+                       "FROM rom_variants WHERE name LIKE '%Japan%'")
+                .has_value());
+    const auto game = count(db, "SELECT game_id FROM rom_variants WHERE name LIKE '%Japan%'");
+    const auto japan = count(db, "SELECT id FROM rom_variants WHERE name LIKE '%Japan%'");
+    const auto missing = [&] {
+        return es::srv::infra::LibraryRootStore(db).list().value().at(0).files_missing;
+    };
+    CHECK(missing() == 0);
+
+    // Wersja bez pliku schodzi na koniec i nie jest już domyślna.
+    REQUIRE(db.execute("DELETE FROM user_variant_choice").has_value());
+    REQUIRE(list_game_variants(db, 7, game).value().items.front().id != japan);
+    fs::remove(t.dir / "snes" / "Gra (USA).sfc");
+    scan(2000);
+    CHECK(missing() == 1);
+    CHECK(list_game_variants(db, 7, game).value().items.front().id == japan);
+
+    // Wybór konta zostaje, gdy cały folder zniknie.
+    REQUIRE(db.execute("INSERT INTO user_variant_choice(user_id, game_id, variant_id) SELECT 7, game_id, id "
+                       "FROM rom_variants WHERE name LIKE '%Japan%'")
+                .has_value());
+    const auto before = count(db, "SELECT COUNT(*) FROM rom_variants");
+    fs::rename(t.dir / "snes", t.dir.parent_path() / "es-rom-scan-empty-obok");
+    scan(3000);
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants") == before);
+    CHECK(count(db, "SELECT COUNT(*) FROM games WHERE deleted = 0") == 2);
+    CHECK(count(db, "SELECT variant_id FROM user_variant_choice") == japan);
+    CHECK(missing() == 3);
+
+    fs::rename(t.dir.parent_path() / "es-rom-scan-empty-obok", t.dir / "snes");
+    scan(4000);
+    CHECK(count(db, "SELECT variant_id FROM user_variant_choice") == japan);
+    CHECK(missing() == 1);
+    CHECK(count(db, "SELECT COUNT(*) FROM file_objects WHERE state = 'missing'") == 1);  // reszta do pobrania
+
+    // Zmiana nazwy pliku: ta sama gra, wybór idzie za plikiem.
+    fs::rename(t.dir / "snes" / "Gra (Japan).sfc", t.dir / "snes" / "Gra (Japan) (En).sfc");
+    scan(5000);
+    CHECK(count(db,
+                "SELECT COUNT(*) FROM rom_variants WHERE name LIKE '%Japan%' AND name NOT LIKE "
+                "'%(En)%'") == 0);
+    CHECK(count(db,
+                "SELECT COUNT(*) FROM user_variant_choice c JOIN rom_variants v ON v.id = c.variant_id "
+                "WHERE v.name LIKE '%(En)%'") == 1);
+}
+
+TEST_CASE("8-98: pusty folder platformy ze wspolnymi plikami nie traci wersji", "[fast][server][emu]") {
+    const Tree t("es-rom-scan-shared");
+    t.file("mame/mslug.zip");
+    fs::create_directories(t.dir / "fbneo");
+    fs::create_hard_link(t.dir / "mame" / "mslug.zip", t.dir / "fbneo" / "mslug.zip");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'C:/t')").has_value());
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 1000).has_value());
+    REQUIRE(count(db, "SELECT COUNT(*) FROM rom_variants") == 2);
+    fs::remove(t.dir / "mame" / "mslug.zip");
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 2000).has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants") == 2);
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 3000, {}, {}, {}, true).has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants") == 1);
+}
+
+TEST_CASE("8-98: gra bez pliku nie zaslania kopii z drugiego folderu", "[fast][server][emu]") {
+    const Tree a("es-rom-scan-a");
+    const Tree b("es-rom-scan-b");
+    a.file("snes/Gra (USA).sfc", "u");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'C:/a'), "
+                       "(2, 'roms', 'C:/b')")
+                .has_value());
+    REQUIRE(scan_rom_root(db, 1, a.dir, systems, 1000).has_value());
+    fs::remove(a.dir / "snes" / "Gra (USA).sfc");
+    b.file("snes/Gra (USA).sfc", "uu");
+    REQUIRE(scan_rom_root(db, 1, a.dir, systems, 2000).has_value());
+    REQUIRE(scan_rom_root(db, 2, b.dir, systems, 2000).has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_variants") == 1);
+    CHECK(count(db, "SELECT root_id FROM rom_variants") == 2);
+}
+
+TEST_CASE("8-98: nieczytelny podfolder nie ucina spisu plikow gry", "[fast][server][emu]") {
+    const Tree t("es-rom-scan-partial");
+    t.file("ps3/Gra.ps3/PS3_GAME/PARAM.SFO", "a");
+    t.file("ps3/Gra.ps3/PS3_GAME/USRDIR/EBOOT.BIN", "bb");
+    auto db = fresh_db();
+    const auto systems = catalog();
+    REQUIRE(db.execute("INSERT INTO library_roots(id, kind, path) VALUES(1, 'roms', 'C:/t')").has_value());
+    REQUIRE(scan_rom_root(db, 1, t.dir, systems, 1000).has_value());
+    REQUIRE(count(db, "SELECT COUNT(*) FROM rom_files") == 2);
+    const HANDLE h =
+        CreateFileW((t.dir / "ps3" / "Gra.ps3" / "PS3_GAME" / "USRDIR").c_str(), FILE_LIST_DIRECTORY, 0,
+                    nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    const auto r = scan_rom_root(db, 1, t.dir, systems, 2000);
+    CloseHandle(h);
+    REQUIRE(r.has_value());
+    CHECK(count(db, "SELECT COUNT(*) FROM rom_files") == 2);
 }
 
 // 8-50: zapytanie w złej kolejności przeglądało przy każdej grze całą platformę (18 s, teraz ok. 1 s).

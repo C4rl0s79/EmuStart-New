@@ -24,7 +24,10 @@ DbResult<std::vector<api::LibraryRoot>> LibraryRootStore::list() {
         "v.game_id "
         "WHERE v.root_id = r.id), "
         "(SELECT group_concat(s, ',') FROM (SELECT DISTINCT v.system_id AS s FROM rom_variants v "
-        "WHERE v.root_id = r.id ORDER BY 1)), r.unknown_json "
+        "WHERE v.root_id = r.id ORDER BY 1)), r.unknown_json, "
+        "(SELECT count(*) FROM file_objects o WHERE o.state = 'missing' AND NOT EXISTS "
+        "(SELECT 1 FROM root_file_paths p WHERE p.object_id = o.id) AND EXISTS (SELECT 1 FROM rom_files f "
+        "JOIN rom_variants v ON v.id = f.variant_id WHERE f.object_id = o.id AND v.root_id = r.id)) "
         "FROM library_roots r ORDER BY r.id");
     ES_TRY(s);
     std::vector<api::LibraryRoot> out;
@@ -47,6 +50,7 @@ DbResult<std::vector<api::LibraryRoot>> LibraryRootStore::list() {
         r.last_scan_at = detail::opt_int(*s, 8);
         r.files = static_cast<int>(s->column_int(9));
         r.games = static_cast<int>(s->column_int(10));
+        r.files_missing = static_cast<int>(s->column_int(13));
         if (!s->column_is_null(11)) {
             const std::string list = s->column_text(11);
             for (std::size_t from = 0; from < list.size();) {
@@ -92,7 +96,8 @@ DbResult<RootRemoval> LibraryRootStore::remove(std::int64_t id) {
     auto tx = db_->begin();
     ES_TRY(tx);
     auto s = db_->prepare(
-        "SELECT EXISTS(SELECT 1 FROM root_file_paths p WHERE p.root_id = r.id) "
+        "SELECT EXISTS(SELECT 1 FROM root_file_paths p WHERE p.root_id = r.id) OR "
+        "EXISTS(SELECT 1 FROM rom_variants v WHERE v.root_id = r.id) "
         "FROM library_roots r WHERE r.id = ?1");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, id));

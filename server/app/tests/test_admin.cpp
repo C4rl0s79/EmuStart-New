@@ -327,6 +327,11 @@ TEST_CASE("Panel: korzenie biblioteki - walidacja sciezki, jeden gog, zagniezdze
     CHECK(f.admin.scan_library_root(roms->id, kActor).value() == *scan);
     CHECK(code_of(f.admin.scan_library_root(gog->id, kActor)) == ErrorCode::validation_failed);
     CHECK(code_of(f.admin.scan_library_root(999, kActor)) == ErrorCode::not_found);
+    // 8-98: usuwanie brakujących gier z listy to osobne zadanie z własnym wpisem w dzienniku.
+    const auto forget = f.admin.scan_library_root(roms->id, kActor, true);
+    REQUIRE(forget.has_value());
+    CHECK(*forget != *scan);
+    CHECK(f.audit_count("library_root.forget_missing") == 1);
 
     // Korzeń bez zaindeksowanych plików znika z panelu.
     CHECK(f.admin.delete_library_root(roms->id, kActor).has_value());

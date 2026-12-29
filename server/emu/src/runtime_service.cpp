@@ -116,7 +116,9 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
     auto st = db.prepare(
         "SELECT id, COALESCE(regions_json, '[]'), COALESCE(languages_json, '[]'), COALESCE(tags, 0), "
         "COALESCE(trans_lang, ''), COALESCE(name, ''), COALESCE(discs, 1), COALESCE(size, 0), "
-        "COALESCE(verified, 0), system_id, (SELECT system_id FROM games WHERE id = ?1) "
+        "COALESCE(verified, 0), system_id, (SELECT system_id FROM games WHERE id = ?1), "
+        "EXISTS (SELECT 1 FROM rom_files f WHERE f.variant_id = rom_variants.id AND NOT EXISTS "
+        "(SELECT 1 FROM root_file_paths p WHERE p.object_id = f.object_id)) "
         "FROM rom_variants WHERE game_id IN "
         "(SELECT id FROM games WHERE id = ?1 OR main_id = ?1) ORDER BY id ASC");
     if (!st || !st->bind_int(1, game_id)) {
@@ -127,7 +129,7 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
         api::mask_bit(api::RomVariantTag::pirate) | api::mask_bit(api::RomVariantTag::unlicensed) |
         api::mask_bit(api::RomVariantTag::program) | api::mask_bit(api::RomVariantTag::bad_dump);
     constexpr std::size_t kNone = (std::numeric_limits<std::size_t>::max)();
-    using Score = std::tuple<int, bool, int, int, std::size_t, std::size_t, bool, int, std::int64_t>;
+    using Score = std::tuple<bool, int, bool, int, int, std::size_t, std::size_t, bool, int, std::int64_t>;
     std::vector<std::pair<Score, api::RomVariant>> scored;
     while (true) {
         const auto r = st->step();
@@ -184,8 +186,16 @@ std::expected<std::vector<api::RomVariant>, std::string> ranked_variants(db::Dat
         const int odd_pen = (tags & kOddMask) != 0U ? 1 : 0;
         // Klon z automatu dopiero za zestawem głównym (NXT: domyślny jest rodzic).
         const int alt_pen = (tags & api::mask_bit(api::RomVariantTag::alternate)) != 0U ? 1 : 0;
-        const Score score{odd_pen, system == "mame", trans_pen,          alt_pen,
-                          region,  language,         is_reissue(v.name), -revision_of(v.name),
+        const bool missing = st->column_int(11) != 0;  // wersja bez plików na serwerze na końcu (8-98)
+        const Score score{missing,
+                          odd_pen,
+                          system == "mame",
+                          trans_pen,
+                          alt_pen,
+                          region,
+                          language,
+                          is_reissue(v.name),
+                          -revision_of(v.name),
                           v.id};
         scored.emplace_back(score, std::move(v));
     }

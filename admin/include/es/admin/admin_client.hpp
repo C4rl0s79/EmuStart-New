@@ -83,6 +83,7 @@ public:
     [[nodiscard]] AdminResult<api::LibraryRoot> create_library_root(api::LibraryRootKind kind,
                                                                     std::string path);
     [[nodiscard]] AdminResult<void> scan_library_root(std::int64_t root_id);
+    [[nodiscard]] AdminResult<void> forget_missing(std::int64_t root_id);
     [[nodiscard]] AdminResult<void> delete_library_root(std::int64_t root_id);
     [[nodiscard]] AdminResult<std::string> reload_server();
     [[nodiscard]] AdminResult<api::ServerListen> server_listen();
