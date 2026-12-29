@@ -11,11 +11,13 @@
 #include <QImage>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQuickImageProvider>
 #include <QTemporaryDir>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QtQuickTest/quicktest.h>
 
 #include <atomic>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -321,6 +323,41 @@ public slots:
                 qFatal("EsImageProvider: sama wysokość daje zły rozmiar");
             }
         }
+        // 8-120: wiele grafik naraz, każda właściwa; druga prośba z pamięci, bez pliku; brak pliku = błąd.
+        {
+            QTemporaryDir dir;
+            const auto id = [](int i) { return QString::number(i, 16).rightJustified(64, u'0'); };
+            for (int i = 0; i < 60; ++i) {
+                QImage picture(40, 60, QImage::Format_RGB32);
+                picture.fill(QColor(i * 4, 0, 0));
+                picture.save(dir.filePath(id(i)), "PNG");
+            }
+            EsImageProvider provider(dir.path().toStdWString());
+            const auto load = [&](int from, int count) {
+                std::vector<std::unique_ptr<QQuickImageResponse>> all;
+                for (int i = from; i < from + count; ++i) {
+                    all.emplace_back(provider.requestImageResponse(id(i), QSize(20, 0)));
+                }
+                provider.wait();
+                return all;
+            };
+            for (int round = 0; round < 2; ++round) {
+                const auto all = load(0, 60);
+                for (int i = 0; i < 60; ++i) {
+                    const std::unique_ptr<QQuickTextureFactory> texture(
+                        all[static_cast<std::size_t>(i)]->textureFactory());
+                    const QImage image = texture ? texture->image() : QImage();
+                    if (image.size() != QSize(20, 30) || image.pixelColor(10, 10) != QColor(i * 4, 0, 0)) {
+                        qFatal("EsImageProvider: grafiki wczytane naraz są pomylone albo puste");
+                    }
+                    QFile::remove(dir.filePath(id(i)));
+                }
+            }
+            if (load(999, 1).front()->errorString().isEmpty()) {
+                qFatal("EsImageProvider: brak pliku bez błędu");
+            }
+        }
+
         // Logo platformy (SVG) rysowane w rozmiarze ekranu, nie w swoim małym.
         {
             QTemporaryDir dir;

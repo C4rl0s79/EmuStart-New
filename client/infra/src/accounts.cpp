@@ -233,7 +233,7 @@ db::DbResult<std::optional<fs::path>> copy_choices(db::Database& db, const fs::p
     if (!*known) {
         return std::nullopt;
     }
-    const fs::path file =
+    fs::path file =
         folder / std::format("wybory-{:%Y%m%d-%H%M%S}.sqlite",
                              std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now()));
     const fs::path temp = folder / "wybory.tmp";

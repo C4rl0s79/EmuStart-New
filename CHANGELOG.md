@@ -5,6 +5,35 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-121 — Działająca gra rozpoznana także przez skróconą nazwę folderu
+
+- Klient nie pozwala odinstalować ani podmienić gry, która właśnie działa. Nie rozpoznawał jej, gdy program uruchomiono przez skróconą nazwę folderu Windows (np. `PROGRA~1`).
+- Nazwa programu jest przed porównaniem rozwijana do pełnej.
+- Bez zmian: które gry i kiedy są sprawdzane.
+
+Zakres systemowy: jedna wspólna funkcja, używana we wszystkich dziesięciu miejscach, które pytają, czy gra albo emulator działa.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/goglib.py` z EmustartNXT (nie sprawdza działających programów).
+- przeniesione: nic
+- pominięte: nic
+
+U innych użytkowników: dotyczy zwłaszcza kont z długą nazwą, którym Windows skraca folder tymczasowy.
+
+### Plan: 8-120 — Szybsze wczytywanie grafik
+
+- Zgłoszenie: grafiki w Decku pojawiają się wolniej niż w dawnym programie. Przyczyna: klient odczytywał i rozpakowywał wszystkie grafiki kolejno, na jednym wątku, a po przewinięciu robił to od nowa.
+- Grafiki wczytuje do ośmiu wątków naraz (nie więcej niż połowa rdzeni). Grafika, która zniknęła z ekranu, zanim przyszła na nią kolej, jest pomijana.
+- Ostatnio pokazane grafiki zostają w pamięci (do 256 MB), więc powrót do nich nie czyta dysku.
+- Bez zmian: wygląd, rozmiary i jakość grafik, zasady dla logo SVG, pliki na dysku.
+
+Zakres systemowy: wspólny dostawca grafik, więc zmiana obejmuje Deck, bibliotekę, widok TV, stronę gry, kafelki serii i platform. Panel serwera nie pokazuje grafik gier.
+
+Poprzednie wersje: przeczytane `deck/thumbs.py` z PyLinksDeck (wątki, pamięć 900 kafli, miniatury na dysku).
+- przeniesione: wczytywanie wieloma wątkami i pamięć gotowych grafik
+- pominięte: osobne miniatury na dysku (drugi zestaw plików dla każdego rozmiaru kafla)
+
+U innych użytkowników: działa tak samo; liczba wątków zależy od procesora.
+
 ### Plan: 8-119 — Kopia wyborów gracza przed przyjęciem przywróconej bazy
 
 - Zanim klient przyjmie całość danych od nowa (np. po przywróceniu bazy serwera z kopii), zapisuje wybory gracza do pliku w podfolderze `kopie-wyborow` folderu danych gracza: kolekcje, poprawki serii, własne wybory grafik i wspólne ustawienia. W pliku nie ma haseł, kluczy ani danych urządzenia.
