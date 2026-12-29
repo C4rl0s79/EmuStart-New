@@ -67,8 +67,7 @@
       "inherits": "windows-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "ES_SANITIZE": "address",
-        "ES_BUILD_CLIENT": "OFF"
+        "ES_SANITIZE": "address"
       }
     },
     {

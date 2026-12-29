@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-117 — Sprawdzanie okien klienta i panelu na GitHubie
+
+- Test pamięci (ASan) i analiza kodu (clang-tidy) obejmują też okna klienta i panelu. Dotąd obejmowały serwer, biblioteki i część klienta bez okien.
+- W oknach wyłączonych jest 10 reguł analizy, które na całym ich kodzie dały same fałszywe alarmy albo uwagi o stylu. Pozostałe działają.
+- Bez zmian: program.
+
+Zakres systemowy: oba zadania GitHuba budują teraz cały projekt; wyjątki reguł są w jednym pliku na katalog z oknami.
+
+Poprzednie wersje: przeczytane w EmustartNXT `.github/workflows/lumen.yml`, `.github/workflows/windows.yml`, `lumen/vitest.config.mts` i `lumen/tests/tv.test.ts`.
+- przeniesione: sprawdzanie na GitHubie obejmuje też kod okien
+- pominięte: budowanie i podpisywanie wydań na GitHubie, bo tu robi to osobny skrypt
+
+U innych użytkowników: bez wpływu na program.
+
 ### Plan: 8-116 — Cztery rzadkie błędy klienta
 
 - Kopia gry przerwana zanikiem prądu nie udaje gotowego pliku. Dotyczy eksportu do Batocery i pozostałych kopii gier.

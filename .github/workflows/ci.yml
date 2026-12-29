@@ -84,17 +84,21 @@ jobs:
             preset: ci-windows-msvc
             tests: 'yes'
             tidy: 'no'
+            client: 'OFF'
           # Projekt jest tylko na Windows (decyzja 2026-11-27): ASan z MSVC zastępuje ASan/UBSan z Linuksa.
           - name: ASan
             preset: ci-windows-msvc-asan
             tests: 'yes'
             tidy: 'no'
+            client: 'ON'
           - name: clang-tidy
             preset: ci-windows-tidy
             tests: 'no'
             tidy: 'yes'
+            client: 'ON'
     env:
       PRESET: ${{ matrix.preset }}
+      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -139,8 +143,21 @@ jobs:
           if [ -z "$tidy" ]; then echo "Brak clang-tidy w Visual Studio runnera"; exit 1; fi
           "$tidy" --version
           echo "ES_CLANG_TIDY_EXE=$tidy" >> "$GITHUB_ENV"
+      - name: Qt 6.8 LTS
+        if: ${{ matrix.client == 'ON' }}
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
       - name: Konfiguracja
-        run: cmake --preset "$PRESET" -DES_BUILD_CLIENT=OFF
+        run: cmake --preset "$PRESET" "-DES_BUILD_CLIENT=${{ matrix.client }}" "-DCMAKE_PREFIX_PATH=$QT_ROOT_DIR"
+      # Kod okien dołącza pliki tworzone przez moc.
+      - name: Pliki moc
+        if: ${{ matrix.tidy == 'yes' }}
+        run: cmake --build --preset "$PRESET" --target es_ui_autogen es_admin_ui_autogen
       - name: Build
         if: ${{ matrix.tidy != 'yes' }}
         run: cmake --build --preset "$PRESET"

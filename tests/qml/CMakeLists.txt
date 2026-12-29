@@ -17,6 +17,11 @@ es_apply_sanitizers(es_qml_tests)
 # biblioteki zamiast porażki testu.
 get_target_property(_es_qmake Qt6::qmake IMPORTED_LOCATION)
 get_filename_component(ES_QT_BIN_DIR "${_es_qmake}" DIRECTORY)
+# Z ASan start serwera i okien trwa wielokrotnie dłużej.
+set(_es_qml_timeout 180)
+if(ES_SANITIZE)
+  set(_es_qml_timeout 600)
+endif()
 # Capture QtTest's text file explicitly: on Windows Qt may not forward test output to CTest.
 # Jeden test na plik: razem trwają ok. 100 s, osobno mogą iść równolegle.
 file(GLOB _es_qml_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tst_*.qml")
@@ -31,7 +36,7 @@ foreach(_es_qml_file IN LISTS _es_qml_files)
     LABELS "fast;qml"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${ES_QT_BIN_DIR}"
-    TIMEOUT 120)
+    TIMEOUT ${_es_qml_timeout})
 endforeach()
 
 # Rdzeń klienta (es_ui) przeciw es-server w procesie testu.
@@ -45,4 +50,4 @@ add_test(NAME es_ui.core COMMAND es_ui_core_tests)
 set_tests_properties(es_ui.core PROPERTIES
   LABELS "fast"
   ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${ES_QT_BIN_DIR}"
-  TIMEOUT 180)
+  TIMEOUT ${_es_qml_timeout})
