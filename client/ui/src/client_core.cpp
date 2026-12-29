@@ -1565,9 +1565,9 @@ bool valid_setting(const std::string& k, const std::string& v) {
     const auto number = [&v] { return QString::fromStdString(v).toDouble(); };
     return k == "library.hidden" || k == "library.hide" ||
            (k == "look.art_size" && v.size() <= 8 && number() >= 0.7 && number() <= 2.2) ||
-           ((k == "pads.order" || k == "library.filters") && v.size() <= 64U * 1024U) ||
+           ((k == "pads.order" || k == "library.filters") && v.size() <= std::size_t{64} * 1024) ||
            (k == "library.series_order" && v.size() <= api::kMaxAccountSettingValue) ||
-           ((k == "library.hidden_series" || k == "deck.layout") && v.size() <= 1024U * 1024U) ||
+           ((k == "library.hidden_series" || k == "deck.layout") && v.size() <= std::size_t{1024} * 1024) ||
            std::ranges::any_of(kAllowed, [&](const auto& e) {
                return k == e.first && !v.empty() && std::ranges::find(e.second, v) != e.second.end();
            });
@@ -3329,7 +3329,8 @@ void ClientCore::publishGame(const QString& gameId, const app::GameView& v,
     m.insert(QStringLiteral("extras"), !v.extras            ? QString()
                                        : v.extras_installed ? QStringLiteral("installed")
                                                             : QStringLiteral("available"));
-    m.insert(QStringLiteral("extrasMb"), static_cast<double>((v.extras_bytes + 999'999) / 1'000'000));
+    const auto extras_mb = (v.extras_bytes + 999'999) / 1'000'000;  // w górę do pełnych MB
+    m.insert(QStringLiteral("extrasMb"), static_cast<double>(extras_mb));
     m.insert(QStringLiteral("extrasUrl"),
              v.extras_installed
                  ? QUrl::fromLocalFile(QString::fromStdWString(v.extras_dir.wstring())).toString()
@@ -4364,7 +4365,7 @@ void ClientCore::syncSaves() {
                                  QStringLiteral("Zapisy %1 gier zostały tylko na tym komputerze. Szczegóły "
                                                 "pokażę przy uruchomieniu gry.")
                                      .arg(sent->left));
-            } else if (result->shown) {
+            } else if (result->shown || (!sent && sent.error().code != app::ClientErrc::network)) {
                 emit jobFinished(sent.has_value(),
                                  sent ? QStringLiteral("Zapisy gier są na serwerze.")
                                  : sent.error().code != app::ClientErrc::network

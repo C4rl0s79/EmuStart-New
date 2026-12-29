@@ -9,13 +9,14 @@ using namespace es_cli_test;
 TEST_CASE("DeviceApprovals: admin zatwierdza zgloszenie z klienta, zwykle konto dostaje nullopt",
           "[fast][client]") {
     Fixture f;
-    REQUIRE(f.call(bhttp::verb::post, "users",
-                   R"({"login":"szef","password":")" + kHaslo + R"(","role":"admin"})")
-                .result() == bhttp::status::created);
-    // Urządzenie admina: kod dla konta 2 (szef).
-    auto code =
-        api::parse_enroll_code_created(f.call(bhttp::verb::post, "enroll-codes", R"({"user_id":2})").body())
-            .value();
+    const auto boss = f.call(bhttp::verb::post, "users",
+                             R"({"login":"szef","password":")" + kHaslo + R"(","role":"admin"})");
+    REQUIRE(boss.result() == bhttp::status::created);
+    const auto boss_id = std::to_string(api::parse_admin_user(boss.body()).value().id);
+    // Urządzenie admina: kod dla konta szefa.
+    auto code = api::parse_enroll_code_created(
+                    f.call(bhttp::verb::post, "enroll-codes", R"({"user_id":)" + boss_id + "}").body())
+                    .value();
     auto admin_target = app::parse_enroll_uri(code.enroll_uri).value();
     admin_target.endpoints.front().port = f.port();
     app::EnrollOptions o;

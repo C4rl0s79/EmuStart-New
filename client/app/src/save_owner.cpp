@@ -71,11 +71,12 @@ bool rename_owners(const fs::path& root, const std::string& from, const std::str
     return ok;
 }
 
-db::DbResult<void> remember(db::Database& db, const SaveOwner& owner, const std::string& folder,
-                            const std::string& old) {
+// Powód niepowodzenia; pusty = zapisane.
+std::string remember(db::Database& db, const SaveOwner& owner, const std::string& folder,
+                     const std::string& old) {
     auto tx = db.begin();
     if (!tx) {
-        return std::unexpected(std::move(tx.error()));
+        return "transakcja: " + tx.error().message;
     }
     if (!old.empty()) {
         const auto pair = [&](detail::Bind& s) { s.text(folder).text(old); };
@@ -83,7 +84,7 @@ db::DbResult<void> remember(db::Database& db, const SaveOwner& owner, const std:
              {db::Sql("UPDATE OR REPLACE save_sync SET account = ?1 WHERE account = ?2"),
               db::Sql("UPDATE OR REPLACE save_slot SET account = ?1 WHERE account = ?2")}) {
             if (auto r = detail::write_row(db, sql, pair); !r) {
-                return r;
+                return "zapis: " + r.error().message;
             }
         }
     }
@@ -93,15 +94,32 @@ db::DbResult<void> remember(db::Database& db, const SaveOwner& owner, const std:
             "WHERE key = 'accounts.active'), 1)",
             [&](detail::Bind& s) { s.text(folder); });
         !r) {
-        return r;
+        return "zapis: " + r.error().message;
     }
     if (auto r =
             detail::write_row(db, "INSERT OR REPLACE INTO settings(key, value) VALUES ('save_account', ?1)",
                               [&](detail::Bind& s) { s.text(owner.login); });
         !r) {
-        return r;
+        return "zapis: " + r.error().message;
     }
-    return tx->commit();
+    const auto done = tx->commit();
+    return done ? std::string() : "zapis: " + done.error().message;
+}
+
+// `saves/konto_<login>.przejety`: folder gracza, który przejął stary folder, i dopisek po całym przejęciu.
+constexpr std::string_view kDone = "\ngotowe";
+
+fs::path mark_of(const fs::path& root, const std::string& old) {
+    fs::path mark = root / "saves" / common::path_of(old);
+    mark += ".przejety";
+    return mark;
+}
+
+// Program zniknął w połowie przejęcia: baza wskazuje stary folder, więc dzienniki też muszą.
+void settle(const fs::path& root, const std::string& old) {
+    if (const auto taken = read_text(mark_of(root, old)); taken && !taken->ends_with(kDone)) {
+        rename_owners(root, *taken, old);
+    }
 }
 
 struct Known {
@@ -126,7 +144,7 @@ std::string save_folder(const SaveOwner& owner) {
     return "gracz_" + owner.server_id.substr(0, 16) + "_" + std::to_string(owner.user_id);
 }
 
-ClientResult<std::string> known_save_folder(db::Database& db) {
+ClientResult<std::string> known_save_folder(db::Database& db, const fs::path& root) {
     auto now = known(db);
     if (!now) {
         return std::unexpected(std::move(now.error()));
@@ -134,7 +152,9 @@ ClientResult<std::string> known_save_folder(db::Database& db) {
     if (!now->folder.empty() || now->login.empty()) {
         return std::move(now->folder);
     }
-    return old_folder(std::move(now->login));
+    std::string old = old_folder(std::move(now->login));
+    settle(root, old);
+    return old;
 }
 
 ClientResult<std::string> own_save_folder(db::Database& db, const fs::path& root, const SaveOwner& owner,
@@ -150,53 +170,69 @@ ClientResult<std::string> own_save_folder(db::Database& db, const fs::path& root
     }
     std::string old;
     fs::path copied;
+    fs::path aside;
+    const auto undo = [&](ClientErrc code, std::string why) {
+        std::error_code ec;
+        if (!copied.empty()) {
+            fs::remove_all(copied, ec);  // kopia sprzed chwili; oryginał jest w starym folderze
+        }
+        if (!aside.empty()) {
+            fs::rename(aside, copied, ec);
+        }
+        if (!old.empty()) {
+            rename_owners(root, folder, old);
+        }
+        return fail(code, std::move(why));
+    };
     // Tylko konto, które ten gracz miał tu przed 8-85; po zmianie serwera `save_account` jest pusty.
     if (now->folder.empty() && now->login == owner.login) {
         old = old_folder(owner.login);
         const fs::path from = root / "saves" / common::path_of(old);
-        fs::path mark = from;
-        mark += ".przejety";  // kto przejął stary folder
-        const auto taken = read_text(mark);
+        const auto taken = read_text(mark_of(root, old));
         std::error_code ec;
         const bool there = fs::exists(from, ec);
         if (ec) {
             return fail(ClientErrc::disk, "folder zapisów gier: " + ec.message());
         }
-        if (taken && *taken != folder) {
+        if (taken && *taken != folder && *taken != folder + std::string(kDone)) {
             old.clear();  // gracz innego serwera
         } else if (!may_move) {
+            settle(root, old);
             return old;
-        } else if (there) {
+        } else if (there && (!taken || *taken == folder)) {  // gotowe = kopia jest i ma już nowszy postęp
+            settle(root, old);
             if (stage) {
                 stage("Kopiowanie zapisów gier do folderu gracza");
             }
-            copied = root / "saves" / folder;
-            if (fs::exists(copied, ec)) {  // baza z kopii albo przerwane przejęcie: niczego nie kasować
-                fs::path aside = copied;
-                aside += "." + std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
-                fs::rename(copied, aside, ec);
+            const fs::path to = root / "saves" / folder;
+            if (fs::exists(to, ec)) {  // baza z kopii albo przerwane przejęcie: niczego nie kasować
+                fs::path other = to;
+                other += "." + std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
+                fs::rename(to, other, ec);
+                if (!ec) {
+                    aside = std::move(other);
+                }
             }
-            if (ec || !write_atomic(mark, folder)) {
-                return fail(ClientErrc::disk, "nie mogę przygotować folderu zapisów gracza");
+            if (ec) {
+                return fail(ClientErrc::disk, "nie mogę przygotować folderu zapisów gracza: " + ec.message());
+            }
+            copied = to;
+            if (!write_atomic(mark_of(root, old), folder)) {
+                return undo(ClientErrc::disk, "nie mogę przygotować folderu zapisów gracza");
             }
             if (const auto r = detail::copy_unit(from, copied); !r) {
-                return fail(ClientErrc::disk, r.error());
+                return undo(ClientErrc::disk, r.error());
             }
         }
     }
-    const auto undo = [&](ClientErrc code, std::string why) {
-        std::error_code ec;
-        if (!copied.empty()) {
-            fs::remove_all(copied, ec);  // kopia sprzed chwili; oryginał jest w starym folderze
-            rename_owners(root, folder, old);
-        }
-        return fail(code, std::move(why));
-    };
     if (!old.empty() && !rename_owners(root, old, folder)) {
         return undo(ClientErrc::disk, "nie mogę zmienić właściciela zapisów gier");
     }
-    if (const auto r = remember(db, owner, folder, old); !r) {
-        return undo(ClientErrc::storage, "baza klienta: konto zapisów: " + r.error().message);
+    if (const std::string why = remember(db, owner, folder, old); !why.empty()) {
+        return undo(ClientErrc::storage, "baza klienta: konto zapisów: " + why);
+    }
+    if (!old.empty()) {
+        [[maybe_unused]] const bool marked = write_atomic(mark_of(root, old), folder + std::string(kDone));
     }
     return folder;
 }

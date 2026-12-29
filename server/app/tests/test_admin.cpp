@@ -118,6 +118,15 @@ TEST_CASE("Panel: pierwsze konto administratora i ochrona ostatniego administrat
           ErrorCode::conflict);
 }
 
+TEST_CASE("8-85: numer usunietego konta nie wraca do nowego", "[fast][admin]") {
+    Fixture f;
+    f.add("root", UserRole::admin);
+    const Id gone = f.add("alice", UserRole::user);
+    REQUIRE(f.admin.delete_user(gone, kActor).has_value());
+    f.clock += 5000;
+    CHECK(f.add("bob", UserRole::user) > gone);
+}
+
 TEST_CASE("Panel: steam_id64 unikalny, zmiana roli i hasla", "[fast][admin]") {
     Fixture f;
     f.add("root", UserRole::admin);

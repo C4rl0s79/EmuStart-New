@@ -21,7 +21,8 @@ struct SaveOwner {
 [[nodiscard]] std::string save_folder(const SaveOwner& owner);
 
 // Folder w `saves/` ostatnio znany dla bieżącego gracza; pusty = jeszcze nieznany.
-[[nodiscard]] ClientResult<std::string> known_save_folder(db::Database& db);
+[[nodiscard]] ClientResult<std::string> known_save_folder(db::Database& db,
+                                                          const std::filesystem::path& root);
 
 // Folder potwierdzonego konta. Zapisy sprzed 8-85 (`konto_<login>`) są do niego kopiowane; stary folder
 // zostaje jako kopia i należy do pierwszego gracza, który go przejął. `may_move` = nic z nich teraz nie
