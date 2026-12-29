@@ -395,6 +395,11 @@ ClientResult<RedistResult> GogFinalizer::run_redist(const std::string& dependenc
                            : !exe ? "brak jednego instalatora .exe"
                                   : "brak uruchamiania"));
         write_log(dependency, res.log);
+        if (!args || !exe) {  // rozstrzygnięte: gra nie czeka na tę bibliotekę
+            if (auto r = put(dependency, {kRedistIdx, "redist", "{}", "{}", true, "rejected"}); !r) {
+                return std::unexpected(std::move(r.error()));
+            }
+        }
         return res;
     }
     Step st{kRedistIdx, "redist", json::serialize(json::object{{"exe", common::utf8_of(exe->filename())}}),
@@ -774,13 +779,17 @@ ClientResult<FinalizeResult> GogFinalizer::finalize(const std::string& package_i
 struct GogFinalizer::Before {
     std::set<std::string> known;
     std::map<std::string, std::string> files;  // pusta suma = pliku nie było
+    std::set<std::string> ready;  // kroki plików rozstrzygnięte w próbie, która się nie dokończyła
 
     [[nodiscard]] std::string was(const fs::path& p) const {
         const auto it = files.find(file_key(p));
         return it == files.end() ? std::string{} : it->second;
     }
     // Czy wykonać krok: nowy albo taki, którego plik podmieniła lub skasowała aktualizacja.
-    [[nodiscard]] bool again(const ScriptStep& st, bool done) const {
+    [[nodiscard]] bool again(const ScriptStep& st, bool done, const fs::path& app) const {
+        if (ready.contains(signature(st))) {
+            return false;
+        }
         switch (st.kind) {
             case ScriptStep::Kind::skipped:
                 return false;
@@ -790,7 +799,8 @@ struct GogFinalizer::Before {
             case ScriptStep::Kind::save_to_file:
             case ScriptStep::Kind::read_only: {
                 const std::string old = was(st.target);
-                return !done || (!old.empty() && old != sum_of(st.target));
+                // Poza folderem gry aktualizacja niczego nie podmienia: tam inna treść to zmiana gracza.
+                return !done || (!old.empty() && path_inside(st.target, app) && old != sum_of(st.target));
             }
             default:
                 return !done;
@@ -799,14 +809,15 @@ struct GogFinalizer::Before {
     [[nodiscard]] bool copy(const fs::path& from, const fs::path& to, bool done, const fs::path& app) const {
         const std::string old = was(to);
         const std::string now = sum_of(to);
-        if (now.empty()) {  // nie wraca plik, którego gracz pozbył się przed aktualizacją
-            return !done || !old.empty() || was(from).empty();
+        const bool inside = path_inside(to, app);
+        if (now.empty()) {  // nie wraca plik, którego pozbył się gracz
+            return !done || (inside && !old.empty()) || was(from).empty();
         }
         if (old.empty()) {
-            return !done && path_inside(to, app);
+            return !done && inside;
         }
-        return old != now ||
-               old == was(from);  // podmieniony przez aktualizację albo niezmieniony przez gracza
+        // Podmieniony przez aktualizację (tylko w folderze gry) albo niezmieniony przez gracza.
+        return old != now ? inside : old == was(from);
     }
 };
 
@@ -919,7 +930,7 @@ ClientResult<std::vector<ScriptStep>> GogFinalizer::make_plan(const GogInstallIn
 
 ClientResult<void> GogFinalizer::run_files(const std::string& package_id, const GogInstallInfo& info,
                                            const std::vector<ScriptStep>& plan, std::int64_t& idx,
-                                           const Before* updated, std::vector<RegValue>& hklm,
+                                           Before* updated, std::vector<RegValue>& hklm,
                                            std::vector<RegValue>& hklm_del, std::vector<Step>& sdbs,
                                            FinalizeResult& res) {
     const auto same_value = [](const RegValue& a, const RegValue& b) {
@@ -929,9 +940,30 @@ ClientResult<void> GogFinalizer::run_files(const std::string& package_id, const 
     ScriptFolders f = folders_(info.app);
     f.app = info.app;
     std::error_code ec;
+    const auto settled = [&](const ScriptStep& st) {
+        using K = ScriptStep::Kind;
+        if (updated != nullptr && (st.kind == K::copy || st.kind == K::set_ini ||
+                                   st.kind == K::save_to_file || st.kind == K::read_only)) {
+            updated->ready.insert(signature(st));
+        }
+    };
+    // Atrybuty wracają po zapisie; przy instalacji ustawia je skrypt (attrib +r z poprzedniej gry znika).
+    const auto unlock = [](const fs::path& p) {
+        const DWORD attrs = GetFileAttributesW(p.c_str());
+        if (attrs != INVALID_FILE_ATTRIBUTES) {
+            SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL);
+        }
+        return attrs;
+    };
+    const auto relock = [&](const fs::path& p, DWORD attrs) {
+        if (updated != nullptr && attrs != INVALID_FILE_ATTRIBUTES) {
+            SetFileAttributesW(p.c_str(), attrs);
+        }
+    };
     for (const ScriptStep& st : plan) {
         const bool known = updated != nullptr && updated->known.contains(signature(st));
-        if (updated != nullptr && !updated->again(st, known)) {
+        if (updated != nullptr && !updated->again(st, known, info.app)) {
+            settled(st);
             continue;
         }
         Step row{++idx, "", "{}", "{}", false, "done"};
@@ -987,7 +1019,9 @@ ClientResult<void> GogFinalizer::run_files(const std::string& package_id, const 
                     }
                     const bool fresh = !fs::exists(to, ec);
                     fs::create_directories(to.parent_path(), ec);
+                    const DWORD attrs = unlock(to);
                     fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
+                    relock(to, attrs);
                     if (ec) {
                         return fail(ClientErrc::disk,
                                     "kopia " + common::utf8_of(to) + ": " + common::error_text(ec));
@@ -1035,12 +1069,12 @@ ClientResult<void> GogFinalizer::run_files(const std::string& package_id, const 
                         return fail(ClientErrc::disk, "odczyt " + common::utf8_of(st.target));
                     }
                     content = ini_set(*old, st.section, st.key, st.value);
-                } else if (!fresh) {
-                    SetFileAttributesW(st.target.c_str(),
-                                       FILE_ATTRIBUTE_NORMAL);  // attrib +r z poprzedniej gry
                 }
                 fs::create_directories(st.target.parent_path(), ec);
-                if (!write_all(st.target, content)) {
+                const DWORD attrs = unlock(st.target);
+                const bool written = write_all(st.target, content);
+                relock(st.target, attrs);
+                if (!written) {
                     return fail(ClientErrc::disk, "zapis " + common::utf8_of(st.target));
                 }
                 if (fresh) {
@@ -1145,6 +1179,7 @@ ClientResult<void> GogFinalizer::run_files(const std::string& package_id, const 
         if (auto r = put(package_id, row); !r) {
             return std::unexpected(std::move(r.error()));
         }
+        settled(st);
     }
     return {};
 }
@@ -1155,8 +1190,19 @@ ClientResult<void> GogFinalizer::before_update(const std::string& package_id, co
         return std::unexpected(std::move(all.error()));
     }
     const auto done = std::ranges::find(*all, "done", &Step::kind);
-    if (done == all->end() || done->args_json != "{}") {
-        return {};  // niedokończona zacznie się od nowa; zapamiętany stan starszej wersji zostaje
+    if (done == all->end()) {
+        return {};  // niedokończona zacznie się od nowa
+    }
+    if (done->args_json !=
+        "{}") {  // zapamiętany stan starszej wersji zostaje, ale kroki nowej są do zrobienia
+        boost::system::error_code ec;
+        json::value saved = json::parse(done->args_json, ec);
+        if (!ec && saved.is_object() && saved.get_object().erase("ready") != 0) {
+            Step st = *done;
+            st.args_json = json::serialize(saved);
+            return put(package_id, st);
+        }
+        return {};
     }
     std::vector<AdminOp> admins;
     std::vector<std::string> log;
@@ -1240,6 +1286,13 @@ ClientResult<void> GogFinalizer::catch_up(const std::string& package_id, const G
                 before.files.emplace(path, sum.get_string());
             }
         }
+        if (const auto* ready = o->if_contains("ready"); ready != nullptr && ready->is_array()) {
+            for (const json::value& v : ready->get_array()) {
+                if (v.is_string()) {
+                    before.ready.emplace(v.get_string());
+                }
+            }
+        }
         std::vector<AdminOp> admins;
         auto plan = make_plan(info, admins, res.log);
         if (!plan) {
@@ -1254,6 +1307,13 @@ ClientResult<void> GogFinalizer::catch_up(const std::string& package_id, const G
         std::vector<RegValue> hklm_del;
         std::vector<Step> sdbs;
         if (auto r = run_files(package_id, info, *plan, idx, &before, hklm, hklm_del, sdbs, res); !r) {
+            json::object rest = *o;  // następna próba nie powtarza zrobionych kroków
+            rest["ready"] = json::array(before.ready.begin(), before.ready.end());
+            Step st = *done;
+            st.args_json = json::serialize(rest);
+            if (auto saved_state = put(package_id, st); !saved_state) {
+                return saved_state;
+            }
             return r;
         }
         std::vector<Step> waiting;  // za zgodą Windows: wykona je `finalize`
@@ -1552,6 +1612,9 @@ ClientResult<std::vector<std::string>> GogFinalizer::undo(const std::string& pac
                 log.emplace_back("baza zgodności " + std::string(guid->as_string()) + " została w systemie");
             }
         } else if (st.kind == "hklm") {
+            if (st.state != "done" && st.undo_json == "{}") {
+                continue;  // wiersz sprzed 8-106 bez stanu rejestru: nie wiadomo, czyje są wartości
+            }
             std::vector<RegValue> values;
             if (args.is_array()) {
                 for (const auto& j : args.as_array()) {

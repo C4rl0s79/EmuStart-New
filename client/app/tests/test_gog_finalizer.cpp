@@ -317,6 +317,8 @@ TEST_CASE("GogFinalizer: redist raz na komputer, odmowa UAC do ponowienia, niezn
     r = e.fin.run_redist("gogr:ISI", isi);
     REQUIRE(r.has_value());
     CHECK(r->log.front().find("nieznany redist") != std::string::npos);
+    CHECK(e.db.query_text("SELECT state FROM finalize_steps WHERE package_id = 'gogr:ISI'").value() ==
+          std::optional<std::string>("rejected"));  // 8-118: gra nie zostaje przez to niedokończona
     const fs::path dx = e.dir.path / "klient" / "redist" / "DirectX";
     spit(dx / "dxsetup.exe", "MZ");
     next = RedistOutcome::Kind::rejected;
@@ -526,6 +528,16 @@ TEST_CASE("8-106: awaria w trakcie wpisow HKLM nie gubi poprzednich wartosci", "
     REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
     CHECK(e.imports.empty());  // niczego nie zapisano, więc nie ma o co pytać
 
+    // 8-118: wiersz sprzed 8-106 nie zna stanu rejestru, a taka sama wartość należy do innego programu.
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).value().hklm_pending);
+    REQUIRE(e.db.execute("UPDATE finalize_steps SET undo_json = '{}' WHERE kind = 'hklm'").has_value());
+    value.data = e.app.string();
+    e.allow_uac = true;
+    REQUIRE(e.fin.undo("gog:1001", e.app).has_value());
+    CHECK(e.imports.empty());
+    e.allow_uac = false;
+    value.data = "stara";
+
     REQUIRE(e.fin.finalize("gog:1001", e.info()).value().hklm_pending);
     e.allow_uac = true;
     value.data = e.app.string();  // rejestr zmieniony, a program padł przed oznaczeniem kroku
@@ -534,6 +546,43 @@ TEST_CASE("8-106: awaria w trakcie wpisow HKLM nie gubi poprzednich wartosci", "
     CHECK(std::ranges::any_of(e.imports, [](const std::string& reg) {
         return reg.find("\"Path\"=\"stara\"") != std::string::npos;
     }));
+}
+
+TEST_CASE("8-118: ponowione ustawienia po aktualizacji nie cofaja zmian gracza", "[fast][client][gog]") {
+    Env e;
+    const auto script = [](const std::string& more) {
+        return R"({"actions":[
+  {"install":{"action":"supportData","arguments":{"source":"{app}/cfg","target":"{userdocs}/Gra","type":"folder"}}},
+  {"install":{"action":"supportData","arguments":{"source":"{app}/cfg","target":"{app}/ust","type":"folder"}}})" +
+               more + "]}";
+    };
+    spit(e.app / "goggame-1001.script", script(""));
+    spit(e.app / "cfg" / "a.cfg", "a");
+    REQUIRE(e.fin.finalize("gog:1001", e.info()).has_value());
+    const fs::path docs = e.user.documents / "Gra";
+    spit(docs / "ro.ini", "[Path]\r\nDir=\r\n");
+    REQUIRE(SetFileAttributesW((docs / "ro.ini").c_str(), FILE_ATTRIBUTE_READONLY) != 0);
+
+    REQUIRE(e.fin.before_update("gog:1001", e.info()).has_value());
+    spit(e.app / "cfg" / "a.cfg", "b");
+    spit(e.app / "goggame-1001.script", script(R"(,
+  {"install":{"action":"setIni","arguments":{"filename":"{userdocs}/Gra/ro.ini","section":"Path","keyName":"Dir","keyValue":"C"}}},
+  {"install":{"action":"supportData","arguments":{"source":"{app}/nie_ma.cfg","target":"{app}/x.cfg","type":"file"}}})"));
+    const auto first = e.fin.after_update("gog:1001", e.info());
+    REQUIRE_FALSE(first.has_value());
+    CHECK(first.error().message.find("nie_ma.cfg") !=
+          std::string::npos);  // plik tylko do odczytu nie zatrzymał
+    CHECK(slurp(docs / "ro.ini").find("Dir=C") != std::string::npos);
+    CHECK((GetFileAttributesW((docs / "ro.ini").c_str()) & FILE_ATTRIBUTE_READONLY) != 0);
+    CHECK(slurp(docs / "a.cfg") == "b");
+    CHECK(slurp(e.app / "ust" / "a.cfg") == "b");
+
+    spit(docs / "a.cfg", "gracz");
+    spit(e.app / "ust" / "a.cfg", "gracz");
+    REQUIRE_FALSE(e.fin.after_update("gog:1001", e.info()).has_value());
+    CHECK(slurp(docs / "a.cfg") == "gracz");
+    CHECK(slurp(e.app / "ust" / "a.cfg") == "gracz");
+    SetFileAttributesW((docs / "ro.ini").c_str(), FILE_ATTRIBUTE_NORMAL);  // sprzątanie katalogu testu
 }
 
 TEST_CASE("8-109: po aktualizacji tylko nowe kroki, pliki gracza zostaja, cofniecie calosci",

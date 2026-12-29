@@ -765,6 +765,7 @@ IpcResult<Response> PipeClient::send(Request request, std::chrono::milliseconds 
         return std::unexpected(IpcError{IpcErrc::closed, 0, "serwer rozłączył bez odpowiedzi"});
     }
     if (ec == boost::system::error_code(WAIT_TIMEOUT, boost::system::system_category())) {
+        impl_->pipe.reset();  // spóźniona odpowiedź nie może trafić do następnego pytania
         return std::unexpected(IpcError{IpcErrc::timeout, WAIT_TIMEOUT, "serwer nie odpowiada"});
     }
     if (ec) {

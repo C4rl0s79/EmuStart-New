@@ -810,14 +810,17 @@ ClientResult<api::SaveSlot> SaveSync::known_slot(const std::string& account, con
 }
 
 ClientResult<void> SaveSync::store_slot(const std::string& account, const std::string& key,
-                                        const api::SaveSlot& slot, bool pending) {
+                                        const api::SaveSlot& slot, bool pending, std::int64_t replaces) {
     const auto r = detail::write_row(
         *db_,
-        // Odpowiedź serwera na starszy wybór nie zastępuje nowszego, jeszcze niewysłanego.
+        // Odpowiedź serwera zastępuje wybór, na który odpowiada (`replaces`), nie nowszy, jeszcze niewysłany.
+        // Czas z odpowiedzi się do tego nie nadaje: serwer obcina zegar, który się spieszy.
         "INSERT INTO save_slot(account, game, slot, at, pending) VALUES(?1, ?2, ?3, ?4, ?5) "
         "ON CONFLICT(account, game) DO UPDATE SET slot = excluded.slot, at = excluded.at, "
-        "pending = excluded.pending WHERE save_slot.pending = 0 OR save_slot.at <= excluded.at",
-        [&](detail::Bind& s) { s.text(account).text(key).num(slot.slot).num(slot.at).num(pending); });
+        "pending = excluded.pending WHERE save_slot.pending = 0 OR save_slot.at <= ?6",
+        [&](detail::Bind& s) {
+            s.text(account).text(key).num(slot.slot).num(slot.at).num(pending).num(replaces);
+        });
     return r ? ClientResult<void>{}
              : fail(ClientErrc::storage, "wybrane miejsce na zapisy: " + r.error().message);
 }
@@ -834,7 +837,7 @@ ClientResult<void> SaveSync::send_slot(const std::string& account, const std::st
         return fail(ClientErrc::protocol,
                     "zapisy gry: serwer odpowiedział " + std::to_string(res->result_int()));
     }
-    return store_slot(account, key, *active, false);
+    return store_slot(account, key, *active, false, slot.at);
 }
 
 ClientResult<void> SaveSync::send_slots(const std::string& account) {
@@ -877,7 +880,7 @@ ClientResult<int> SaveSync::active_slot(const std::string& account, const std::s
         [[maybe_unused]] const auto sent = send_slot(account, key, *known);
     } else if (const auto body = get("/api/v1/me/saves/" + key)) {
         if (const auto list = api::parse_save_list(*body); list && list->active != *known) {
-            if (auto r = store_slot(account, key, list->active, false); !r) {
+            if (auto r = store_slot(account, key, list->active, false, known->at); !r) {
                 return std::unexpected(std::move(r.error()));
             }
         }
@@ -899,7 +902,7 @@ ClientResult<void> SaveSync::choose_slot(const std::string& account, const std::
                                  std::chrono::system_clock::now().time_since_epoch())
                                  .count();
     const api::SaveSlot wanted{slot, std::max(now, before->at + 1)};
-    if (auto r = store_slot(account, key, wanted, true); !r) {
+    if (auto r = store_slot(account, key, wanted, true, wanted.at); !r) {
         return r;
     }
     if (!session_->offline()) {

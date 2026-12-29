@@ -164,6 +164,8 @@ TEST_CASE("Pipe 8-114: serwer bez odpowiedzi - klient nie czeka bez konca", "[fa
     release.set_value();
     REQUIRE_FALSE(res.has_value());
     CHECK(res.error().code == IpcErrc::timeout);
+    // 8-118: spóźniona odpowiedź nie trafia do następnego pytania; panel łączy się od nowa.
+    CHECK_FALSE(client->send(get("/api/v1/admin/y")).has_value());
 }
 
 TEST_CASE("Pipe: wyjatek w obsludze daje 500, a stop konczy oczekujace watki", "[fast][admin_ipc]") {
