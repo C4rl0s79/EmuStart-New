@@ -484,6 +484,99 @@ ClientResult<void> GameActions::place_extras(const GameView& game) {
     return installer_->relocate(*game.extras, installed->first.rel_dir);
 }
 
+ClientResult<GogInstallInfo> GameActions::gog_info(const std::string& package_id, const std::string& title) {
+    auto installed = installer_->installed(package_id);
+    if (!installed) {
+        return std::unexpected(std::move(installed.error()));
+    }
+    GogInstallInfo info;
+    info.product_id = package_id.substr(4);
+    info.title = title;
+    info.app = installer_->dir_of(installed->first);
+    if (auto saved = installer_->selection(package_id); saved && *saved) {
+        info.language = (*saved)->primary_language;
+    }
+    if (auto tasks = launcher_->tasks(package_id); tasks && !tasks->empty()) {
+        const LaunchTask& t = tasks->front();  // 5c-42: ta sama reguła domyślna co GRAJ (5c-32)
+        info.exe = t.path;
+        info.arguments = t.arguments;
+        info.working_dir = t.working_dir;
+    }
+    return info;
+}
+
+ClientResult<void> GameActions::fetch_requires(const std::vector<std::string>& deps,
+                                               const InstallOptions& options) {
+    for (const std::string& dep : deps) {
+        auto state = installer_->state_of(dep);
+        if (!state) {
+            return std::unexpected(std::move(state.error()));
+        }
+        if (*state == std::optional<std::string>("installed")) {
+            continue;
+        }
+        if (auto r = installer_->install(dep, "redist/" + dep.substr(dep.find(':') + 1), {}, options); !r) {
+            return r;
+        }
+    }
+    return {};
+}
+
+ClientResult<void> GameActions::before_update(const std::string& package_id, const InstallOptions& options) {
+    if (!package_id.starts_with("gog:")) {
+        return {};
+    }
+    auto index = installer_->index_of(package_id);
+    if (!index) {
+        return std::unexpected(std::move(index.error()));
+    }
+    if (auto r = fetch_requires(index->requires_, options); !r) {
+        return r;
+    }
+    if (auto r = finalizer_->add_requires(package_id, index->requires_); !r) {
+        return r;
+    }
+    auto info = gog_info(package_id, {});
+    return info ? finalizer_->before_update(package_id, *info) : std::unexpected(std::move(info.error()));
+}
+
+void GameActions::after_update(const std::string& package_id) {
+    if (!package_id.starts_with("gog:")) {
+        return;
+    }
+    if (const auto info = gog_info(package_id, {})) {
+        // Błąd jest w dzienniku gry, a krok czeka na GRAJ.
+        [[maybe_unused]] const auto done = finalizer_->after_update(package_id, *info);
+    }
+}
+
+ClientResult<void> GameActions::prepare(const std::string& package_id, const std::string& title,
+                                        const InstallOptions& options) {
+    const auto elevated = elevation_ ? elevation_() : nullptr;  // jedno UAC na wszystko
+    auto index = installer_->index_of(package_id);
+    if (!index) {
+        return std::unexpected(std::move(index.error()));
+    }
+    if (auto r = run_redists(index->requires_, options); !r) {
+        return r;
+    }
+    if (options.stage) {
+        options.stage("Konfiguracja gry");
+    }
+    auto info = gog_info(package_id, title);
+    if (!info) {
+        return std::unexpected(std::move(info.error()));
+    }
+    auto done = finalizer_->finalize(package_id, *info);  // zakończona: tylko czekające kroki
+    if (!done) {
+        return std::unexpected(std::move(done.error()));
+    }
+    if (done->hklm_pending && options.notice) {
+        options.notice("Nie było zgody w oknie Windows: przygotowanie gry nadal czeka.");
+    }
+    return {};
+}
+
 ClientResult<void> GameActions::run_redists(const std::vector<std::string>& deps,
                                             const InstallOptions& options) {
     for (const std::string& dep : deps) {
@@ -530,7 +623,10 @@ ClientResult<void> GameActions::choose_dlcs(const GameView& game, const std::vec
     }
     manifest::Selection selection = saved->value_or(default_selection(*index, languages_));
     selection.dlcs = chosen_selection(*index, {}, dlcs).dlcs;
-    return installer_->reselect(*pkg, selection, options);
+    if (auto r = installer_->reselect(*pkg, selection, options); !r) {
+        return r;
+    }
+    return finalizer_->unfinished(*pkg) ? prepare(*pkg, game.details.title, options) : ClientResult<void>{};
 }
 
 ClientResult<void> GameActions::install(const GameView& game, const InstallOptions& options,
@@ -576,18 +672,8 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
     std::vector<std::string> deps;
     if (gog) {
         deps = index->requires_;
-        for (const std::string& dep : deps) {
-            auto state = installer_->state_of(dep);
-            if (!state) {
-                return std::unexpected(std::move(state.error()));
-            }
-            if (*state == std::optional<std::string>("installed")) {
-                continue;
-            }
-            const std::string redist = "redist/" + dep.substr(dep.find(':') + 1);
-            if (auto r = installer_->install(dep, redist, {}, options); !r) {
-                return r;
-            }
+        if (auto r = fetch_requires(deps, options); !r) {
+            return r;
         }
     }
     if (auto r = installer_->install(*pkg, dir, selection, options); !r) {
@@ -599,20 +685,9 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
     if (auto r = finalizer_->add_requires(*pkg, deps); !r) {
         return r;
     }
-    auto installed = installer_->installed(*pkg);
-    if (!installed) {
-        return std::unexpected(std::move(installed.error()));
-    }
-    GogInstallInfo info;
-    info.product_id = pkg->substr(4);
-    info.title = game.details.title;
-    info.language = selection.primary_language;
-    info.app = installer_->dir_of(installed->first);
-    if (auto tasks = launcher_->tasks(*pkg); tasks && !tasks->empty()) {
-        const LaunchTask& t = tasks->front();  // 5c-42: ta sama reguła domyślna co GRAJ (5c-32)
-        info.exe = t.path;
-        info.arguments = t.arguments;
-        info.working_dir = t.working_dir;
+    auto info = gog_info(*pkg, game.details.title);
+    if (!info) {
+        return std::unexpected(std::move(info.error()));
     }
     if (auto r = run_redists(deps, options); !r) {
         return r;
@@ -620,7 +695,7 @@ ClientResult<void> GameActions::install(const GameView& game, const InstallOptio
     if (options.stage) {
         options.stage("Konfiguracja gry");
     }
-    auto done = finalizer_->finalize(*pkg, info);
+    auto done = finalizer_->finalize(*pkg, *info);
     if (!done) {
         return std::unexpected(std::move(done.error()));
     }
@@ -650,38 +725,8 @@ ClientResult<void> GameActions::repair(const GameView& game, const InstallOption
     if (!pkg->starts_with("gog:") || game.state != PackageState::installed) {
         return fail(ClientErrc::protocol, "sprawdzić i naprawić można tylko zainstalowaną grę GOG");
     }
-    const auto elevated = elevation_ ? elevation_() : nullptr;  // jedno UAC na całą naprawę
-    auto index = installer_->index_of(*pkg);
-    if (!index) {
-        return std::unexpected(std::move(index.error()));
-    }
-    if (auto r = run_redists(index->requires_, options); !r) {
+    if (auto r = prepare(*pkg, game.details.title, options); !r) {
         return r;
-    }
-    if (options.stage) {
-        options.stage("Konfiguracja gry");
-    }
-    GogInstallInfo info;
-    info.product_id = pkg->substr(4);
-    info.title = game.details.title;
-    if (auto installed = installer_->installed(*pkg)) {
-        info.app = installer_->dir_of(installed->first);
-    }
-    if (auto saved = installer_->selection(*pkg); saved && *saved) {
-        info.language = (*saved)->primary_language;
-    }
-    if (auto tasks = launcher_->tasks(*pkg); tasks && !tasks->empty()) {
-        const LaunchTask& t = tasks->front();
-        info.exe = t.path;
-        info.arguments = t.arguments;
-        info.working_dir = t.working_dir;
-    }
-    auto done = finalizer_->finalize(*pkg, info);  // zakończona finalizacja: tylko czekające wpisy HKLM
-    if (!done) {
-        return std::unexpected(std::move(done.error()));
-    }
-    if (done->hklm_pending && options.notice) {
-        options.notice("Nie było zgody w oknie Windows: przygotowanie gry nadal czeka.");
     }
     if (options.stage) {
         options.stage("Sprawdzanie plików");
@@ -706,7 +751,10 @@ ClientResult<void> GameActions::update(const GameView& game, const InstallOption
     if (!pkg->starts_with("gog:") || game.state != PackageState::installed) {
         return fail(ClientErrc::protocol, "zaktualizować można tylko zainstalowaną grę GOG");
     }
-    return installer_->update(*pkg, options);
+    if (auto r = installer_->update(*pkg, options); !r) {
+        return r;
+    }
+    return finalizer_->unfinished(*pkg) ? prepare(*pkg, game.details.title, options) : ClientResult<void>{};
 }
 
 ClientResult<void> GameActions::choose_task(const GameView& game, const std::string& key) {
@@ -761,9 +809,9 @@ ClientResult<PlayResult> GameActions::play(const GameView& game, const InstallOp
     if (pkg->starts_with("gog:")) {
         if (auto st = finalizer_->state(*pkg); st && *st == std::optional<bool>(true)) {
             const auto elevated = elevation_ ? elevation_() : nullptr;  // jedno UAC na ponowienie kroków
-            GogInstallInfo info;
-            info.product_id = pkg->substr(4);
-            [[maybe_unused]] const auto retried = finalizer_->finalize(*pkg, info);
+            if (const auto info = gog_info(*pkg, game.details.title)) {
+                [[maybe_unused]] const auto retried = finalizer_->finalize(*pkg, *info);
+            }
         }
     }
     auto tasks = launcher_->tasks(*pkg);

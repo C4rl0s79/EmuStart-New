@@ -151,6 +151,12 @@ public:
     // `keep_extras`: extras zostają na dysku w `extras/<install_dir>`, inaczej są usuwane razem z grą.
     [[nodiscard]] ClientResult<void> uninstall(const GameView& game, bool keep_extras = false);
 
+    // Dla `PackageInstaller::set_before_update` i `set_after_update`: biblioteki nowej wersji i ustawienia
+    // gry.
+    [[nodiscard]] ClientResult<void> before_update(const std::string& package_id,
+                                                   const InstallOptions& options);
+    void after_update(const std::string& package_id);
+
     // Sesja podniesienia (5c-23): wołana na początku instalacji i naprawy gry GOG (jedno okno UAC); sesja
     // trwa, dopóki żyje zwrócony obiekt.
     void set_elevation(std::function<std::shared_ptr<void>()> open) { elevation_ = std::move(open); }
@@ -159,6 +165,13 @@ private:
     [[nodiscard]] InstallCost cost_of(const manifest::EsIndex& index, const manifest::Selection& selection,
                                       std::uint64_t extras_bytes);
     [[nodiscard]] ClientResult<void> place_extras(const GameView& game);
+    [[nodiscard]] ClientResult<GogInstallInfo> gog_info(const std::string& package_id,
+                                                        const std::string& title);
+    [[nodiscard]] ClientResult<void> fetch_requires(const std::vector<std::string>& deps,
+                                                    const InstallOptions& options);
+    // Czekające biblioteki i kroki za zgodą Windows.
+    [[nodiscard]] ClientResult<void> prepare(const std::string& package_id, const std::string& title,
+                                             const InstallOptions& options);
     [[nodiscard]] ClientResult<void> run_redists(const std::vector<std::string>& deps,
                                                  const InstallOptions& options);
 

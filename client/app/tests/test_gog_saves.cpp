@@ -302,8 +302,9 @@ TEST_CASE("6c-5: zapis gry GOG idzie na serwer i wchodzi na drugim komputerze", 
 
     // Aktualizacja: zapis zrobiony poza programem trafia do paczki, zanim plik zostanie podmieniony.
     put(second.game() / "save" / "slot.dat", "poza programem");
-    second.installer.set_before_update(
-        [&](const std::string& package) { return second.launcher.keep_gog_saves(package); });
+    second.installer.set_before_update([&](const std::string& package, const app::InstallOptions&) {
+        return second.launcher.keep_gog_saves(package);
+    });
     publish(f, {{"bin/game.exe", {probe}}, {"goggame-7.info", {"{}"}}, {"save/slot.dat", {"nowy fabryczny"}}},
             "2");
     REQUIRE_OK(second.installer.update("gog:7"));

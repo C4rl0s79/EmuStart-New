@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-109 — Ustawienia gry GOG po aktualizacji i zmianie dodatków
+
+- Po aktualizacji gry i po zmianie dodatków program wykonuje nowe kroki przygotowania z nowej wersji: pliki ustawień, wpisy rejestru i kroki administratora. Dotąd wykonywał je tylko przy instalacji.
+- Ustawienia w plikach podmienionych przez aktualizację są wpisywane ponownie.
+- Pliki zmienione albo usunięte przez gracza zostają bez zmian.
+- Biblioteki potrzebne nowej wersji pobierają się przed podmianą plików gry. Gdy się to nie uda, gra zostaje w starej wersji.
+- Aktualizacja w tle nie pokazuje okna zgody Windows. Czekające kroki wykona GRAJ albo „Dokończ przygotowanie”.
+- Odinstalowanie cofa także kroki dodane po aktualizacji.
+- Bez zmian: instalacja gry, zapisy, gry z ROM-ów.
+
+Zakres systemowy: jedno miejsce przed podmianą plików i jedno po niej, wspólne dla aktualizacji na życzenie, aktualizacji w tle i zmiany dodatków; po awarii resztę kończy uruchomienie gry.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/goginstall.py` z EmustartNXT.
+- przeniesione: nic, dodatki z innej wersji gry i aktualizacja były tam niedostępne
+- pominięte: nic
+
+U innych użytkowników: gry zainstalowane wcześniej też to dostają; lista wykonanych kroków powstaje ze starego skryptu tuż przed aktualizacją.
+
 ### Plan: 8-108 — Chowanie do zasobnika także w trybie TV
 
 - Gdy Deck jest włączony, pytanie „Wyjść z EmuStart?” ma przyciski: SCHOWAJ DO ZASOBNIKA, ZAMKNIJ PROGRAM i ANULUJ. Dotąd w trybie TV program dało się tylko zamknąć.

@@ -718,3 +718,38 @@ TEST_CASE("8-107: strona gry pokazuje nowsza wersje i ja instaluje", "[fast][cli
     CHECK(read_file(f.dir.path / "klient/games/Gra/game.exe") == "nowa");
     CHECK_FALSE(c.actions.view(game_id).value().newer);
 }
+
+TEST_CASE("8-109: aktualizacja pobiera nowa biblioteke i wykonuje nowe kroki gry", "[fast][client]") {
+    Fixture f;
+    fs::create_directories(f.dir.path / "klient" / "data");
+    const auto script = [](const std::string& value) {
+        return R"({"actions":[{"install":{"action":"setIni","arguments":{"filename":"{app}\\gra.ini",)"
+               R"("section":"a","keyName":"b","keyValue":")" +
+               value + R"("}}}]})";
+    };
+    publish(f, {{"__redist/MSVC2017/vcredist_x86.exe", {"MZ"}}}, "1", 60'000, "gogr:MSVC2017", "MSVC2017");
+    publish(f, {{"goggame-7.script", {script("1")}}}, "1");
+    const auto game_id = add_game(f, "Gra testowa", std::string("7"));
+    Client c(f);
+    c.installer.set_before_update(
+        [&](const std::string& p, const app::InstallOptions& o) { return c.actions.before_update(p, o); });
+    c.installer.set_after_update([&](const std::string& p) { c.actions.after_update(p); });
+    int runs = 0;
+    c.finalizer.set_redist_runner([&](const fs::path&, const std::wstring&, std::string_view) {
+        ++runs;
+        return app::RedistOutcome{app::RedistOutcome::Kind::done, 0, "atrapa"};
+    });
+    REQUIRE_OK(c.actions.install(c.actions.view(game_id).value()));
+    publish(f, {{"goggame-7.script", {script("2")}}}, "2", 60'000, "gog:7", "Gra", {"gogr:MSVC2017"});
+
+    // W tle: pliki i ustawienia od razu, biblioteka czeka na gracza.
+    REQUIRE_OK(c.installer.update("gog:7"));
+    CHECK(read_file(f.dir.path / "klient/games/Gra/gra.ini").find("b=2") != std::string::npos);
+    CHECK(runs == 0);
+    const auto v = c.actions.view(game_id);
+    REQUIRE_OK(v);
+    CHECK(v->unfinished);
+    REQUIRE_OK(c.actions.update(*v));
+    CHECK(runs == 1);
+    CHECK(c.finalizer.users_of("gogr:MSVC2017", "nikt").value() == 1);
+}

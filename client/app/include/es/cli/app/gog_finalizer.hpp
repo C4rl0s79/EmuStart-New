@@ -87,6 +87,10 @@ public:
     // Już zakończona: tylko ponowienie oczekującego kroku HKLM.
     [[nodiscard]] ClientResult<FinalizeResult> finalize(const std::string& package_id,
                                                         const GogInstallInfo& info);
+    // Aktualizacja i zmiana dodatków (8-109). Przed podmianą plików: zapamiętuje wykonane kroki. Po niej:
+    // wykonuje nowe i cofnięte przez aktualizację, bez okna UAC; te za zgodą Windows czekają na `finalize`.
+    [[nodiscard]] ClientResult<void> before_update(const std::string& package_id, const GogInstallInfo& info);
+    [[nodiscard]] ClientResult<void> after_update(const std::string& package_id, const GogInstallInfo& info);
     // Cofa kroki w odwrotnej kolejności (pliki utworzone przez instalację, HKCU, HKLM jednym UAC); zapisy
     // gracza i foldery `savePath` zostają. Zwraca pakiety zależności zapisane przez `add_requires`.
     [[nodiscard]] ClientResult<std::vector<std::string>> undo(const std::string& package_id,
@@ -124,6 +128,22 @@ private:
     [[nodiscard]] ClientResult<std::vector<Step>> steps(const std::string& package_id);
     [[nodiscard]] ClientResult<void> finalize_into(const std::string& package_id, const GogInstallInfo& info,
                                                    FinalizeResult& res);
+    struct Before;
+    // Kroki ze skryptu gry i `.info`; `admins` = kroki administratora.
+    [[nodiscard]] ClientResult<std::vector<ScriptStep>> make_plan(const GogInstallInfo& info,
+                                                                  std::vector<AdminOp>& admins,
+                                                                  std::vector<std::string>& log);
+    // Kroki bez UAC; HKLM i bazy zgodności tylko zbiera. `updated` = tylko to, czego brak po aktualizacji.
+    [[nodiscard]] ClientResult<void> run_files(const std::string& package_id, const GogInstallInfo& info,
+                                               const std::vector<ScriptStep>& plan, std::int64_t& idx,
+                                               const Before* updated, std::vector<RegValue>& hklm,
+                                               std::vector<RegValue>& hklm_del, std::vector<Step>& sdbs,
+                                               FinalizeResult& res);
+    [[nodiscard]] ClientResult<void> catch_up(const std::string& package_id, const GogInstallInfo& info,
+                                              FinalizeResult& res);
+    [[nodiscard]] Step hklm_row(std::int64_t idx, const std::vector<RegValue>& values) const;
+    [[nodiscard]] Step hklm_del_row(std::int64_t idx, const std::vector<RegValue>& values) const;
+    [[nodiscard]] static Step admin_row(std::int64_t idx, const AdminOp& op);
     [[nodiscard]] ClientResult<void> put(const std::string& package_id, const Step& step);
     // Krok `sdb` (`pending` → `done`/`failed`; odmowa UAC zostawia `pending` i `hklm_pending`).
     [[nodiscard]] ClientResult<void> sdb_step(const std::string& package_id, Step& st, FinalizeResult& res);

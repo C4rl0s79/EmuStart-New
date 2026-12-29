@@ -580,9 +580,6 @@ ClientCore::Services ClientCore::makeServices(db::Database& db) {
                                .close = [this] { emit gameMenuChanged(QString()); },
                                .action = [this] { return game_menu_.exchange(app::GameMenuAction::none); }});
     s.launcher->set_stopping([this] { return stopping_.load(); });
-    s.installer->set_before_update([l = s.launcher.get()](const std::string& package) {
-        return package.starts_with("gog:") ? l->keep_gog_saves(package) : app::ClientResult<void>{};
-    });
     s.launcher->set_gog_saves([] {
         QFile file(QStringLiteral(":/emustart/gog_saves.json"));
         return file.open(QIODevice::ReadOnly) ? file.readAll().toStdString() : std::string();
@@ -626,6 +623,13 @@ ClientCore::Services ClientCore::makeServices(db::Database& db) {
     s.provisioner = std::make_unique<app::RuntimeProvisioner>(*session_, *s.installer, db);
     s.actions = std::make_unique<app::GameActions>(*session_, *s.installer, *s.launcher, *s.finalizer,
                                                    *s.provisioner);
+    s.installer->set_before_update([l = s.launcher.get(), a = s.actions.get()](const std::string& package,
+                                                                               const app::InstallOptions& o) {
+        auto kept = package.starts_with("gog:") ? l->keep_gog_saves(package) : app::ClientResult<void>{};
+        return kept ? a->before_update(package, o) : kept;
+    });
+    s.installer->set_after_update(
+        [a = s.actions.get()](const std::string& package) { a->after_update(package); });
     s.actions->set_elevation([this]() -> std::shared_ptr<void> {
         // Pasek mówi, po co jest okno Windows, zanim zasłoni ekran; potem wraca nazwa zadania.
         emit jobProgress(QStringLiteral("Windows pyta o zgodę na biblioteki i ustawienia gry"), 0, 0,

@@ -123,13 +123,18 @@ public:
 
     // Tuż przed podmianą plików gry przy aktualizacji i zmianie składników; błąd przerywa, stare pliki
     // zostają.
-    void set_before_update(std::function<ClientResult<void>(const std::string& package_id)> f) {
-        before_update_ = std::move(f);
+    using BeforeUpdate =
+        std::function<ClientResult<void>(const std::string& package_id, const InstallOptions& options)>;
+    void set_before_update(BeforeUpdate f) { before_update_ = std::move(f); }
+    // Po udanej podmianie. Po awarii w trakcie nie jest wołane: resztę robi uruchomienie gry.
+    void set_after_update(std::function<void(const std::string& package_id)> f) {
+        after_update_ = std::move(f);
     }
 
 private:
     ClientResult<void> discard(const infra::InstalledPackage& package);
-    std::function<ClientResult<void>(const std::string& package_id)> before_update_;
+    BeforeUpdate before_update_;
+    std::function<void(const std::string& package_id)> after_update_;
     // `chosen`: nowy wybór (zmiana także przy tej samej wersji); nullptr = zapisany wybór, tylko nowa wersja.
     [[nodiscard]] ClientResult<void> install_once(const std::string& package_id, const std::string& rel_dir,
                                                   const manifest::Selection& selection,
