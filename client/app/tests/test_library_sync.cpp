@@ -89,6 +89,25 @@ TEST_CASE("LibrarySync: migawka, delta zmian i usuniec, reset przy obcym rev", "
     CHECK(c.cache.count().value() == 2);
     CHECK_FALSE(c.db.query_text("SELECT value FROM meta WHERE key = 'series_rev'").value().has_value());
 
+    // 8-119: przed przyjęciem całości kopia wyborów gracza; bez niej lokalne dane zostają.
+    {
+        REQUIRE(c.db.execute("UPDATE meta SET value = '1' WHERE key = 'library_rev'").has_value());
+        int copies = 0;
+        bool works = false;
+        app::LibrarySync guarded(c.session, c.cache, [&]() -> app::ClientResult<void> {
+            ++copies;
+            CHECK(c.cache.rev().value() == 1);  // jeszcze przed zmianą
+            return works ? app::ClientResult<void>{}
+                         : std::unexpected(app::ClientError{app::ClientErrc::storage, "pełny dysk"});
+        });
+        CHECK_FALSE(guarded.sync().has_value());
+        CHECK(c.cache.rev().value() == 1);
+        works = true;
+        CHECK(guarded.sync().value() == lib.rev());
+        CHECK(guarded.sync().value() == lib.rev());  // zwykła wymiana kopii nie robi
+        CHECK(copies == 2);
+    }
+
     // `hello` z mniejszym `server_rev` (baza serwera cofnięta) → migawka; równy → nic.
     api::HelloEvent hello;
     hello.server_id = f.server->server_id();

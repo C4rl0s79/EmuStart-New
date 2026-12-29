@@ -60,7 +60,13 @@ ClientResult<std::int64_t> LibrarySync::run(std::optional<std::int64_t> since) {
         }
         // Pierwsza strona migawki zastępuje lokalną kopię (i kasuje `rev`, więc przerwana migawka rusza od
         // nowa).
-        if (auto saved = cache_->apply(*page, first && !since); !saved) {
+        const bool full = first && !since;
+        if (full && before_full_) {
+            if (auto ready = before_full_(); !ready) {
+                return std::unexpected(std::move(ready.error()));
+            }
+        }
+        if (auto saved = cache_->apply(*page, full); !saved) {
             return from_db(saved.error());
         }
         if (!page->next_cursor) {

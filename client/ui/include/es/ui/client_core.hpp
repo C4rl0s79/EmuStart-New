@@ -324,14 +324,17 @@ private:
     // wynik starej przepada (8-36).
     struct Link {
         Link(std::shared_ptr<cli::app::Session> s, db::Database p, db::Database b,
-             const std::filesystem::path& data)
+             const std::filesystem::path& data, const std::filesystem::path& account)
             : session(std::move(s)),
               player_db(std::move(p)),
               back_db(std::move(b)),
               cache(back_db),
-              sync(*session, cache),
+              sync(*session, cache,
+                   [this, folder = account / "kopie-wyborow"] { return copyChoices(back_db, folder); }),
               media(*session, back_db, data / "images"),
               series_art(data / "images", data / "series-art.json") {}
+        static cli::app::ClientResult<void> copyChoices(db::Database& db,
+                                                        const std::filesystem::path& folder);
         std::shared_ptr<cli::app::Session> session;
         std::atomic<bool> closed{false};
         // Zmiany zapisane w bazie do początku wysyłki idą jedną wysyłką.

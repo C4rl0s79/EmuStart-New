@@ -4,6 +4,8 @@
 #include "es/common/path.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <format>
 #include <span>
 #include <system_error>
 #include <tuple>
@@ -218,6 +220,70 @@ db::DbResult<void> restore_art(db::Database& db, const fs::path& folder, const s
         }
     }
     return result;
+}
+
+db::DbResult<std::optional<fs::path>> copy_choices(db::Database& db, const fs::path& folder) {
+    // Bez numerów przerwane pobieranie całości zaczyna się od nowa: kopia sprzed niego już jest.
+    const auto known = db.query_text(
+        "SELECT 1 FROM meta WHERE key IN ('library_rev', 'art_rev', 'series_rev', 'collections_rev') LIMIT "
+        "1");
+    if (!known) {
+        return std::unexpected(known.error());
+    }
+    if (!*known) {
+        return std::nullopt;
+    }
+    const fs::path file =
+        folder / std::format("wybory-{:%Y%m%d-%H%M%S}.sqlite",
+                             std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now()));
+    const fs::path temp = folder / "wybory.tmp";
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    if (!ec) {
+        fs::remove(temp, ec);
+    }
+    if (ec) {
+        return refuse("nie można przygotować kopii wyborów gracza");
+    }
+    {
+        auto attach = db.prepare("ATTACH DATABASE ?1 AS snapshot");
+        if (!attach || !attach->bind_text(1, common::utf8_of(temp)) || !attach->step()) {
+            return refuse("nie można utworzyć kopii wyborów gracza");
+        }
+    }
+    struct Detach {
+        db::Database& db;
+        ~Detach() { std::ignore = db.execute("DETACH DATABASE snapshot"); }
+    };
+    {
+        const Detach detach{db};
+        auto tx = db.begin();
+        if (!tx) {
+            return std::unexpected(std::move(tx.error()));
+        }
+        // Tytuł obok klucza gry, żeby kopię dało się przeczytać bez biblioteki.
+        constexpr db::Sql kCopy[] = {
+            db::Sql("CREATE TABLE snapshot.collections AS SELECT c.*, l.title FROM main.collections c "
+                    "LEFT JOIN main.library l ON l.game_id = c.game"),
+            db::Sql("CREATE TABLE snapshot.series AS SELECT s.*, l.title FROM main.series s "
+                    "LEFT JOIN main.library l ON l.game_id = s.target WHERE s.manual <> 0"),
+            db::Sql("CREATE TABLE snapshot.art_choice AS SELECT a.*, l.title FROM main.art_choice a "
+                    "LEFT JOIN main.library l ON l.game_id = a.target WHERE a.manual = 1"),
+            db::Sql("CREATE TABLE snapshot.settings AS SELECT * FROM main.settings WHERE key LIKE "
+                    "'library.%' OR key LIKE 'look.%' OR key IN ('deck.layout', 'achievements.hardcore', "
+                    "'xenia.full_version')")};
+        if (auto r = run(db, kCopy); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+        if (auto r = tx->commit(); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+    }
+    fs::rename(temp, file, ec);
+    if (ec) {
+        return refuse("nie można zatwierdzić kopii wyborów gracza");
+    }
+    return file;
 }
 
 fs::path AccountStore::folder(std::int64_t id) const {

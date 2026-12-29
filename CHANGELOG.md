@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-119 — Kopia wyborów gracza przed przyjęciem przywróconej bazy
+
+- Zanim klient przyjmie całość danych od nowa (np. po przywróceniu bazy serwera z kopii), zapisuje wybory gracza do pliku w podfolderze `kopie-wyborow` folderu danych gracza: kolekcje, poprawki serii, własne wybory grafik i wspólne ustawienia. W pliku nie ma haseł, kluczy ani danych urządzenia.
+- Gdy kopii nie da się zapisać, klient nie przyjmuje nowych danych: dalej pokazuje dotychczasową listę i podaje powód.
+- Każda kopia ma w nazwie datę i godzinę. Program żadnej nie nadpisuje ani nie usuwa.
+- Ścieżka kopii jest w szczegółach komunikatu diagnostycznego. Przycisku do wczytania kopii na razie nie ma.
+- Przed pobraniem ustawień klient zawsze sprawdza listę gier, żeby kopia powstała, zanim serwer je nadpisze.
+- Bez zmian: treść synchronizacji, zmiany jeszcze niewysłane, zapisy gier.
+
+Zakres systemowy: jedno miejsce, w którym zaczyna się pobieranie całości, obejmuje przywróconą bazę, przycięty dziennik i inną bazę serwera; wszystkie strumienie, które zastępują dane gracza (kolekcje, serie, grafiki, ustawienia).
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/acctbackup.py` z EmustartNXT (kopie kont).
+- przeniesione: przywrócenie zaczyna się od kopii obecnego stanu; data w nazwie pliku
+- pominięte: kopia zapisów gier (mają własne kopie) i limit liczby kopii
+
+U innych użytkowników: działa na każdym komputerze, dla każdego gracza osobno.
+
 ### Plan: 8-118 — Poprawki po przeglądzie kroków 8-106…8-116
 
 - Miejsce na zapisy wybrane na komputerze ze spieszącym się zegarem nie zostaje „niewysłane” i nie nadpisuje potem wyboru z innego urządzenia.
