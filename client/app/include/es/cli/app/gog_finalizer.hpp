@@ -136,7 +136,7 @@ private:
     // Kroki bez UAC; HKLM i bazy zgodności tylko zbiera. `updated` = tylko to, czego brak po aktualizacji.
     [[nodiscard]] ClientResult<void> run_files(const std::string& package_id, const GogInstallInfo& info,
                                                const std::vector<ScriptStep>& plan, std::int64_t& idx,
-                                               const Before* updated, std::vector<RegValue>& hklm,
+                                               Before* updated, std::vector<RegValue>& hklm,
                                                std::vector<RegValue>& hklm_del, std::vector<Step>& sdbs,
                                                FinalizeResult& res);
     [[nodiscard]] ClientResult<void> catch_up(const std::string& package_id, const GogInstallInfo& info,

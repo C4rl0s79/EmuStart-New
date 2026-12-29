@@ -86,13 +86,11 @@ db::DbResult<std::int64_t> PackageStore::begin_job(const std::string& package_id
     if (!row) {
         return std::unexpected(std::move(row.error()));
     }
+    std::optional<std::int64_t> old;
     if (*row) {
-        const std::int64_t id = find->column_int(0);
+        old = find->column_int(0);
         if (digest(find->column_blob(1)) == index_sha256) {
-            return id;
-        }
-        if (auto r = drop_job(id); !r) {
-            return std::unexpected(std::move(r.error()));
+            return *old;
         }
     }
     auto ins = db_->prepare(
@@ -110,6 +108,25 @@ db::DbResult<std::int64_t> PackageStore::begin_job(const std::string& package_id
     const std::int64_t id = ins->column_int(0);
     if (auto done = ins->step(); !done) {
         return std::unexpected(std::move(done.error()));
+    }
+    if (old) {
+        // Pliki pobrane dla poprzedniej wersji dalej należą do tej instalacji (usuwanie, anulowanie).
+        // Ujemne numery: nie są plikami nowego planu, więc niczego nie uznają za gotowe.
+        if (kind == "install") {
+            auto keep = db_->prepare(
+                "INSERT INTO job_files(job_id, file_idx, path, state) SELECT ?1, "
+                "-row_number() OVER (ORDER BY path), path, min(state) FROM job_files WHERE job_id = ?2 "
+                "GROUP BY path");
+            if (!keep || !keep->bind_int(1, id) || !keep->bind_int(2, *old)) {
+                return std::unexpected(bind_error());
+            }
+            if (auto k = run(keep); !k) {
+                return std::unexpected(std::move(k.error()));
+            }
+        }
+        if (auto d = drop_job(*old); !d) {
+            return std::unexpected(std::move(d.error()));
+        }
     }
     return id;
 }
@@ -189,7 +206,8 @@ db::DbResult<std::optional<crypto::Sha256Digest>> PackageStore::done_digest(std:
 }
 
 db::DbResult<std::set<std::int64_t>> PackageStore::done_files(std::int64_t job_id) {
-    auto s = db_->prepare("SELECT file_idx FROM job_files WHERE job_id = ?1 AND state = 'done'");
+    auto s =
+        db_->prepare("SELECT file_idx FROM job_files WHERE job_id = ?1 AND state = 'done' AND file_idx >= 0");
     if (!s || !s->bind_int(1, job_id)) {
         return std::unexpected(bind_error());
     }

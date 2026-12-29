@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-118 — Poprawki po przeglądzie kroków 8-106…8-116
+
+- Miejsce na zapisy wybrane na komputerze ze spieszącym się zegarem nie zostaje „niewysłane” i nie nadpisuje potem wyboru z innego urządzenia.
+- Odinstalowanie gry, przy której odmówiono zgody Windows, nie usuwa z rejestru wpisów innego programu. Dotyczy gier zainstalowanych przed 8-106.
+- Gra z biblioteką, której program nie umie zainstalować, nie jest już stale „niedokończona”.
+- Gdy ustawienia gry po aktualizacji nie wejdą w całości, następna próba nie powtarza zrobionych kroków i nie cofa tego, co gracz zmienił w międzyczasie. Plik tylko do odczytu nie blokuje kroku.
+- Po braku odpowiedzi serwera panel łączy się od nowa. Wcześniej mógł wziąć spóźnioną odpowiedź za odpowiedź na następne pytanie.
+- Usunięcie albo anulowanie przerwanej instalacji usuwa jej pliki także wtedy, gdy na serwerze zmieniła się w tym czasie wersja gry.
+- Bez zmian: wygląd, kolejność kroków instalacji, format wymiany danych.
+
+Zakres systemowy: jedno miejsce zapisujące wybór miejsca na zapisy; wszystkie kroki skryptu GOG działające na plikach; wszystkie zapytania panelu; wszystkie rodzaje pakietów przy zmianie wersji w trakcie instalacji.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/gogadmin.py` i `lumen/engine/emustart/goginstall.py` z EmustartNXT.
+- przeniesione: zapamiętywanie wykonanych kroków, żeby ponowienie ich nie powtarzało
+- pominięte: nic
+
+U innych użytkowników: działa od razu; gry zainstalowane wcześniej nie wymagają naprawy.
+
 ### Plan: 8-117 — Sprawdzanie okien klienta i panelu na GitHubie
 
 - Test pamięci (ASan) i analiza kodu (clang-tidy) obejmują też okna klienta i panelu. Dotąd obejmowały serwer, biblioteki i część klienta bez okien.

@@ -119,7 +119,8 @@ private:
     [[nodiscard]] ClientResult<api::SaveSlot> known_slot(const std::string& account, const std::string& key,
                                                          bool* pending = nullptr);
     [[nodiscard]] ClientResult<void> store_slot(const std::string& account, const std::string& key,
-                                                const api::SaveSlot& slot, bool pending);
+                                                const api::SaveSlot& slot, bool pending,
+                                                std::int64_t replaces);
     [[nodiscard]] ClientResult<void> send_slot(const std::string& account, const std::string& key,
                                                const api::SaveSlot& slot);
     [[nodiscard]] ClientResult<void> send_slots(const std::string& account);

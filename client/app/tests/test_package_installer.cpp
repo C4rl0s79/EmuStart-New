@@ -428,6 +428,27 @@ TEST_CASE("8-106: wznowienie w folderze poczatku i usuniecie przerwanej instalac
     CHECK(read_file(c.game() / "docs" / "readme.txt") == kReadme);
 }
 
+TEST_CASE("8-118: przerwana instalacja po zmianie wersji na serwerze usuwa swoje pliki", "[fast][client]") {
+    Fixture f;
+    publish(f);
+    fs::create_directories(f.dir.path / "klient" / "data");
+    Client c(f);
+    std::atomic<int> chunks{0};
+    app::InstallOptions pause;
+    pause.workers = 1;
+    pause.pause = [&] { return ++chunks > 3; };
+    REQUIRE(c.installer.install("gog:7", "games/Gra", {}, pause).error().code == app::ClientErrc::paused);
+    REQUIRE(fs::exists(c.game() / "bin" / "game.exe"));
+    es_cli_test::publish(
+        f, {{"bin/game.exe", {kPart1, kPart2}, true}, {"nowy.dat", {std::string(5000, 'N')}}}, "2");
+    pause.pause = [] { return true; };
+    REQUIRE(c.installer.install("gog:7", "games/Gra", {}, pause).error().code == app::ClientErrc::paused);
+    REQUIRE(fs::exists(c.game() / "bin" / "game.exe"));
+    REQUIRE_OK(c.installer.uninstall("gog:7"));
+    CHECK_FALSE(fs::exists(c.game() / "bin"));
+    CHECK_FALSE(fs::exists(c.game() / "docs"));
+}
+
 TEST_CASE("8-106: dzialajacy program z folderu gry wstrzymuje odinstalowanie", "[fast][client]") {
     Fixture f;
     publish(f);

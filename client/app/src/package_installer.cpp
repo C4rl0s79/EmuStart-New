@@ -1037,6 +1037,16 @@ ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
     std::vector<std::size_t> todo_idx;
     // Gra była tu przed instalacją (6b-18): anulowanie nie usuwa jej plików, także gdy przerwano sprawdzanie.
     bool had_files = false;
+    auto downloaded = store_.downloaded(package_id);
+    if (!downloaded) {
+        return from_db(downloaded.error());
+    }
+    std::set<std::string> ours;
+    for (const auto& [path, ready] : *downloaded) {
+        if (ready) {
+            ours.insert(path);
+        }
+    }
     std::vector<bool> to_check(plan.add.size(), false);
     std::uint64_t check_bytes = 0;
     for (std::size_t i = 0; i < plan.add.size(); ++i) {
@@ -1046,7 +1056,7 @@ ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
         if (f.has_flag(api::FileFlag::keep) || !fs::exists(file, ec)) {
             continue;
         }
-        had_files = had_files || !done->contains(static_cast<std::int64_t>(i));
+        had_files = had_files || !ours.contains(f.path);
         if (infra::size_of(file) == f.size) {
             to_check[i] = true;
             check_bytes += f.size;
@@ -1064,6 +1074,17 @@ ClientResult<void> PackageInstaller::install_once(const std::string& package_id,
                 fs::remove(file_in(dir, p.target.path), ec);
             }
             parents.push_back(file_in(dir, p.target.path).parent_path());
+        }
+        for (const auto& [path, ready] : *downloaded) {  // pliki wersji, od której zaczęło się pobieranie
+            if (std::ranges::any_of(plan.add, [&](const mf::FilePlan& p) { return p.target.path == path; })) {
+                continue;  // rozstrzygnięte wyżej, razem z `keep`
+            }
+            const fs::path file = ready ? file_in(dir, path) : with_suffix(file_in(dir, path), ".es-part");
+            if ((ready && had_files) || !no_reparse(dir, file)) {
+                continue;
+            }
+            fs::remove(file, ec);
+            parents.push_back(file.parent_path());
         }
         // Puste katalogi po anulowaniu (5c-17), najgłębsze najpierw; niepuste zostają.
         std::ranges::sort(parents, [](const fs::path& a, const fs::path& b) {
