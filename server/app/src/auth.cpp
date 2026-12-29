@@ -160,6 +160,13 @@ AuthResult<Id> AuthService::create_user(std::string_view login, std::string_view
     return *id;
 }
 
+AuthResult<std::string> AuthService::hash_password(std::string_view password) {
+    if (!valid_password(password)) {
+        return std::unexpected(ErrorCode::validation_failed);
+    }
+    return hasher_->hash(password);
+}
+
 AuthResult<void> AuthService::set_password(Id user_id, std::string_view password) {
     if (!valid_password(password)) {
         return std::unexpected(ErrorCode::validation_failed);
@@ -202,6 +209,27 @@ AuthResult<EnrollCode> AuthService::create_enroll_code(Id user_id, std::string_v
     return std::unexpected(ErrorCode::internal);
 }
 
+AuthResult<std::optional<domain::User>> AuthService::verified_user(std::string_view login,
+                                                                   std::string_view password) {
+    ES_DB(found, store_->find_user_by_login(login));
+    if (!found->has_value()) {
+        static_cast<void>(hasher_->verify(dummy_hash_, password));  // stały czas dla nieznanego loginu
+        return std::nullopt;
+    }
+    const auto& [user, pw_hash] = found->value();
+    if (!hasher_->verify(pw_hash, password) || user.disabled()) {
+        return std::nullopt;
+    }
+    // Weryfikacja mogła trwać bez blokady bazy (`UnlockedHasher`): konto mogło zostać w tym czasie
+    // wyłączone, usunięte albo dostać nowe hasło (AUTH-001).
+    ES_DB(again, store_->find_user_by_login(login));
+    if (!again->has_value() || again->value().first.id != user.id || again->value().first.disabled() ||
+        again->value().second != pw_hash) {
+        return std::nullopt;
+    }
+    return again->value().first;
+}
+
 AuthResult<void> AuthService::confirm_password(const Principal& who, std::string_view password,
                                                const Peer& peer) {
     const std::vector<Key> keys = keys_for(peer, who.user.login);
@@ -212,9 +240,11 @@ AuthResult<void> AuthService::confirm_password(const Principal& who, std::string
     if (*is_blocked) {
         return std::unexpected(ErrorCode::rate_limited);
     }
-    ES_DB(found, store_->find_user_by_login(who.user.login));
-    if (!found->has_value() || found->value().first.id != who.user.id ||
-        !hasher_->verify(found->value().second, password)) {
+    const auto user = verified_user(who.user.login, password);
+    if (!user) {
+        return std::unexpected(user.error());
+    }
+    if (!*user || (*user)->id != who.user.id) {
         ES_OK(record_failure(peer, keys));
         return std::unexpected(ErrorCode::forbidden);
     }
@@ -255,24 +285,14 @@ AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& re
         }
         user_id = (*owner)->id;
     } else {
-        ES_DB(found, store_->find_user_by_login(req.login));
-        if (!found->has_value()) {
-            static_cast<void>(
-                hasher_->verify(dummy_hash_, req.password));  // stały czas dla nieznanego loginu
+        const auto user = verified_user(req.login, req.password);
+        if (!user) {
+            return std::unexpected(user.error());
+        }
+        if (!*user) {
             return fail();
         }
-        const auto& [user, pw_hash] = found->value();
-        if (!hasher_->verify(pw_hash, req.password) || user.disabled()) {
-            return fail();
-        }
-        // Weryfikacja mogła trwać bez blokady bazy (`UnlockedHasher`): konto mogło zostać w tym czasie
-        // wyłączone, usunięte albo dostać nowe hasło (AUTH-001: stare hasło nie może dokończyć rejestracji).
-        ES_DB(again, store_->find_user_by_login(req.login));
-        if (!again->has_value() || again->value().first.id != user.id || again->value().first.disabled() ||
-            again->value().second != pw_hash) {
-            return fail();
-        }
-        user_id = user.id;
+        user_id = (*user)->id;
     }
     const UnixMs now = now_();
 

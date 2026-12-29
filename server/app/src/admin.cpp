@@ -149,6 +149,20 @@ AdminResult<api::AdminUser> AdminService::create_user(const api::AdminUserCreate
 AdminResult<api::AdminUser> AdminService::patch_user(Id user_id, const api::AdminUserPatch& req,
                                                      std::string_view actor) {
     const bool loses_admin = (req.role && *req.role != api::UserRole::admin) || req.disabled.value_or(false);
+    // Skrót hasła przed transakcją: zwalnia blokadę bazy, więc wszystkie warunki są sprawdzane dopiero po
+    // nim.
+    std::string pw_hash;
+    if (req.password) {
+        auto hashed = auth_->hash_password(*req.password);
+        if (!hashed) {
+            return err(hashed.error());
+        }
+        pw_hash = std::move(*hashed);
+    }
+    auto tx = accounts_->db().begin();
+    if (!tx) {
+        return err(ErrorCode::internal);
+    }
     const auto last = is_last_admin(user_id);
     if (!last) {
         return err(last.error());
@@ -157,8 +171,8 @@ AdminResult<api::AdminUser> AdminService::patch_user(Id user_id, const api::Admi
         return err(ErrorCode::conflict);
     }
     if (req.password) {
-        if (auto r = auth_->set_password(user_id, *req.password); !r) {
-            return err(r.error());
+        if (auto r = accounts_->set_password(user_id, pw_hash); !r) {
+            return err(db_error(r.error()));
         }
         if (!audit(actor, "user.password", user_id)) {
             return err(ErrorCode::internal);
@@ -187,6 +201,9 @@ AdminResult<api::AdminUser> AdminService::patch_user(Id user_id, const api::Admi
         if (!audit(actor, *req.disabled ? "user.disable" : "user.enable", user_id)) {
             return err(ErrorCode::internal);
         }
+    }
+    if (!tx->commit()) {
+        return err(ErrorCode::internal);
     }
     return user_dto(user_id);
 }

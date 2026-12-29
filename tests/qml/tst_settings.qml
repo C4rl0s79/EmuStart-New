@@ -649,15 +649,30 @@ Item {
             AppState.setPendingDevices([{id: 7, login: "ola", deviceName: "Laptop"},
                                         {id: 8, login: "jan", deviceName: "TV"}])
             var overlay = createTemporaryObject(approvalC, host)
-            tryVerify(function () { return overlay.visible && findChild(overlay, "allow").activeFocus })
+            tryVerify(function () { return overlay.visible && findChild(overlay, "deny").activeFocus })
+            keyClick(Qt.Key_Return)               // wciśnięte, zanim okno się pojawiło: nic nie rozstrzyga
+            compare(AppState.pendingDevices.length, 2)
+            keyClick(Qt.Key_Left)                 // strzałka z biblioteki też nie zostawia ZEZWÓL
+            tryVerify(function () { return !overlay.settling && findChild(overlay, "deny").activeFocus })
             verify(findChild(overlay, "requestText").text.indexOf("Laptop") >= 0)
             keyClick(Qt.Key_Down)                 // nie wychodzi z nakładki
+            verify(findChild(overlay, "deny").activeFocus)
+            keyClick(Qt.Key_Left)
             verify(findChild(overlay, "allow").activeFocus)
+            AppState.setPendingDevices([{id: 7, login: "ola", deviceName: "Laptop"},
+                                        {id: 8, login: "jan", deviceName: "TV"}])  // odświeżenie listy
+            verify(findChild(overlay, "allow").activeFocus && !overlay.settling)
             keyClick(Qt.Key_Right)
             verify(findChild(overlay, "deny").activeFocus)
             keyClick(Qt.Key_Return)               // ODRZUĆ pierwsze → drugie zgłoszenie
             compare(AppState.pendingDevices.length, 1)
             verify(findChild(overlay, "requestText").text.indexOf("TV") >= 0)
+            verify(findChild(overlay, "deny").activeFocus && overlay.settling)  // następne znów od ODRZUĆ
+            Input.keyboards = 1
+            verify(!overlay.visible)              // nie zasłania pisania
+            Input.keyboards = 0
+            verify(overlay.visible)
+            tryVerify(function () { return !overlay.settling })
             keyClick(Qt.Key_Left); keyClick(Qt.Key_Return)
             compare(AppState.pendingDevices.length, 0)
             verify(!overlay.visible)

@@ -322,6 +322,14 @@ TEST_CASE("Auth: zmiana hasla w trakcie weryfikacji odrzuca rejestracje starym h
               .has_value());  // nowe hasło, kod nie zużyty
 }
 
+TEST_CASE("8-100: potwierdzenie haslem sprawdza konto po weryfikacji", "[fast][auth]") {
+    Fixture f;
+    const Principal who{*f.store.find_user(f.alice).value(), {}, 0};
+    CHECK(f.auth.confirm_password(who, kHasloTestowe, kHome).has_value());
+    f.hasher.during_verify = [&] { REQUIRE(f.auth.set_password(f.alice, kZleHaslo).has_value()); };
+    CHECK(code_of(f.auth.confirm_password(who, kHasloTestowe, kHome)) == ErrorCode::forbidden);
+}
+
 TEST_CASE("Auth: sam kod loguje na swoje konto raz, bez loginu i hasla", "[fast][auth]") {
     Fixture f;
     const auto only = [](const std::string& code) { return es::api::EnrollRequest{"", "", "Telefon", code}; };

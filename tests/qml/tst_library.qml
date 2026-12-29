@@ -983,6 +983,22 @@ TestCase {
         compare(win.visibility, Window.Windowed)
     }
 
+    // 8-100: zgoda na urządzenie nad pytaniem o wyjście oddaje sterowanie temu pytaniu.
+    function test_closing_one_window_returns_focus_to_the_other() {
+        win.requestActivate()
+        tryVerify(function () { return win.active })
+        win.exitOpen = true
+        var dialog = findChild(win.contentItem, "exitDialog")
+        tryVerify(function () { return dialog.item && findChild(dialog.item, "dialogConfirm").activeFocus })
+        AppState.setPendingDevices([{id: 7, login: "ola", deviceName: "Laptop"}])
+        tryVerify(function () { return findChild(win.contentItem, "deny").activeFocus })
+        AppState.setPendingDevices([])
+        tryVerify(function () { return dialog.item.activeFocus })
+        key(Qt.Key_Escape)
+        verify(!win.exitOpen)
+        tryVerify(function () { return screen().activeFocus })
+    }
+
     SignalSpy { id: updateSpy; target: AppState; signalName: "installProgramRequested" }
     // 8-1: propozycja nowej wersji raz, w bibliotece; potem z ustawień.
     function test_new_program_version_is_offered_once() {
