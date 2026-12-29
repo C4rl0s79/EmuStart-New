@@ -44,6 +44,13 @@ QString kind_label(const QString& kind) {
 }
 
 QString phase_label(const QString& phase) {
+    // `client_release_check`: „serwer 0.1.9” albo „klient 0.1.9” (events.md §4.7).
+    for (const auto& [key, what] : {std::pair{"serwer ", "serwer"}, {"klient ", "klienta"}}) {
+        if (phase.startsWith(QLatin1String(key))) {
+            return QStringLiteral("znaleziono nową wersję %1, pobieram %2")
+                .arg(phase.mid(qstrlen(key)), QLatin1String(what));
+        }
+    }
     const std::string p = phase.toStdString();
     return QString::fromUtf8(api::job_phase_text(p));
 }
@@ -1083,6 +1090,7 @@ void decorateOneJob(QVariantMap& j, const QHash<QString, QString>& titles) {
         progress = start.isEmpty() ? QStringLiteral("ruszy za chwilę") : QStringLiteral("ruszy ") + start;
     }
     j.insert(QStringLiteral("what"), what);
+    j.insert(QStringLiteral("phaseText"), phase_label(phase));
     j.insert(QStringLiteral("stateText"), state_text);
     j.insert(QStringLiteral("progressText"), progress);
     j.insert(QStringLiteral("note"), AdminState::jobNoteText(j.value(QStringLiteral("error")).toString()));

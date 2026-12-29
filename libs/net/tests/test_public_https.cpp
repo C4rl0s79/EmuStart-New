@@ -405,6 +405,21 @@ TEST_CASE("PublicHttps: limit tresci, plik docelowy i usuniecie przy bledzie", "
     CHECK_FALSE(std::filesystem::exists(file));
 }
 
+TEST_CASE("PublicHttps 8-96: duzy plik zapisywany duzymi porcjami", "[fast][net]") {
+    const Dir dir;
+    const auto tls = material(dir, "a", {"api.test.example"});
+    constexpr std::size_t kSize = std::size_t{1} << 20U;
+    FakeServer server(tls, [](const auto&) { return ok(std::string(kSize, 'x')); });
+    PublicHttpsClient client(options(tls.cert_pem));
+    int parts = 0;
+    PublicRequest r{.url = url("api.test.example", server.port())};
+    r.progress = [&](std::uint64_t, std::uint64_t) { ++parts; };
+    const auto file = dir.path / "duzy.bin";
+    REQUIRE(client.send_to_file(r, file, kSize).has_value());
+    CHECK(std::filesystem::file_size(file) == kSize);
+    CHECK(parts < 512);  // po 512 bajtów było ich 2048
+}
+
 TEST_CASE("PublicHttps 8-5b: cancel przerywa pobieranie i nie wpuszcza nastepnych", "[fast][net]") {
     using namespace std::chrono_literals;
     const Dir dir;
