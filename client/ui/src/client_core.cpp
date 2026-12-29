@@ -984,6 +984,7 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("hidden"), get("library.hidden", ""));
     m.insert(QStringLiteral("hide"), get("library.hide", "beta,demo,prototype,program,pirate,bad_dump"));
     m.insert(QStringLiteral("hiddenSeries"), get("library.hidden_series", ""));
+    m.insert(QStringLiteral("seriesSaved"), get("library.series_saved", ""));
     m.insert(QStringLiteral("seriesOrder"), get("library.series_order", ""));
     m.insert(QStringLiteral("sort"), get("library.sort", "title"));
     m.insert(QStringLiteral("filters"), get("library.filters", ""));
@@ -1567,7 +1568,8 @@ bool valid_setting(const std::string& k, const std::string& v) {
            (k == "look.art_size" && v.size() <= 8 && number() >= 0.7 && number() <= 2.2) ||
            ((k == "pads.order" || k == "library.filters") && v.size() <= std::size_t{64} * 1024) ||
            (k == "library.series_order" && v.size() <= api::kMaxAccountSettingValue) ||
-           ((k == "library.hidden_series" || k == "deck.layout") && v.size() <= std::size_t{1024} * 1024) ||
+           ((k == "library.hidden_series" || k == "library.series_saved" || k == "deck.layout") &&
+            v.size() <= std::size_t{1024} * 1024) ||
            std::ranges::any_of(kAllowed, [&](const auto& e) {
                return k == e.first && !v.empty() && std::ranges::find(e.second, v) != e.second.end();
            });

@@ -74,6 +74,7 @@ qt_add_qml_module(es_ui
     qml/PlayersScreen.qml
     qml/SavesMenu.qml
     qml/ScreenKeyboard.qml
+    qml/SeriesPicker.qml
     qml/SeriesTile.qml
     qml/SettingsScreen.qml
     qml/SmoothWheel.qml

@@ -1126,6 +1126,7 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("library.hidden"), QStringLiteral("hidden")},
             {QStringLiteral("library.hide"), QStringLiteral("hide")},
             {QStringLiteral("library.hidden_series"), QStringLiteral("hiddenSeries")},
+            {QStringLiteral("library.series_saved"), QStringLiteral("seriesSaved")},
             {QStringLiteral("library.series_order"), QStringLiteral("seriesOrder")},
             {QStringLiteral("library.sort"), QStringLiteral("sort")},
             {QStringLiteral("library.filters"), QStringLiteral("filters")},

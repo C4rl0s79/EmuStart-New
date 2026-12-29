@@ -44,7 +44,8 @@ int main(int argc, char* argv[]) {
     bool players = false;  // wybór gracza (6d-1)
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--version") == 0) {
-            std::cout << "es-client " << es::common::kVersion << '\n';
+            std::cout << "es-client " << es::common::kVersion << '\n'
+                      << std::flush;  // zamykanie bibliotek gubiło tekst
             return 0;
         }
         if (std::strcmp(argv[i], "--tv") == 0) {

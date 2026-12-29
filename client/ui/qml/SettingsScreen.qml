@@ -36,11 +36,7 @@ FocusScope {
                                   {key: "program", label: "Programy i narzędzia"}, {key: "pirate", label: "Wersje pirackie i hacki"},
                                   {key: "unlicensed", label: "Gry bez licencji"}, {key: "bad_dump", label: "Uszkodzone kopie"}]
     readonly property var hiddenKinds: (AppState.settings.hide || "").split(",").filter(function (k) { return k !== "" })
-    // Ukryte serie (8-7): kopia robocza otwartej listy, zapis przy zamknięciu. `allSeriesHidden` obejmuje też przyszłe serie.
     property bool choosingSeries: false
-    property var seriesNames: []
-    property var hiddenSeries: ({})
-    property bool allSeriesHidden: false
     readonly property string seriesSetting: AppState.settings.hiddenSeries || ""
     readonly property int hiddenSeriesCount: seriesSetting === "" || seriesSetting === "*" ? 0 : JSON.parse(seriesSetting).length
     property bool choosingLanguages: false
@@ -213,7 +209,7 @@ FocusScope {
         else if (o.key === "deckGroups") deckGroupsRequested()
         else if (o.key === "connection") { if (AppState.phase === "offline") AppState.connectNow() }
         else if (o.key === "copyProblems") { AppState.copyProblems(); copied = true }
-        else if (o.key === "series") openSeries()
+        else if (o.key === "series") choosingSeries = true
         else if (o.key === "kinds") choosingKinds = true
         else if (o.key === "languages") choosingLanguages = true
         else if (o.key === "art") { artStart = o.start; editingArt = true }
@@ -240,30 +236,6 @@ FocusScope {
         AppState.setSetting("library.hidden", AppState.systems.map(function (s) { return s.key })
                             .filter(function (k) { return shown.indexOf(k) < 0 }).join(","))
         choosingSystems = false
-    }
-    function openSeries() {
-        var hidden = {}
-        if (hiddenSeriesCount > 0) JSON.parse(seriesSetting).forEach(function (n) { hidden[n] = true })
-        hiddenSeries = hidden
-        allSeriesHidden = seriesSetting === "*"
-        seriesNames = AppState.library.seriesNames()
-        choosingSeries = true
-    }
-    function toggleSeries(key) {
-        var hidden = {}
-        if (key === "none" || key === "all") { hiddenSeries = hidden; allSeriesHidden = key === "none"; return }
-        var name = key.slice(2)
-        if (allSeriesHidden) seriesNames.forEach(function (n) { hidden[n] = true })
-        else hidden = Object.assign(hidden, hiddenSeries)
-        if (hidden[name]) delete hidden[name]
-        else hidden[name] = true
-        allSeriesHidden = false
-        hiddenSeries = hidden
-    }
-    function saveSeries() {
-        var names = Object.keys(hiddenSeries)
-        AppState.setSetting("library.hidden_series", allSeriesHidden ? "*" : names.length > 0 ? JSON.stringify(names) : "")
-        choosingSeries = false
     }
     function letter(name) {
         var c = name.normalize("NFD").charAt(0).toUpperCase()
@@ -627,18 +599,7 @@ FocusScope {
     Loader {
         anchors.fill: parent
         active: page.choosingSeries
-        sourceComponent: MoreMenu {
-            objectName: "seriesMenu"
-            size: page.size
-            title: "WIDOCZNE SERIE"
-            hints: [{button: "A", label: "Pokaż / ukryj"}, {button: "LT RT", label: "Litera"}, {button: "B", label: "Zapisz i wróć"}]
-            items: [{key: "all", label: "Pokaż wszystkie"}, {key: "none", label: "Ukryj wszystkie"}]
-                .concat(page.seriesNames.map(function (n) {
-                    return {key: "s:" + n, label: n, group: page.letter(n),
-                            value: page.allSeriesHidden || page.hiddenSeries[n] ? "ukryta" : "✓ widoczna"} }))
-            onChosen: (key) => page.toggleSeries(key)
-            onClosed: page.saveSeries()
-        }
+        sourceComponent: SeriesPicker { size: page.size; onClosed: page.choosingSeries = false }
         onLoaded: item.forceActiveFocus()
     }
     Loader {
