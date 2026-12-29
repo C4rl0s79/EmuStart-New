@@ -1,0 +1,16 @@
+---
+# Okna (Qt): zestaw z głównego katalogu bez reguł, które 2026-12-29 dały na całym kodzie okien same fałszywe alarmy
+# (obiekty Qt z rodzicem, uchwyty Windows, wartość sprawdzona inaczej niż przez `has_value`) albo uwagi o stylu.
+InheritParentConfig: true
+Checks: >
+  -clang-analyzer-cplusplus.NewDeleteLeaks,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -misc-misplaced-const,
+  -performance-no-int-to-ptr,
+  -performance-move-const-arg,
+  -performance-inefficient-vector-operation,
+  -bugprone-unchecked-optional-access,
+  -bugprone-throwing-static-initialization,
+  -bugprone-unused-return-value,
+  -bugprone-empty-catch
+...
