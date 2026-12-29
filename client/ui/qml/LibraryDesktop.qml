@@ -57,26 +57,14 @@ FocusScope {
             page.opened(AppState.library.get(row))
     }
 
-    readonly property bool browsing: AppState.navigation.depth === 2
     function choose(row) {
         AppState.navigation.choose(row)
-        if (page.browsing) {
-            page.show(0)
-            grid.forceActiveFocus()
-        }
-    }
-    function back() {
-        if (page.browsing && page.leaveGroup()) return true
-        if (!AppState.navigation.back()) return false
-        sidebar.forceActiveFocus()
-        return true
+        page.show(0)
+        grid.forceActiveFocus()
     }
     Connections {
         target: AppState.navigation
-        function onMoved() {
-            sidebar.currentIndex = AppState.navigation.position
-            if (!page.browsing && !page.platformKey) sidebar.forceActiveFocus()
-        }
+        function onMoved() { sidebar.currentIndex = AppState.navigation.position }
     }
 
     Component.onCompleted: {
@@ -86,22 +74,12 @@ FocusScope {
         if (row >= 0)
             page.show(row)  // 5c-36: przywrócona gra widoczna
         ready = true
-        if (page.browsing) grid.forceActiveFocus()
-        else sidebar.forceActiveFocus()
+        grid.forceActiveFocus()
     }
 
     Rectangle {
-        visible: !page.browsing
-        anchors.fill: parent
-        color: Theme.background
-        z: 2
-        MouseArea { anchors.fill: parent }
-    }
-    Rectangle {
         id: side
-        z: 3
-        width: page.browsing ? 260 : Math.min(page.width, 500)
-        x: page.browsing ? 0 : (page.width - width) / 2
+        width: 260
         anchors.top: parent.top
         anchors.bottom: jobs.top
         color: Theme.surface
@@ -109,12 +87,7 @@ FocusScope {
         Text {
             id: logo
             x: 24; y: 20
-            text: AppState.navigation.depth === 0 ? "EMUSTART" : "‹  " + AppState.navigation.heading
-            MouseArea {
-                anchors.fill: parent
-                enabled: AppState.navigation.depth > 0
-                onClicked: page.back()
-            }
+            text: "EMUSTART"
             color: Theme.accentPixel
             font.family: Theme.displayFont
             font.pixelSize: 28
@@ -207,6 +180,7 @@ FocusScope {
                 required property int index
                 required property string label
                 required property int games
+                required property bool child
                 width: ListView.view.width
                 height: 44
                 color: ListView.isCurrentItem ? Theme.secondary : "transparent"
@@ -214,13 +188,13 @@ FocusScope {
                 border.width: 2
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    x: 24
-                    width: parent.width - 100
+                    x: child ? 44 : 24
+                    width: parent.width - x - 76
                     elide: Text.ElideRight
                     text: label
                     color: Theme.text
                     font.family: Theme.bodyFont
-                    font.pixelSize: 17
+                    font.pixelSize: child ? 16 : 17
                     textFormat: Text.PlainText
                 }
                 Text {
@@ -246,10 +220,9 @@ FocusScope {
 
             Keys.onPressed: (event) => {
                 switch (Input.action(event)) {
-                case "up": decrementCurrentIndex(); AppState.navigation.highlight(currentIndex); break
-                case "down": incrementCurrentIndex(); AppState.navigation.highlight(currentIndex); break
+                case "up": decrementCurrentIndex(); break
+                case "down": incrementCurrentIndex(); break
                 case "right": case "accept": page.choose(currentIndex); break
-                case "back": if (!page.back()) return; break
                 case "options": page.openPlatform(currentIndex); break
                 default: return
                 }
@@ -382,7 +355,7 @@ FocusScope {
 
     EmptyLibrary {
         id: empty
-        visible: page.browsing && AppState.library.count === 0
+        visible: AppState.library.count === 0
         objectName: "emptyLibrary"
         z: 1
         anchors.centerIn: grid
@@ -398,28 +371,26 @@ FocusScope {
         onRemoved: grid.forceActiveFocus()
     }
 
-    // Otwarta seria albo kolekcja; kliknięcie albo Esc = poziom wyżej.
+    // Oglądane miejsce; w serii albo kolekcji kliknięcie albo Esc = poziom wyżej.
     Text {
         id: crumbs
         objectName: "crumbs"
         anchors.left: searchBox.left
         anchors.right: filterButton.right
         anchors.top: chips.bottom
-        anchors.topMargin: visible ? 12 : 0
-        height: visible ? implicitHeight : 0
-        visible: AppState.library.crumbs !== ""
-        text: "‹  " + AppState.library.crumbs
+        anchors.topMargin: 12
+        readonly property bool inside: AppState.library.crumbs !== ""
+        text: (inside ? "‹  " : "") + AppState.navigation.place + (inside ? " › " + AppState.library.crumbs : "")
         elide: Text.ElideLeft
         color: Theme.accentPixel
         font.family: Theme.bodyFont
         font.pixelSize: 18
         textFormat: Text.PlainText
-        MouseArea { anchors.fill: parent; enabled: !AppState.tv; onClicked: { page.leaveGroup(); grid.forceActiveFocus() } }
+        MouseArea { anchors.fill: parent; enabled: crumbs.inside && !AppState.tv; onClicked: { page.leaveGroup(); grid.forceActiveFocus() } }
     }
 
     GridView {
         id: grid
-        visible: page.browsing
         anchors.left: side.right
         anchors.right: parent.right
         anchors.top: crumbs.bottom
@@ -437,7 +408,7 @@ FocusScope {
         readonly property int columns: Math.max(1, Math.floor(width / baseWidth))
         readonly property real coverHeight: 240 * cellWidth / baseWidth
         cellWidth: Math.max(baseWidth, Math.floor(width / columns))
-        cellHeight: Math.round(onlyWide ? (cellWidth - 24) * 9 / 20 + 55 : coverHeight + 24)
+        cellHeight: Math.round(onlyWide ? (cellWidth - 24) * 9 / 20 + 55 : coverHeight + 24 + 46)  // 46 = tytuł gry w dwóch liniach
         model: AppState.library
         keyNavigationEnabled: false
         highlightFollowsCurrentItem: false
@@ -461,9 +432,10 @@ FocusScope {
             height: GridView.view.cellHeight
             CoverTile {
                 visible: !parent.wide
-                height: parent.height - 24
+                y: 12
+                height: parent.height - 24 - 46
                 width: height * 2 / 3
-                anchors.centerIn: parent
+                anchors.horizontalCenter: parent.horizontalCenter
                 title: parent.title
                 system: parent.system
                 platformLogo: parent.platformLogo
@@ -475,6 +447,32 @@ FocusScope {
                 badge: AppState.library.filter.startsWith("grp:")
                 mark: AppState.settings.show === "installed" ? "" : parent.status
                 focused: parent.GridView.isCurrentItem && grid.activeFocus
+            }
+            TextMetrics {  // skrót w środku: na końcu tytułu jest nazwa wydania
+                id: shortTitle
+                font: gameCaption.font
+                text: gameCaption.visible ? title : ""
+                elide: Text.ElideMiddle
+                elideWidth: gameCaption.width * 1.75  // dwie linie, z zapasem na zawijanie całych słów
+            }
+            Text {
+                id: gameCaption
+                objectName: "gameCaption"
+                visible: !parent.wide && !parent.group
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 4
+                x: 8
+                width: parent.width - 16
+                height: 44
+                text: shortTitle.elidedText
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
+                color: parent.GridView.isCurrentItem ? Theme.text : Theme.textMuted
+                font.family: Theme.bodyFont
+                font.pixelSize: 15
+                textFormat: Text.PlainText
             }
             SeriesTile {
                 visible: parent.wide
@@ -525,7 +523,7 @@ FocusScope {
             case "accept": if (AppState.library.count === 0) empty.act(); else page.open(currentIndex); break
             case "zoomOut": page.show(AppState.library.jump(currentIndex, false)); break
             case "zoomIn": page.show(AppState.library.jump(currentIndex, true)); break
-            case "back": if (!page.back()) return; break
+            case "back": if (!page.leaveGroup()) sidebar.forceActiveFocus(); break
             default: return
             }
             event.accepted = true

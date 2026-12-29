@@ -165,6 +165,20 @@ constexpr QLatin1StringView kCollection{"col:"};
 constexpr QLatin1StringView kFavorites{"fav:"};
 constexpr QLatin1StringView kFavoriteName{"ulubione"};
 
+constexpr QLatin1StringView kAll{"Wszystkie"};
+
+// Nazwa kategorii albo platformy o kluczu z menu.
+QString place_label(const QString& key) {
+    static const QHash<QString, QString> names{{QStringLiteral("fam:pc"), QStringLiteral("PC")},
+                                               {QStringLiteral("fam:console"), QStringLiteral("Konsole")},
+                                               {QStringLiteral("fam:computer"), QStringLiteral("Komputery")},
+                                               {QStringLiteral("fam:arcade"), QStringLiteral("Arcade")},
+                                               {QStringLiteral("src:steam"), QStringLiteral("Steam")},
+                                               {QStringLiteral("src:gog"), QStringLiteral("GOG")},
+                                               {QStringLiteral("sys:fbneo"), QStringLiteral("FBNeo")}};
+    return names.value(key, key.mid(4).toUpper());
+}
+
 // Rodzaj platformy (8-21): „fam:console”, „fam:computer”, „fam:arcade”; gry z GOG i Steama to „fam:pc”.
 QString family_key(const api::LibraryItem& g) {
     static const QHash<QString, QString> families = [] {
@@ -272,7 +286,7 @@ void LibraryModel::setGroups(std::shared_ptr<const LibraryGroups> groups) {
             }
         }
     }
-    const bool list = filter_.startsWith(kFavorites) || filter_.startsWith(kCollection);
+    const bool list = filter_ == kFavorites || filter_.startsWith(kCollection);
     if (items_.size() <= kQuick) {
         buildTrees();
         if (list || tree() != nullptr) {
@@ -319,9 +333,8 @@ void LibraryModel::buildSeriesAside() {
         });
 }
 
-// „grp:series” albo „grp:series:fam:pc”: serie z grami jednej kategorii (8-84).
 bool LibraryModel::inSeries() const {
-    return filter_.startsWith(kSeriesKey);
+    return filter_ == kSeriesKey;
 }
 
 const GroupTree* LibraryModel::tree() const {
@@ -591,12 +604,10 @@ QString LibraryModel::crumbs() const {
     return names.join(QStringLiteral(" › "));
 }
 
-QStringList LibraryModel::favoriteGames(const QString& key) const {
+QStringList LibraryModel::favoriteGames() const {
     QStringList out;
-    const QString family = key.sliced(std::min(key.size(), kFavorites.size()));
     for (const api::LibraryItem& g : items_) {
-        if ((family.isEmpty() || family == family_key(g)) &&
-            collections_by_game_.value(qs(g.id)).contains(kFavoriteName)) {
+        if (collections_by_game_.value(qs(g.id)).contains(kFavoriteName)) {
             out.push_back(qs(g.id));
         }
     }
@@ -691,9 +702,8 @@ bool LibraryModel::passes(std::size_t i, const QString& skip) const {
     if (!shown(g)) {
         return false;
     }
-    if (filter_.startsWith(kFavorites)) {
-        if ((filter_.size() > kFavorites.size() && filter_.sliced(kFavorites.size()) != family_key(g)) ||
-            !collections_by_game_.value(qs(g.id)).contains(kFavoriteName)) {
+    if (filter_ == kFavorites) {
+        if (!collections_by_game_.value(qs(g.id)).contains(kFavoriteName)) {
             return false;
         }
     } else if (filter_.startsWith(kCollection)) {
@@ -701,10 +711,6 @@ bool LibraryModel::passes(std::size_t i, const QString& skip) const {
             return false;
         }
     } else if (tree() != nullptr) {
-        if (const QString family = filter_.sliced(std::min(filter_.size(), kSeriesKey.size() + 1));
-            inSeries() && !family.isEmpty() && family != family_key(g)) {
-            return false;
-        }
         if (skip != QStringLiteral("search") && i < members_.size() && members_[i] == 0) {
             return false;
         }
@@ -712,7 +718,7 @@ bool LibraryModel::passes(std::size_t i, const QString& skip) const {
                filter_ != family_key(g)) {
         return false;
     }
-    return matches(i, {genre_, decade_, players_, region_, developer_}, skip);
+    return matches(i, {genre_, decade_, players_, region_, developer_, platform_}, skip);
 }
 
 bool LibraryModel::matches(std::size_t i, const Facets& facets, const QString& skip) const {
@@ -733,6 +739,10 @@ bool LibraryModel::matches(std::size_t i, const Facets& facets, const QString& s
     }
     if (!facets.developer.isEmpty() && skip != QStringLiteral("developer") &&
         g.developer.value_or(std::string()) != facets.developer.toStdString()) {
+        return false;
+    }
+    if (!facets.platform.isEmpty() && skip != QStringLiteral("platform") && facets.platform != item_key(g) &&
+        facets.platform != family_key(g)) {
         return false;
     }
     const QString needle = skip == QStringLiteral("search") ? QString() : search_.trimmed();
@@ -983,12 +993,13 @@ QVariant LibraryModel::tileData(const GroupTree::Tile& tile, int role) const {
     }
 }
 
-std::array<std::pair<QString, QString*>, 5> LibraryModel::facets() {
+std::array<std::pair<QString, QString*>, 6> LibraryModel::facets() {
     return {{{QStringLiteral("genre"), &genre_},
              {QStringLiteral("decade"), &decade_},
              {QStringLiteral("players"), &players_},
              {QStringLiteral("region"), &region_},
-             {QStringLiteral("developer"), &developer_}}};
+             {QStringLiteral("developer"), &developer_},
+             {QStringLiteral("platform"), &platform_}}};
 }
 
 void LibraryModel::loadFacets() {
@@ -1081,15 +1092,22 @@ void LibraryModel::setSort(const QString& sort) {
 }
 
 QString LibraryModel::facetLabel(const QString& name, const QString& key) const {
-    return name == QStringLiteral("genre")     ? genre_label(key)
-           : name == QStringLiteral("decade")  ? key + QStringLiteral("–") + QString::number(key.toInt() + 9)
-           : name == QStringLiteral("players") ? key + QStringLiteral(" i więcej")
-           : name == QStringLiteral("region")  ? region_label(key)
-                                               : key;
+    return name == QStringLiteral("genre")      ? genre_label(key)
+           : name == QStringLiteral("decade")   ? key + QStringLiteral("–") + QString::number(key.toInt() + 9)
+           : name == QStringLiteral("players")  ? key + QStringLiteral(" i więcej")
+           : name == QStringLiteral("region")   ? region_label(key)
+           : name == QStringLiteral("platform") ? place_label(key)
+                                                : key;
 }
 
 QVariantList LibraryModel::facet(const QString& name) const {
     std::map<QString, int> counts;
+    const bool platform = name == QStringLiteral("platform");
+    if (platform &&
+        (filter_.startsWith(QStringLiteral("fam:")) || filter_.startsWith(QStringLiteral("sys:")) ||
+         filter_.startsWith(QStringLiteral("src:")))) {
+        return {};  // miejsce w menu już wybiera platformę
+    }
     for (std::size_t i = 0; i < items_.size(); ++i) {
         if (!passes(i, name)) {
             continue;
@@ -1101,6 +1119,11 @@ QVariantList LibraryModel::facet(const QString& name) const {
         } else if (name == QStringLiteral("decade")) {
             if (const QString d = decade_key(items_[i]); !d.isEmpty()) {
                 ++counts[d];
+            }
+        } else if (platform) {
+            ++counts[item_key(items_[i])];
+            if (const QString family = family_key(items_[i]); !family.isEmpty()) {
+                ++counts[family];
             }
         } else if (name == QStringLiteral("region")) {
             for (const std::string& r : items_[i].regions) {
@@ -1389,15 +1412,15 @@ int SourcesModel::rowCount(const QModelIndex& parent) const {
     return parent.isValid() ? 0 : count();
 }
 
-// Własne loga pozycji menu (8-87): `pc`, a w środku kategorii `pc-all`, `pc-favorites`, `pc-series`.
+// Własne loga pozycji menu (8-87): `pc`, a w środku kategorii `pc-all`.
 QString SourcesModel::picture(const Entry& e) {
     const auto at = e.key.indexOf(QStringLiteral("fam:"));
     const QString family = at < 0 ? QString() : e.key.sliced(at + 4);
-    const QString kind = e.key.startsWith(kFavorites)             ? QStringLiteral("favorites")
-                         : e.key.startsWith(kSeriesKey)           ? QStringLiteral("series")
-                         : e.key == kCollectionsKey               ? QStringLiteral("collections")
-                         : e.label == QStringLiteral("Wszystkie") ? QStringLiteral("all")
-                                                                  : QString();
+    const QString kind = e.key == kFavorites        ? QStringLiteral("favorites")
+                         : e.key == kSeriesKey      ? QStringLiteral("series")
+                         : e.key == kCollectionsKey ? QStringLiteral("collections")
+                         : e.label.startsWith(kAll) ? QStringLiteral("all")
+                                                    : QString();
     if (family.isEmpty() && kind.isEmpty()) {
         return {};
     }
@@ -1465,8 +1488,11 @@ LibraryNavigation::LibraryNavigation(LibraryModel& library, SourcesModel& source
 }
 
 QVariant LibraryNavigation::data(const QModelIndex& idx, int role) const {
+    if (role == ChildRole) {
+        return tree_ && idx.isValid() && labelIn(root_, keyAt(idx.row())).isEmpty();
+    }
     // Pierwsza pozycja kategorii ma klucz kategorii, ale własne logo „Wszystkie”.
-    if (role == LogoRole && labelAt(idx.row()) != QStringLiteral("Wszystkie")) {
+    if (role == LogoRole && !labelAt(idx.row()).startsWith(kAll)) {
         const auto row = sources_.rowOf(keyAt(idx.row()));
         if (row >= 0) {
             return sources_.data(sources_.index(row), role);
@@ -1484,7 +1510,8 @@ void LibraryNavigation::refresh() {
                                                      obj[QStringLiteral("decade")].toString(),
                                                      obj[QStringLiteral("players")].toString(),
                                                      obj[QStringLiteral("region")].toString(),
-                                                     obj[QStringLiteral("developer")].toString()});
+                                                     obj[QStringLiteral("developer")].toString(),
+                                                     obj[QStringLiteral("platform")].toString()});
     }
     const QString pc = QStringLiteral("fam:pc");
     const QString arcade = QStringLiteral("fam:arcade");
@@ -1492,7 +1519,6 @@ void LibraryNavigation::refresh() {
     const QString computer = QStringLiteral("fam:computer");
     const QString all;
     std::map<QString, QString> systems;
-    std::map<QString, QString> names;
     QHash<QString, int> counts;
     for (std::size_t i = 0; i < library_.items_.size(); ++i) {
         const auto& g = library_.items_[i];
@@ -1504,7 +1530,6 @@ void LibraryNavigation::refresh() {
         if (family == console || family == computer) {
             systems.emplace(key, family);
         }
-        const auto collections = library_.collections_by_game_.value(qs(g.id));
         const bool shown = library_.shown(g);
         const auto add = [&](const QString& id) {
             if (shown && library_.matches(i, facets.value(id))) {
@@ -1516,48 +1541,18 @@ void LibraryNavigation::refresh() {
         if (!family.isEmpty()) {
             add(family);
         }
-        for (const auto& name : collections) {
-            names.try_emplace(name, name);
-            add(kCollection + name);
-            if (name == kFavoriteName) {
-                add(QString(kFavorites));
-                if (!family.isEmpty()) {
-                    add(kFavorites + family);
-                }
-            }
+        if (library_.collections_by_game_.value(qs(g.id)).contains(kFavoriteName)) {
+            add(QString(kFavorites));
         }
-    }
-    for (const auto& c : library_.groups_->collections) {
-        if (c.member) {
-            const auto name = qs(c.name);
-            if (auto it = names.find(name.toCaseFolded()); it != names.end()) {
-                it->second = name;
-            }
-        }
-    }
-    root_ = {{all, QStringLiteral("Wszystkie"), counts.value(all)},
-             {pc, QStringLiteral("PC"), counts.value(pc)},
-             {console, QStringLiteral("Konsole"), counts.value(console)},
-             {computer, QStringLiteral("Komputery"), counts.value(computer)},
-             {arcade, QStringLiteral("Arcade"), counts.value(arcade)},
-             {kCollectionsKey, QStringLiteral("Kolekcje"), static_cast<int>(names.size())}};
-    children_.clear();
-    for (const auto& family : {all, pc, console, computer, arcade}) {
-        const QString favorites = kFavorites + family;
-        children_[family] = {{family, QStringLiteral("Wszystkie"), counts.value(family)},
-                             {favorites, QStringLiteral("Ulubione"), counts.value(favorites)}};
     }
     const auto needle = library_.search_.trimmed();
-    for (const auto& family : {all, pc, console, computer, arcade}) {
-        const QString key =
-            family.isEmpty() ? QString(kSeriesKey) : kSeriesKey + QStringLiteral(":") + family;
+    const auto tiles = [&](const QString& key, const GroupTree& tree) {
         const auto filters = facets.value(key);
-        const auto level = library_.series_.level(
+        const auto level = tree.level(
             {}, {.shown =
                      [&](int row) {
                          const auto i = static_cast<std::size_t>(row);
-                         return (family.isEmpty() || family == family_key(library_.items_[i])) &&
-                                library_.shown(library_.items_[i]) &&
+                         return library_.shown(library_.items_[i]) &&
                                 library_.matches(i, filters, QStringLiteral("search"));
                      },
                  .found =
@@ -1569,77 +1564,120 @@ void LibraryNavigation::refresh() {
                      [&](const std::string& name) {
                          return !needle.isEmpty() && qs(name).contains(needle, Qt::CaseInsensitive);
                      }});
-        const auto n = std::ranges::count_if(
-            level.tiles, [this](const auto& tile) { return !library_.seriesHidden(tile); });
-        if (n > 0 || family.isEmpty() ||
-            library_.filter_ == key) {  // kategoria bez serii nie ma pustej pozycji
-            children_[family].push_back({key, QStringLiteral("Serie"), static_cast<int>(n)});
-        }
+        return static_cast<int>(std::ranges::count_if(level.tiles, [&](const auto& tile) {
+            return key != kSeriesKey || !library_.seriesHidden(tile);
+        }));
+    };
+    root_ = {{all, QStringLiteral("Wszystkie gry"), counts.value(all)},
+             {kSeriesKey, QStringLiteral("Serie"), tiles(kSeriesKey, library_.series_)},
+             {kCollectionsKey, QStringLiteral("Kolekcje"), tiles(kCollectionsKey, library_.collections_)},
+             {kFavorites, QStringLiteral("Ulubione"), counts.value(kFavorites)}};
+    children_.clear();
+    for (const auto& [family, whole] : {std::pair{pc, QStringLiteral("Wszystkie gry PC")},
+                                        std::pair{console, QStringLiteral("Wszystkie konsole")},
+                                        std::pair{computer, QStringLiteral("Wszystkie komputery")},
+                                        std::pair{arcade, QStringLiteral("Wszystkie automaty")}}) {
+        root_.push_back({family, place_label(family), counts.value(family)});
+        children_[family] = {{family, whole, counts.value(family)}};
     }
-    const auto platform = [&](const QString& family, const QString& key, const QString& label) {
+    const auto platform = [&](const QString& family, const QString& key) {
         if (!library_.hidden_.contains(key)) {
-            children_[family].push_back({key, label, counts.value(key)});
+            children_[family].push_back({key, place_label(key), counts.value(key)});
         }
     };
-    platform(pc, QStringLiteral("src:steam"), QStringLiteral("Steam"));
-    platform(pc, QStringLiteral("src:gog"), QStringLiteral("GOG"));
-    platform(arcade, QStringLiteral("sys:fbneo"), QStringLiteral("FBNeo"));
-    platform(arcade, QStringLiteral("sys:mame"), QStringLiteral("MAME"));
+    platform(pc, QStringLiteral("src:steam"));
+    platform(pc, QStringLiteral("src:gog"));
+    platform(arcade, QStringLiteral("sys:fbneo"));
+    platform(arcade, QStringLiteral("sys:mame"));
     for (const auto& [key, family] : systems) {
-        platform(family, key, key.mid(4).toUpper());
-    }
-    auto& collections = children_[QString(kCollectionsKey)];
-    for (const auto& [id, label] : names) {
-        collections.push_back({kCollection + id, label, counts.value(kCollection + id)});
-    }
-    if (collections.empty()) {
-        collections.push_back({kCollectionsKey, QStringLiteral("Brak kolekcji"), 0});
+        platform(family, key);
     }
     display();
 }
 
-QString LibraryNavigation::heading() const {
-    if (depth_ > 0) {
-        for (const auto& entry : root_) {
-            if (entry.key == category_) {
-                return entry.label;
-            }
+QHash<int, QByteArray> LibraryNavigation::roleNames() const {
+    auto names = SourcesModel::roleNames();
+    names.insert(ChildRole, "child");
+    return names;
+}
+
+QString LibraryNavigation::labelIn(const std::vector<Entry>& list, const QString& key) {
+    const auto it = std::ranges::find(list, key, &Entry::key);
+    return it == list.end() ? QString() : it->label;
+}
+
+QString LibraryNavigation::categoryOf(const QString& key) const {
+    for (auto it = children_.constBegin(); it != children_.constEnd(); ++it) {
+        if (!labelIn(it.value(), key).isEmpty()) {
+            return it.key();
         }
     }
-    return QStringLiteral("Platformy");
+    return {};
+}
+
+QString LibraryNavigation::heading() const {
+    return category_.isEmpty() ? QStringLiteral("Biblioteka") : labelIn(root_, category_);
+}
+
+QString LibraryNavigation::place() const {
+    const QString key = library_.filter();
+    QString top = labelIn(root_, key);
+    if (!top.isEmpty()) {
+        return top;
+    }
+    const QString category = categoryOf(key);
+    return category.isEmpty()
+               ? QString()
+               : labelIn(root_, category) + QStringLiteral(" › ") + labelIn(children_.value(category), key);
+}
+
+void LibraryNavigation::setTree(bool tree) {
+    tree_ = tree;
+    if (depth_ < 2) {  // TV zaczyna od menu
+        depth_ = 0;
+        category_.clear();
+    }
+    if (tree_ || depth_ == 2) {
+        followFilter();
+    } else {
+        display();
+    }
 }
 
 void LibraryNavigation::display() {
-    replace(depth_ == 0 ? root_ : children_.value(category_));
-    if (rowOf(selected_) < 0) {
-        selected_ = keyAt(0);
-        if (depth_ == 2) {
-            if (category_ == kCollectionsKey) {
-                depth_ = 1;
-            }
-            library_.setFilter(category_);
+    std::vector<Entry> list = category_.isEmpty() || tree_ ? root_ : children_.value(category_);
+    if (tree_ && !category_.isEmpty()) {
+        const auto& inside = children_.constFind(category_).value();
+        list.insert(std::ranges::find(list, category_, &Entry::key) + 1, inside.begin() + 1, inside.end());
+    }
+    replace(std::move(list));
+    if (rowOf(selected_) < 0) {  // ukryta platforma: cała jej kategoria
+        selected_ = category_;
+        if (depth() == 2) {
+            library_.setFilter(selected_);
         }
     }
     emit moved();
 }
 
 void LibraryNavigation::followFilter() {
-    if (depth_ != 2) {
+    if (depth() != 2) {
         return;
     }
-    for (const auto& root : root_) {
-        const auto& list = children_.constFind(root.key).value();
-        if (std::ranges::find(list, library_.filter(), &Entry::key) != list.end()) {
-            category_ = root.key;
-            selected_ = library_.filter();
-            display();
-            return;
-        }
+    const QString key = library_.filter();
+    const QString category = categoryOf(key);
+    if (category.isEmpty() && labelIn(root_, key).isEmpty()) {
+        return;
     }
+    if (tree_ || rowOf(key) < 0) {
+        category_ = category;
+    }
+    selected_ = key;
+    display();
 }
 
 void LibraryNavigation::highlight(int row) {
-    if (depth_ < 2 && row >= 0 && row < count() && selected_ != keyAt(row)) {
+    if (depth() < 2 && row >= 0 && row < count() && selected_ != keyAt(row)) {
         selected_ = keyAt(row);
         emit moved();
     }
@@ -1650,36 +1688,41 @@ void LibraryNavigation::choose(int row) {
         return;
     }
     selected_ = keyAt(row);
-    if (depth_ == 0) {
+    if (depth() == 0 && children_.contains(selected_)) {
         category_ = selected_;
-        selected_ = children_.value(category_).front().key;
         depth_ = 1;
         display();
+        return;
+    }
+    depth_ = 2;
+    if (library_.filter() == selected_) {
+        display();
     } else {
-        depth_ = 2;
-        library_.setFilter(selected_);
-        emit moved();
+        library_.setFilter(selected_);  // resztę robi `followFilter`
     }
 }
 
 bool LibraryNavigation::back() {
-    if (depth_ == 0) {
+    if (depth_ == 0 || tree_) {
         return false;
     }
-    if (--depth_ == 0) {
-        selected_ = category_;
+    if (depth_ == 2 && !category_.isEmpty()) {
+        depth_ = 1;
+    } else {
+        depth_ = 0;
+        if (!category_.isEmpty()) {
+            selected_ = std::exchange(category_, {});
+        }
     }
     display();
     return true;
 }
 
 void LibraryNavigation::reset() {
-    depth_ = 0;
-    category_.clear();
-    selected_.clear();
-    library_.setFilter({});
+    showAll();
     library_.setSearch({});
-    display();
+    depth_ = 0;
+    emit moved();
 }
 
 void LibraryNavigation::showAll() {

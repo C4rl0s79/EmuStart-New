@@ -75,10 +75,6 @@ AppState::AppState(QObject* parent) : QObject(parent) {
                               library_.groupCount(QStringLiteral("grp:collections"))};
         if (tiles != group_tiles_) {
             rebuildSources();
-            if ((library_.filter() == QStringLiteral("grp:collections") && tiles.second == 0) ||
-                (library_.filter().startsWith(QStringLiteral("grp:series")) && tiles.first == 0)) {
-                library_.setFilter({});
-            }
         }
     });
 }
@@ -116,6 +112,7 @@ void AppState::setTv(bool tv) {
         return;
     }
     tv_ = tv;
+    navigation_.setTree(!tv);
     // TV: kursor ukryty, chyba że mysz się rusza; kliknięcie pada działa tylko na element z fokusem
     // (SPECIFICATION §11).
     if (QGuiApplication::instance() != nullptr) {
@@ -815,11 +812,11 @@ void AppState::openEmulator(const QString& key) {
     post([c = core_, key] { c->openEmulator(key); });
 }
 
-void AppState::planExport(const QString& favorites) {
+void AppState::planExport() {
     if (!batocera_.contains(QStringLiteral("running"))) {
         setBatocera({});
     }
-    post([c = core_, games = library_.favoriteGames(favorites)] { c->planExport(games); });
+    post([c = core_, games = library_.favoriteGames()] { c->planExport(games); });
 }
 
 void AppState::startExport() {
@@ -963,9 +960,6 @@ void AppState::setSettings(const QVariantMap& settings) {
         library_.setHiddenFlags(flags);
         library_.setHiddenSeries(settings_.value(series).toString());
         rebuildSources();
-        if (library_.filter().startsWith(QStringLiteral("grp:series")) && group_tiles_.first == 0) {
-            library_.setFilter(QString());  // otwarta pozycja panelu właśnie zniknęła
-        }
         emit systemsChanged();
     }
     if (deck_changed && autostart_ &&
