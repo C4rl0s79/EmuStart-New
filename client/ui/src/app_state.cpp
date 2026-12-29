@@ -419,6 +419,7 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
     });
     connect(core_, &ClientCore::logosLoaded, this, [this](const QHash<QString, QString>& logos) {
         sources_.setLogos(logos);
+        library_.setPlatformLogos(logos);
         rebuildDeckTabs();
     });
     connect(core_, &ClientCore::releaseTitlesLoaded, this,

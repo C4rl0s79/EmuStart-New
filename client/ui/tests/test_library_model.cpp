@@ -471,3 +471,32 @@ TEST_CASE("8-54: wlasna kolejnosc gier w serii", "[fast][client]") {
     m.setSeriesOrder(dates);
     CHECK(m.shownIds().front() == "gog:0");
 }
+
+TEST_CASE("8-89: logo platformy przy grze, bez logo przy serii", "[fast][client]") {
+    LibraryModel m;
+    std::vector<es::api::LibraryItem> items(4);
+    auto groups = std::make_shared<es::ui::LibraryGroups>();
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        items[i].id = "gra:" + std::to_string(i);
+        items[i].title = items[i].sort_title = "Gra " + std::to_string(i);
+        items[i].source = i == 0 ? es::api::GameSource::gog : es::api::GameSource::emu;
+        groups->series.push_back({items[i].id, std::vector<std::string>{"Las"}, {}, 0, false});
+    }
+    items[1].system_id = "snes";
+    items[2].system_id = "psx";
+    items[3].system_id = "nieznany";
+    m.setItems(items);
+    m.setGroups(groups);
+    const auto logo = [&](int row) {
+        return m.data(m.index(row), LibraryModel::PlatformLogoRole).toString();
+    };
+    CHECK(logo(1).isEmpty());
+    m.setPlatformLogos({{"src:gog", "aa"}, {"sys:snes", "bb"}, {"sys:psx", "C:/loga/psx.svg"}});
+    CHECK(logo(0) == "image://es/aa");
+    CHECK(logo(1) == "image://es/bb");
+    CHECK(logo(2) == "file:///C:/loga/psx.svg");
+    CHECK(logo(3).isEmpty());  // widok pokazuje wtedy nazwę
+    m.setFilter("grp:series");
+    REQUIRE(m.count() == 1);
+    CHECK(logo(0).isEmpty());
+}
