@@ -2030,7 +2030,9 @@ void ClientCore::publishLibrary(bool force) {
     emit artLoaded(art);
     queueLogos(*items);
     const bool changed = published_rev_ != *rev;
-    published_rev_ = *rev;
+    if (!force || !published_rev_) {  // nową listę zapamiętuje dopiero `pumped`: dociąga opisy i grafiki
+        published_rev_ = *rev;
+    }
     if (changed || !force) {
         publishInstalled();
     }

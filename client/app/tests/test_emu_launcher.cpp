@@ -154,6 +154,20 @@ TEST_CASE(
     const auto linked = link_or_copy_rom(src_rom, dst_rom);
     REQUIRE(linked.has_value());
     CHECK(read_all(dst_rom) == "NES_ROM_BYTES");
+    // 8-116: bez dowiązania (limit 1024 na plik) kopia dostaje swoją nazwę dopiero w całości.
+    const fs::path crowd = root / "tlok";
+    fs::create_directories(crowd);
+    std::error_code full;
+    for (int i = 0; i < 1100 && !full; ++i) {
+        fs::create_hard_link(src_rom, crowd / std::to_string(i), full);
+    }
+    REQUIRE(full);
+    const fs::path copied = root / "roms" / "skopiowany.nes";
+    std::ofstream(root / "roms" / "skopiowany.nes.es-part", std::ios::binary) << "resztka po zaniku pradu";
+    CHECK(link_or_copy_rom(src_rom, copied) == false);
+    CHECK(read_all(copied) == "NES_ROM_BYTES");
+    CHECK_FALSE(fs::exists(root / "roms" / "skopiowany.nes.es-part"));
+    fs::remove_all(crowd);
     // 8-62: brakujący plik i kopia o tej samej treści stają się dowiązaniem, inna treść zostaje.
     const fs::path same = root / "roms" / "kopia.nes";
     const fs::path other = root / "roms" / "inny.nes";

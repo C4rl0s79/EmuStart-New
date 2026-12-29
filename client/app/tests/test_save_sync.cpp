@@ -407,6 +407,22 @@ TEST_CASE("6c-3: slot wspolny dla urzadzen, kazdy ma osobne zapisy", "[fast][cli
     CHECK(a.files() == std::map<std::string, std::string>{{"gra.srm", "slot 1"}});
 }
 
+TEST_CASE("8-116: odpowiedz na starszy wybor miejsca nie zastepuje nowszego", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    REQUIRE(a.sync.choose_slot(kGame.account, kGame.key, 2).has_value());
+    // Drugi wątek wybiera miejsce 3 tuż przed zapisaniem odpowiedzi serwera na wybór 1.
+    REQUIRE(
+        a.db.execute("CREATE TEMP TRIGGER drugi BEFORE INSERT ON save_slot WHEN NEW.pending = 0 BEGIN "
+                     "UPDATE main.save_slot SET slot = 3, at = NEW.at + 1, pending = 1; END"));
+    REQUIRE(a.sync.choose_slot(kGame.account, kGame.key, 1).has_value());
+    REQUIRE(a.db.execute("DROP TRIGGER drugi"));
+    CHECK(a.sync.active_slot(kGame.account, kGame.key).value() == 3);
+    CHECK(a.db.query_text("SELECT slot || ':' || pending FROM save_slot").value() ==
+          std::optional<std::string>("3:0"));
+}
+
 TEST_CASE("6c-3: poprzednia wersja wraca, a obecna zostaje w historii", "[fast][client]") {
     Fixture f;
     app::Session session{enrolled(f), quick()};

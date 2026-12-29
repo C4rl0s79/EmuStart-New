@@ -196,6 +196,12 @@ TestCase {
         AppState.playEnded(id, false)
         compare(asked[1], id)
 
+        var phase = AppState.phase
+        deck.play(AppState.deck.get(0), null)  // 8-116: koniec sesji wyrzuca grę z kolejki
+        AppState.setPhase("enroll")
+        compare(deck.starting, null)
+        AppState.setPhase(phase)
+
         AppState.setJobProgress("Instalacja", 1, 2, "bytes")
         deck.play(AppState.deck.get(0), null)  // 8-68: pobieranie ustępuje
         compare(deck.starting.gameId, id)

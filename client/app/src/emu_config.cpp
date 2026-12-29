@@ -1,7 +1,9 @@
 #include "es/cli/app/emu_config.hpp"
 
 #include "es/cli/infra/package_files.hpp"
+#include "es/common/error_text.hpp"
 #include "es/common/path.hpp"
+#include "es/storage/atomic_file.hpp"
 
 #include <algorithm>
 #include <array>
@@ -510,9 +512,20 @@ std::expected<bool, std::string> link_or_copy_rom(const std::filesystem::path& s
         return true;  // hardlink utworzony
     }
 #endif
-    std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
+    // Docelowa nazwa dopiero dla całego pliku: po zaniku prądu niepełna kopia nie udaje gotowej.
+    std::filesystem::path part = dst;
+    part += ".es-part";
+    std::filesystem::copy_file(src, part, std::filesystem::copy_options::overwrite_existing, ec);
+    if (!ec && !storage::flush_file(part)) {
+        ec = std::make_error_code(std::errc::io_error);
+    }
+    if (!ec) {
+        std::filesystem::rename(part, dst, ec);
+    }
     if (ec) {
-        return std::unexpected("link_or_copy_rom: copy failed: " + ec.message());
+        std::error_code ignored;
+        std::filesystem::remove(part, ignored);
+        return std::unexpected("link_or_copy_rom: copy failed: " + common::error_text(ec));
     }
     return false;  // fallback na kopię
 }

@@ -25,4 +25,8 @@ enum class Durability {
                                             const std::function<void()>& before_replace = {},
                                             Durability durability = Durability::flushed);
 
+// Treść gotowego pliku na nośniku, zanim zastąpi poprzedni albo stanie się jego jedyną kopią (zanik prądu).
+// Pliku tylko do odczytu nie da się tak otworzyć; zostaje wtedy zwykły zapis systemu.
+[[nodiscard]] bool flush_file(const std::filesystem::path& file);
+
 }  // namespace es::storage

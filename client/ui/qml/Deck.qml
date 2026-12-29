@@ -250,6 +250,9 @@ Item {
             deck.starting = null
             if (!ok) deck.mainRequested(game)
         }
+        function onPhaseChanged() {  // koniec sesji wyrzuca grę, która czekała w kolejce
+            if (AppState.phase === "enroll") deck.starting = null
+        }
         function onSaveConflictChanged() {
             if (deck.starting && AppState.saveConflict.gameId === deck.starting.gameId) deck.mainRequested(null)
         }
