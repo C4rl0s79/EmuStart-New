@@ -95,6 +95,9 @@ public:
     };
     [[nodiscard]] db::DbResult<std::vector<UpdateJob>> update_jobs();
     [[nodiscard]] db::DbResult<void> drop_job(std::int64_t job_id);
+    // Porzuca zaczętą podmianę. Pliki mogą być z dwóch wersji, więc pakiet traci znacznik wersji: następne
+    // sprawdzenie uzna go za nieaktualny i `update` go naprawi.
+    [[nodiscard]] db::DbResult<void> abandon_update(const std::string& package_id, std::int64_t job_id);
 
 private:
     db::Database* db_;

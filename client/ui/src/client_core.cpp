@@ -697,7 +697,16 @@ void ClientCore::openSession() {
     media_resynced_ = media_changed_ = art_changed_ = false;
     scheduler_ = std::make_unique<app::UpdateScheduler>(*job_.installer, *job_updates_);
     program_check_ = {};
-    if (auto recovered = installer_->recover(); !recovered) {
+    app::InstallOptions finishing;
+    finishing.pause = [this] { return stopping_.load(); };
+    finishing.progress = [this, last = std::uint64_t{101}](std::uint64_t done, std::uint64_t total) mutable {
+        if (const std::uint64_t percent = total == 0 ? 100 : done * 100 / total; percent != last) {
+            last = percent;
+            emit phaseChanged(QStringLiteral("loading"),
+                              QStringLiteral("KOŃCZĘ PRZERWANĄ AKTUALIZACJĘ… %1%").arg(percent));
+        }
+    };
+    if (auto recovered = installer_->recover(finishing); !recovered) {
         emit jobFinished(false, describe(recovered.error()));
     } else if (auto bindings = job_.provisioner->recover_bindings(); !bindings) {
         emit jobFinished(false, describe(bindings.error()));

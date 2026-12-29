@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-97 — Przerwana aktualizacja gry nie psuje plików
+
+Gdy podmiana plików zatrzymała się w połowie, bo plik był zajęty, następna próba zaczynała pobieranie od nowa, nie pamiętając o poprzedniej. Gdy i ona się przerwała, po restarcie program mógł wstawić niepełny plik i uznać grę za zaktualizowaną.
+
+- Zaczęta podmiana jest zawsze kończona przed nową aktualizacją tej samej gry, emulatora albo dodatków.
+- Przed dokończeniem program sprawdza sumę kontrolną każdego przygotowanego pliku. Gdy któraś się nie zgadza, niczego nie wstawia, a brakujące i niepełne pliki pobierze następna aktualizacja.
+- Aktualizacja podmienia też pliki oznaczone „tylko do odczytu”.
+- Resztki po przerwanej aktualizacji są usuwane przed liczeniem wolnego miejsca, więc nie powodują odmowy z powodu braku miejsca.
+- Kończenie aktualizacji przy starcie programu pokazuje, co robi i ile już sprawdzono.
+- Bez zmian: pliki ustawień gracza i zapisy gry, wznawianie pierwszej instalacji, wybór „Pytaj przed instalacją”.
+
+Zakres systemowy: gry, emulatory, pliki BIOS i dodatki aktualizują się jedną wspólną ścieżką, a kończenie po restarcie i przed nową próbą to teraz ta sama funkcja.
+
+Poprzednie wersje: przeczytane `emustart/updater.py` i `lumen/engine/emustart/clientdist.py` z EmustartNXT.
+- przeniesione: nic, tam plików gry nie aktualizowano na miejscu
+- pominięte: nic
+
+U innych użytkowników: działa tak samo na każdym komputerze; aktualizacja przerwana w starszej wersji programu zostanie sprawdzona i dokończona albo pobrana od nowa.
+
 ### Plan: 8-96 — Nowa wersja programu: szybkie pobieranie i widoczny postęp
 
 Po „Sprawdź nową wersję serwera” panel długo nic nie mówił. Samo sprawdzenie trwa poniżej sekundy; resztę czasu zajmowało ciche pobieranie, zapisywane po 512 bajtów, więc na wolniejszym dysku bardzo wolne.

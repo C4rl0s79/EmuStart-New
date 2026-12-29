@@ -776,11 +776,15 @@ ClientResult<void> check_space(const fs::path& dir, std::uint64_t needed) {
 
 // 5c-43 / audyt Etapu 5: pliki oznaczone przez skrypt gry `attrib +r` muszą dać się usunąć przy
 // odinstalowaniu i aktualizacji.
-void remove_file_clear_ro(const fs::path& target, std::error_code& ec) {
+void clear_readonly(const fs::path& target) {
     if (const DWORD attrs = GetFileAttributesW(target.c_str());
         attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY) != 0) {
         SetFileAttributesW(target.c_str(), attrs & ~FILE_ATTRIBUTE_READONLY);
     }
+}
+
+void remove_file_clear_ro(const fs::path& target, std::error_code& ec) {
+    clear_readonly(target);
     fs::remove(target, ec);
 }
 
@@ -1416,6 +1420,18 @@ ClientResult<void> PackageInstaller::update_once(const std::string& package_id, 
         return fail(ClientErrc::protocol,
                     "Gry z ROM-ów nie aktualizuje się w miejscu: usuń ją i pobierz ponownie.");
     }
+    // Zaczęta podmiana najpierw: nowy plan nadpisałby jej `.es-new`, a dziennik wstawiłby niepełny plik.
+    auto jobs = store_.update_jobs();
+    if (!jobs) {
+        return from_db(jobs.error());
+    }
+    for (const auto& job : *jobs) {
+        if (job.journaled && job.package_id == package_id) {
+            if (auto done = finish_journal(package_id, job.id, options); !done) {
+                return done;
+            }
+        }
+    }
     auto pkg = load_installed(store_, root_, package_id);
     if (!pkg) {
         return std::unexpected(std::move(pkg.error()));
@@ -1447,6 +1463,17 @@ ClientResult<void> PackageInstaller::update_once(const std::string& package_id, 
     Progress progress;
     for (const mf::FilePlan& fp : todo) {
         progress.total += fp.target.size;
+    }
+    // Resztki przerwanej próby zajmowałyby miejsce potrzebne nowej (budowa i tak zaczyna pliki od zera).
+    // shortcut: resztki pliku, którego nie ma w żadnej z tych dwóch wersji, usunie dopiero deinstalacja.
+    for (const auto* files : {&pkg->second.files, &r->manifest.files}) {
+        for (const mf::File& f : *files) {
+            const fs::path left = with_suffix(file_in(dir, f.path), ".es-new");
+            std::error_code ec;
+            if (fs::symlink_status(left, ec).type() == fs::file_type::regular && no_reparse(dir, left)) {
+                fs::remove(left, ec);
+            }
+        }
     }
     if (auto space = check_space(dir, space_needed(todo)); !space) {
         return space;
@@ -1490,6 +1517,70 @@ ClientResult<void> PackageInstaller::update_once(const std::string& package_id, 
     return replay(package_id, *job);
 }
 
+ClientResult<void> PackageInstaller::finish_journal(const std::string& package_id, std::int64_t job_id,
+                                                    const InstallOptions& options) {
+    const auto found = store_.find(package_id);
+    auto steps = store_.pending_steps(job_id);
+    if (!found || !steps) {
+        return from_db(!found ? found.error() : steps.error());
+    }
+    if (!*found || steps->empty()) {
+        if (auto dropped = store_.drop_job(job_id); !dropped) {
+            return from_db(dropped.error());
+        }
+        return {};
+    }
+    const fs::path dir = root_.root / common::path_of((*found)->rel_dir).make_preferred();
+    // Ostatni krok to manifest nowej wersji: z niego sumy plików. Bez niego nie ma czego dokończyć.
+    const auto bytes = infra::load_manifest(root_.data(), steps->back().path, mf::kMaxDocumentBytes);
+    const auto manifest = bytes ? mf::parse_manifest(*bytes) : mf::parse_manifest("");
+    std::map<std::string, const mf::File*> wanted;
+    if (manifest) {
+        for (const mf::File& f : manifest->files) {
+            wanted.emplace(f.path, &f);
+        }
+    }
+    bool intact = manifest.has_value();
+    std::vector<mf::File> check;
+    std::uint64_t total = 0;
+    for (const infra::JournalStep& st : *steps) {
+        if (st.op != "move") {
+            continue;
+        }
+        const auto it = wanted.find(st.path);
+        if (it == wanted.end()) {
+            intact = false;
+            break;
+        }
+        mf::File f = *it->second;
+        std::error_code ec;
+        if (fs::exists(with_suffix(file_in(dir, f.path), ".es-new"), ec)) {
+            f.path += ".es-new";
+        } else if (keep_existing(dir, f)) {
+            continue;  // już wstawiony, gracz mógł go zmienić
+        }
+        total += f.size;
+        check.push_back(std::move(f));
+    }
+    FileCheck checker(options, total);
+    for (const mf::File& f : check) {
+        if (!intact) {
+            break;
+        }
+        intact = checker.matches(dir, f);
+        if (checker.stopped) {
+            return std::unexpected(std::move(*checker.stopped));
+        }
+    }
+    if (intact) {
+        return replay(package_id, job_id);
+    }
+    if (auto dropped = store_.abandon_update(package_id, job_id); !dropped) {
+        return from_db(dropped.error());
+    }
+    return {};
+}
+
 // Kroki dziennika są idempotentne: powtórzenie po awarii daje ten sam stan (§6.3 pkt 5).
 ClientResult<void> PackageInstaller::replay(const std::string& package_id, std::int64_t job_id) {
     auto found = store_.find(package_id);
@@ -1514,11 +1605,14 @@ ClientResult<void> PackageInstaller::replay(const std::string& package_id, std::
                     return safe;
                 }
             }
-            if (fs::exists(tmp, ec) && MoveFileExW(tmp.c_str(), target.c_str(),
-                                                   MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
-                return fail(ClientErrc::disk,
-                            "podmiana " + st.path + ": " +
-                                std::system_category().message(static_cast<int>(GetLastError())));
+            if (fs::exists(tmp, ec)) {
+                clear_readonly(target);
+                if (MoveFileExW(tmp.c_str(), target.c_str(),
+                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+                    return fail(ClientErrc::disk,
+                                "podmiana " + st.path + ": " +
+                                    std::system_category().message(static_cast<int>(GetLastError())));
+                }
             }
         } else if (st.op == "case") {
             // Katalogi po drodze, potem plik; nazwy różnią się tylko wielkością liter, więc powtórzenie po
@@ -1568,7 +1662,7 @@ ClientResult<void> PackageInstaller::replay(const std::string& package_id, std::
     return {};
 }
 
-ClientResult<void> PackageInstaller::recover() {
+ClientResult<void> PackageInstaller::recover(const InstallOptions& options) {
     auto jobs = store_.update_jobs();
     if (!jobs) {
         return from_db(jobs.error());
@@ -1583,7 +1677,7 @@ ClientResult<void> PackageInstaller::recover() {
             }
             continue;
         }
-        if (auto r = replay(job.package_id, job.id); !r && first) {
+        if (auto r = finish_journal(job.package_id, job.id, options); !r && first) {
             first = std::move(r);
         }
     }
