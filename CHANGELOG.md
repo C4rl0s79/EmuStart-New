@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-110 — Płynność serwera, panelu i klienta
+
+- Ponowny skan ROM-ów zapisuje tylko to, co się zmieniło. Serwer krócej wstrzymuje przez to odpowiedzi dla klientów.
+- Sprawdzanie gry GOG czyta dysk bez blokowania bazy serwera.
+- Panel serwera nie zbiera zaległych odświeżeń, gdy serwer odpowiada wolno.
+- Wyszukiwarka na komputerze szuka po chwili bez pisania; Enter i strzałka w dół szukają od razu.
+- Podczas przerw w pobieraniu okładek lista gier odświeża się najwyżej co 30 sekund, jak przy pozostałych grafikach.
+- Bez zmian: wynik skanu i wyszukiwania.
+
+Zakres systemowy: przejrzane miejsca, w których serwer trzyma bazę podczas pracy z dyskiem, oraz miejsca odświeżające całą listę gier.
+
+Poprzednie wersje: przeczytane `lumen/engine/emustart/goglib.py` z EmustartNXT.
+- przeniesione: nic, stary program nie miał wspólnej blokady bazy
+- pominięte: nic
+
+U innych użytkowników: działa od razu, bez ustawień.
+
 ### Plan: 8-109 — Ustawienia gry GOG po aktualizacji i zmianie dodatków
 
 - Po aktualizacji gry i po zmianie dodatków program wykonuje nowe kroki przygotowania z nowej wersji: pliki ustawień, wpisy rejestru i kroki administratora. Dotąd wykonywał je tylko przy instalacji.

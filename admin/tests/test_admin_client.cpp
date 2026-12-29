@@ -2,6 +2,7 @@
 #include "server_fixture.hpp"
 
 #include "es/admin/admin_client.hpp"
+#include "es/admin/refresh_gate.hpp"
 #include "es/api/events.hpp"
 
 #include <algorithm>
@@ -178,4 +179,20 @@ TEST_CASE("AdminClient: weryfikacja magazynu GOG - bez magazynu 404, zadanie rec
     REQUIRE(c.has_value());
     CHECK(c->gog_verify_status().error().status == 404);
     CHECK(c->start_job(api::ServerJobKind::gog_verify).value().kind == api::ServerJobKind::gog_verify);
+}
+
+TEST_CASE("8-110: ciche odswiezenia sekcji nie narastaja przy wolnym serwerze", "[fast][admin]") {
+    admin::RefreshGate gate;
+    CHECK(gate.start("jobs", false));
+    for (int i = 0; i < 10; ++i) {
+        CHECK_FALSE(gate.start("jobs", false));
+    }
+    CHECK(gate.start("roots", false));  // inna sekcja nie czeka
+    CHECK_FALSE(gate.done("jobs"));
+    CHECK(gate.start("jobs", false));
+    CHECK_FALSE(gate.start("jobs", true));  // koniec zadania w trakcie odświeżania nie przepada
+    CHECK_FALSE(gate.start("jobs", false));
+    CHECK(gate.done("jobs"));
+    CHECK(gate.start("jobs", false));
+    CHECK_FALSE(gate.done("jobs"));
 }

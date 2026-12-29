@@ -2397,7 +2397,10 @@ void ClientCore::mediaStep(const app::ClientResult<app::MediaSync::Batch>& batch
     emit jobProgress(QStringLiteral("Pobieranie grafik"), static_cast<double>(media_done_),
                      static_cast<double>(total), QStringLiteral("items"), true);
     if (batch->limited) {
-        if (std::exchange(media_changed_, false)) {
+        const auto now = std::chrono::steady_clock::now();
+        if (media_changed_ && now >= media_refresh_) {
+            media_changed_ = false;
+            media_refresh_ = now + std::chrono::seconds(30);
             publishLibrary(true);  // pobrane okładki widać od razu, nie dopiero po całości
         }
         QTimer::singleShot(std::chrono::seconds(5), this, &ClientCore::mediaSlice);
