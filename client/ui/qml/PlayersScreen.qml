@@ -42,7 +42,7 @@ FocusScope {
         spacing: page.size
         Text {
             text: "KTO GRA?"
-            color: Theme.primary
+            color: Theme.accentPixel
             font.family: Theme.displayFont
             font.pixelSize: page.size * 1.8
             textFormat: Text.PlainText

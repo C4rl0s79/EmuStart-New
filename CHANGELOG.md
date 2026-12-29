@@ -5,6 +5,35 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: 8-87 — Nowa paleta, nowe loga w menu i okno filtrów na środku
+
+Loga kategorii miały ten sam krój i kolor, więc trudno było je odróżnić. Jeden żółty kolor oznaczał naraz przycisk, nagłówek, zaznaczenie i postęp.
+
+- Kolory główne to zielony `#11AC31` i purpurowy `#AC118C`, a akcenty to pomarańczowy `#F98F06` i niebieski `#066CF9`. Leśne tło i kolory tekstu zostają.
+- Każdy kolor ma jedną rolę: zielony to główny przycisk i wybrana pozycja, purpurowy to przyciski drugorzędne i otwarty dział, pomarańczowy to ramka fokusu i nagłówki, niebieski to postęp.
+- Zaznaczony przycisk ma pomarańczową ramkę na zewnątrz, z odstępem, żeby była widoczna na każdym kolorze.
+- Wszystkie dotychczasowe obrazki pozycji menu są usunięte. Zastępuje je 20 log: każda kategoria ma własny krój i kolor, a „Wszystkie”, „Ulubione” i „Serie” mają na belce nazwę kategorii.
+- GOG pokazuje w menu swoje prawdziwe logo, to samo co w Decku.
+- Kolekcja bez okładki pokazuje logo „Kolekcje”.
+- Filtry otwierają się w oknie na środku ekranu i mają większe litery. „Pokazuj gry” jest na górze listy.
+- Z filtrów znikają „Ukryte platformy” i „Kolejka pobierania”, bo nie zawężają listy gier. Platformy włącza się w Ustawieniach, w „Widocznych systemach”. Kolejka jest w Ustawieniach w dziale „Gry”, a na pulpicie także w lewym panelu, jak dotąd.
+- Klawisz Tab przechodzi przez pola formularzy, a nie tylko przez przyciski: z nazwy gracza na hasło, potem na przyciski. Dotyczy każdego formularza klienta. W oknie nałożonym na ekran Tab nie wychodzi na przyciski pod spodem.
+- W widoku TV kursor myszy jest nadal ukryty, ale pojawia się po ruszeniu myszą i znika po 3 sekundach bez ruchu.
+
+Zmiana nie dotyczy układu pozostałych ekranów, działania filtrów i kolejki, znaku programu, tła salonu gier, ilustracji gatunków na kafelkach serii ani log platform.
+
+Zakres systemowy: sprawdzone wszystkie użycia kolorów motywu w kliencie i w panelu serwera, kolory wpisane w teście pada, tokeny marki i wszystkie pozycje menu na obu poziomach. Sprawdzone też wszystkie wejścia do kolejki i do ukrytych platform, wszystkie pola tekstowe klienta i panelu oraz wszystkie okna z przyciskami.
+
+Poprzednie wersje: przeczytane w `EmustartNXT` pliki `lumen/src/renderer/src/styles.css`, `lumen/src/renderer/src/tv/TvFilters.tsx`, `lumen/src/renderer/src/screens/Group.tsx` i `lumen/src/main/art/artSync.ts`.
+
+- Osobne role dla przycisku głównego, zwykłego, włączonego i ostrzeżenia: przeniesione jako zasada, bez kolorów.
+- Akcent zmieniający się z grafiką gry: pominięte, paleta jest stała.
+- Loga kategorii: nie było, grupy miały grafiki z serwisów.
+- Okno filtrów na środku, bez kolejki i ukrytych platform: przeniesione.
+- Liczba pasujących gier w oknie i przycisk „Pokaż gry”: pominięte, liczbę pokazuje biblioteka, a okno zamyka B.
+
+U innych użytkowników: działa bez ustawień. Własne loga platform wgrane przez gracza nadal mają pierwszeństwo.
+
 ### Plan: 8-86 — Porządki po audycie
 
 - Cofnięcie wersji emulatora zapisuje się w całości albo wcale. Dotąd błąd w połowie mógł zostawić emulator z inną wersją w magazynie, a inną na liście.

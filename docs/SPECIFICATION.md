@@ -300,7 +300,7 @@ Różne są:
 
 W trybie TV:
 
-- kursor myszy jest ukrywany,
+- kursor myszy jest ukryty; pojawia się po ruchu myszy i znika po 3 sekundach bez ruchu (8-87),
 - mysz jest deaktywowana jako mechanizm sterowania (dwa kliknięcia wracają do widoku komputerowego, 8-37),
 - kliknięcie pada aktywuje wyłącznie element z fokusem,
 - hover nie przesłania focusu pada.

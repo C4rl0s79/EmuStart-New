@@ -4,8 +4,10 @@
 
 #include <QBuffer>
 #include <QCryptographicHash>
+#include <QCursor>
 #include <QDir>
 #include <QFile>
+#include <QGuiApplication>
 #include <QImage>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -276,6 +278,11 @@ public:
         es::ui::AppState::instance()->setGroups(std::move(groups));
     }
     // Zrzut do obejrzenia: tylko gdy ustawiono ES_QML_SHOTS.
+    // 8-87: czy kursor myszy jest schowany.
+    Q_INVOKABLE bool pointerHidden() const {
+        const QCursor* c = QGuiApplication::overrideCursor();
+        return c != nullptr && c->shape() == Qt::BlankCursor;
+    }
     Q_INVOKABLE QString shotDir() const { return qEnvironmentVariable("ES_QML_SHOTS"); }
     // 8-41: wybór DLC tak, jak dostaje go wątek poleceń. Lista z ekranu przychodzi jako żywy QJSValue.
     Q_INVOKABLE QString chosenDlcs(const QVariant& dlcs) const {

@@ -15,10 +15,12 @@
 #include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QObject>
+#include <QPointF>
 #include <QQmlEngine>
 #include <QString>
 #include <QStringList>
 #include <QThread>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -123,6 +125,7 @@ public:
     AppState(AppState&&) = delete;
     AppState& operator=(AppState&&) = delete;
     ~AppState() override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
     [[nodiscard]] LibraryModel* library() noexcept { return &library_; }
     [[nodiscard]] LibraryNavigation* navigation() noexcept { return &navigation_; }
@@ -403,6 +406,8 @@ private:
     ArtBrowser art_;
     ArtMotion motion_;
     bool tv_ = false;
+    QTimer pointer_time_;   // TV: kursor widać, dopóki mysz się rusza i chwilę potem
+    QPointF pointer_at_{};  // system zgłasza ruch także bez zmiany miejsca
     bool force_tv_ = false;
     QString notice_;
     QString phase_ = QStringLiteral("ready");

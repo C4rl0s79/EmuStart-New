@@ -4,6 +4,7 @@ import QtQuick
 // Góra/dół między pozycjami, B wraca.
 FocusScope {
     id: page
+    readonly property bool tabFence: true  // Input.tab
 
     property real size: 18
     property int start: 0  // od którego serwisu zacząć; za ostatnim: klucze na innych komputerach
@@ -64,16 +65,19 @@ FocusScope {
         id: flick
         SmoothWheel { id: wheel; target: flick }
         anchors.fill: parent
-        anchors.margins: AppState.tv ? parent.height * 0.05 : 40
-        contentHeight: content.implicitHeight
+        readonly property real edge: page.size * 0.5  // ramka zaznaczenia wystaje poza przycisk; bez zapasu lista ją ucina
+        anchors.margins: (AppState.tv ? parent.height * 0.05 : 40) - edge
+        contentHeight: 2 * edge + content.implicitHeight
         clip: true
         Column {
             id: content
-            width: parent.width
+            x: flick.edge
+            y: flick.edge
+            width: flick.width - 2 * flick.edge
             spacing: page.size
             Text {
                 text: "ŹRÓDŁA GRAFIK"
-                color: Theme.primary
+                color: Theme.accentPixel
                 font.family: Theme.displayFont
                 font.pixelSize: page.size * 1.8
                 textFormat: Text.PlainText

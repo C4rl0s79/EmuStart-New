@@ -338,9 +338,8 @@ FocusScope {
         active: page.filterOpen
         focus: active
         sourceComponent: LibraryFilter {
-            size: page.bodySize
+            size: page.bodySize * 1.25
             onDismissed: page.filterOpen = false
-            onSettingsRequested: { page.filterOpen = false; page.settingsRequested("library") }
         }
         onLoaded: item.forceActiveFocus()
         onActiveChanged: if (!active) { page.jumpTo(Math.max(0, AppState.library.rowOf(page.filterFrom))); flow.forceActiveFocus() }

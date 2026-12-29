@@ -3,6 +3,7 @@ import QtQuick
 // Logowanie do RetroAchievements (7-16). Góra/dół między pozycjami, B wraca; po udanym logowaniu okno się zamyka.
 FocusScope {
     id: page
+    readonly property bool tabFence: true  // Input.tab
 
     property real size: 18
     readonly property var state_: AppState.achievements
@@ -46,7 +47,7 @@ FocusScope {
         spacing: page.size
         Text {
             text: "RETROACHIEVEMENTS"
-            color: Theme.primary
+            color: Theme.accentPixel
             font.family: Theme.displayFont
             font.pixelSize: page.size * 1.8
             textFormat: Text.PlainText

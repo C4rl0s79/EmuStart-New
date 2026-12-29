@@ -381,34 +381,42 @@ TestCase {
         verify(page.sidebar.contentY > 0)
     }
 
-    // 8-66: kolejka z lewego panelu na pulpicie i z panelu filtrów (X) w TV; B wraca tam, skąd otwarto.
-    function test_queue_entry_data() { return [{tag: "pulpit", tv: false}, {tag: "tv", tv: true}] }
-    function test_queue_entry(row) {
-        AppState.tv = row.tv
+    // 8-87: w TV kursor pojawia się po ruchu myszy i sam znika; na pulpicie jest zawsze.
+    function test_tv_pointer_shows_on_move() {
+        verify(!Samples.pointerHidden())
+        AppState.tv = true
+        verify(Samples.pointerHidden())
+        mouseMove(win.contentItem, 300, 300)
+        mouseMove(win.contentItem, 340, 320)
+        tryVerify(function () { return !Samples.pointerHidden() })
+        wait(1500)
+        verify(!Samples.pointerHidden())
+        tryVerify(function () { return Samples.pointerHidden() }, 4000)
+        mouseMove(win.contentItem, 200, 200)
+        tryVerify(function () { return !Samples.pointerHidden() })
+        AppState.tv = false                 // zmiana widoku w trakcie: kursor zostaje na stałe
+        wait(3300)
+        verify(!Samples.pointerHidden())
+    }
+
+    // 8-66: kolejka z lewego panelu na pulpicie. W TV i bez myszy jest w Ustawieniach (8-87, tst_settings).
+    function test_queue_entry() {
+        AppState.tv = false
         AppState.setQueue([{game: "gog:1", gameTitle: "Pierwsza gra", title: "Instalacja", state: "running", percent: 25, started: true},
                            {game: "gog:2", gameTitle: "Druga gra", title: "Instalacja", state: "paused", percent: 40, started: true},
                            {game: "gog:3", gameTitle: "Trzecia gra", title: "Naprawa", state: "waiting", percent: -1, started: false}])
         tryVerify(function () { return screen() !== null && screen().item !== null })
         var page = screen().item
-        if (row.tv) {
-            page.filterOpen = true
-            tryVerify(function () { return findChild(page, "libraryFilter") !== null })
-            shot("filtry_tv")
-            findChild(page, "libraryFilter").chosen("queue")
-        } else {
-            compare(findChild(page, "queueLink").text, "Kolejka pobierania  (3)")
-            mouseClick(findChild(page, "queueLink"))
-        }
+        compare(findChild(page, "queueLink").text, "Kolejka pobierania  (3)")
+        mouseClick(findChild(page, "queueLink"))
         tryVerify(function () { return findChild(page, "queueMenu") !== null && findChild(page, "queueMenu").activeFocus })
-        shot("kolejka_" + row.tag)
+        shot("kolejka_pulpit")
         key(Qt.Key_Down)
         key(Qt.Key_Return)
-        shot("kolejka_" + row.tag + "_gra")
+        shot("kolejka_pulpit_gra")
         key(Qt.Key_Escape)
         key(Qt.Key_Escape)
         tryVerify(function () { return findChild(page, "queueMenu") === null })
-        compare(page.filterOpen, row.tv)
-        page.filterOpen = false
         AppState.setQueue([])
     }
 
@@ -590,7 +598,15 @@ TestCase {
         tryVerify(function () { return findChild(page, "libraryFilter") !== null })
         var panel = findChild(page, "libraryFilter")
         tryVerify(function () { return panel.activeFocus })
+        // 8-87: okno na środku, „Pokazuj gry” pierwsze, bez kolejki i ukrytych platform.
+        var box = findChild(panel, "morePanel")
+        verify(Math.abs(box.x + box.width / 2 - panel.width / 2) < 1 && Math.abs(box.y + box.height / 2 - panel.height / 2) < 1)
+        verify(box.x > 0 && box.y > 0)
+        compare(panel.items.map(function (i) { return i.key }).filter(function (k) { return ["show", "search", "sort", "genre", "decade", "players", "region", "developer", "clear"].indexOf(k) < 0 }).length, 0)
+        compare(panel.items[0].key, "show")
+        if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/filtry_okno_" + data.tag + ".png") }
         if (data.tv) {  // 7-34: szukanie z pada; klawiatura pisze, START kończy
+            key(Qt.Key_Down)
             key(Qt.Key_Return)
             tryVerify(function () { var k = findChild(page, "screenKeyboard"); return k && k.activeFocus })
             var board = findChild(page, "screenKeyboard")
@@ -604,21 +620,22 @@ TestCase {
             tryVerify(function () { return panel.activeFocus && !panel.typing })
             compare(AppState.library.search, "Steam 0")
             verify(AppState.library.count > 0 && AppState.library.count < 70)
+            compare(panel.current, 1)
             AppState.library.search = ""
-            key(Qt.Key_Down)
+            panel.current = 1
         }
-        key(Qt.Key_Down); key(Qt.Key_Return)              // Gatunek
+        key(Qt.Key_Down); key(Qt.Key_Down); key(Qt.Key_Return)  // Gatunek
         compare(panel.facet, "genre")
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/filtry_" + data.tag + ".png") }
         key(Qt.Key_Escape)                                // B: poziom wyżej, panel zostaje
         compare(panel.facet, "")
         verify(page.filterOpen)
-        compare(panel.current, data.tv ? 2 : 1)
+        compare(panel.current, data.tv ? 3 : 2)
         key(Qt.Key_Return); key(Qt.Key_Down); key(Qt.Key_Return)
         compare(AppState.library.genre, "action")
         compare(AppState.library.count, 10)
-        compare(panel.current, data.tv ? 2 : 1)
-        compare(panel.items[data.tv ? 2 : 1].value, "Akcja")
+        compare(panel.current, data.tv ? 3 : 2)
+        compare(panel.items[data.tv ? 3 : 2].value, "Akcja")
         if (Samples.shotDir() !== "") { wait(300); grabImage(win.contentItem).save(Samples.shotDir() + "/filtry_lista_" + data.tag + ".png") }
         key(Qt.Key_Escape)
         tryVerify(function () { return !page.filterOpen })
@@ -840,14 +857,14 @@ TestCase {
         key(Qt.Key_Escape)
         compare(page.systems.count, 6)
         compare(page.systems.currentIndex, 0)
-        // 7-7k: „Wszystkie” i GOG mają własne ilustracje.
+        // 8-87: każda pozycja ma własne logo.
         var picture = findChild(page.systems.currentItem, "platformLogo")
-        compare(picture.source.toString(), "qrc:/emustart/category-all.png")
+        compare(picture.source.toString(), "qrc:/emustart/menu/all.png")
         tryCompare(picture, "status", Image.Ready)
         key(Qt.Key_Right)
         compare(AppState.navigation.keyAt(page.systems.currentIndex), "fam:pc")
         picture = findChild(page.systems.currentItem, "platformLogo")
-        compare(picture.source.toString(), "qrc:/emustart/category-pc.png")
+        compare(picture.source.toString(), "qrc:/emustart/menu/pc.png")
         tryCompare(picture, "status", Image.Ready)
         if (Samples.shotDir() !== "") {
             win.width = 1920; win.height = 1080
@@ -856,16 +873,15 @@ TestCase {
         }
         key(Qt.Key_Return)
         // 8-84: w kategorii każda pozycja ma swój napis, nie powtórzone logo kategorii.
-        for (const [entry, name] of [["fam:pc", "all"], ["fav:fam:pc", "favorites"]]) {
+        for (const [entry, name] of [["fam:pc", "pc-all"], ["fav:fam:pc", "pc-favorites"]]) {
             page.systems.currentIndex = AppState.navigation.rowOf(entry)
-            compare(findChild(page.systems.currentItem, "platformLogo").source.toString(), "qrc:/emustart/category-" + name + ".png")
+            compare(findChild(page.systems.currentItem, "platformLogo").source.toString(), "qrc:/emustart/menu/" + name + ".png")
         }
         if (Samples.shotDir() !== "") { wait(700); grabImage(win.contentItem).save(Samples.shotDir() + "/platformy_pc.png") }
         page.systems.currentIndex = AppState.navigation.rowOf("src:gog")
         compare(AppState.navigation.keyAt(page.systems.currentIndex), "src:gog")
         picture = findChild(page.systems.currentItem, "platformLogo")
-        compare(picture.source.toString(), "qrc:/emustart/platform-gog.png")
-        tryCompare(picture, "status", Image.Ready)
+        compare(picture.source.toString(), "image://es/" + "d".repeat(64))  // prawdziwe logo, bez własnego rysunku
         if (Samples.shotDir() !== "") {
             win.width = 1920; win.height = 1080
             wait(500)
@@ -891,6 +907,16 @@ TestCase {
         tryVerify(function () { return screen().item.systems !== undefined })
         compare(AppState.navigation.keyAt(screen().item.systems.currentIndex), "sys:snes")
         AppState.navigation.showAll()
+    }
+
+    // 8-87: każda pozycja menu ma swoje logo w programie (literówka w nazwie dałaby puste miejsce).
+    function test_menu_logos_load() {
+        var names = ["all", "favorites", "series", "collections"]
+        for (const f of ["pc", "console", "computer", "arcade"]) names = names.concat([f, f + "-all", f + "-favorites", f + "-series"])
+        for (const n of names) {
+            var image = createTemporaryQmlObject('import QtQuick; Image { source: "qrc:/emustart/menu/' + n + '.png" }', tc)
+            compare(image.status, Image.Ready, n)
+        }
     }
 
     // 6b-18: B na wyborze platformy pyta o wyjście; B zamyka pytanie i fokus wraca do listy.

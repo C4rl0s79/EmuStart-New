@@ -21,7 +21,7 @@ Rectangle {
 
     implicitHeight: size * 2.5
     radius: size * 0.4
-    color: focused || selected ? Theme.surfaceRaised : "transparent"
+    color: focused ? Theme.surfaceRaised : selected ? Theme.secondary : "transparent"
     border.color: focused ? Theme.focusRing : "transparent"
     border.width: Math.max(2, size * 0.13)
 
@@ -56,7 +56,7 @@ Rectangle {
         elide: Text.ElideMiddle
         horizontalAlignment: Text.AlignRight
         text: row.cycles && row.focused ? "‹  " + row.value + "  ›" : row.opens ? row.value + "   ›" : row.value
-        color: row.cycles ? Theme.accentPixel : Theme.textMuted
+        color: row.selected && !row.focused ? Theme.text : row.cycles ? Theme.accentPixel : Theme.textMuted
         font.family: Theme.bodyFont
         font.pixelSize: row.size
         textFormat: Text.PlainText

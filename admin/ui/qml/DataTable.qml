@@ -244,11 +244,11 @@ FocusScope {
                             visible: parent.fraction >= 0
                             anchors.top: parent.bottom; anchors.topMargin: 3
                             width: parent.width; height: 5; radius: 2
-                            color: Theme.surfaceRaised
+                            color: Theme.background; border.color: Theme.surfaceRaised
                             Rectangle {
                                 height: parent.height; radius: 2
                                 width: parent.width * Math.min(1, Math.max(0, parent.parent.fraction))
-                                color: Theme.primary
+                                color: Theme.progress
                             }
                         }
                     }

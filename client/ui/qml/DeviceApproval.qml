@@ -4,6 +4,7 @@ import QtQuick
 // ZEZWÓL / ODRZUĆ. Fokus uwięziony w nakładce, dopóki są zgłoszenia; lewo/prawo między przyciskami.
 FocusScope {
     id: overlay
+    readonly property bool tabFence: true  // Input.tab
 
     readonly property var request: AppState.pendingDevices.length > 0 ? AppState.pendingDevices[0] : null
     readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
@@ -44,7 +45,7 @@ FocusScope {
             spacing: overlay.size
             Text {
                 text: "NOWE URZĄDZENIE"
-                color: Theme.primary
+                color: Theme.accentPixel
                 font.family: Theme.displayFont
                 font.pixelSize: overlay.size * 1.4
                 textFormat: Text.PlainText

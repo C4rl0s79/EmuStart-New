@@ -38,7 +38,6 @@ Column {
         width: Math.min(parent.width, 460)
         size: 14
         label: "Client ID"
-        activeFocusOnTab: true
         Keys.onDownPressed: secretField.forceActiveFocus()
     }
     FormField {
@@ -48,7 +47,6 @@ Column {
         size: 14
         label: "Client Secret"
         password: true
-        activeFocusOnTab: true
         Keys.onUpPressed: idField.forceActiveFocus()
         Keys.onDownPressed: panel.down()
     }

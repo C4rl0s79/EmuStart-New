@@ -60,7 +60,7 @@ Item {
         width: parent.width
         height: Math.max(4, bar.size * 0.35)
         radius: height / 2
-        color: Theme.surfaceRaised
+        color: Theme.background; border.color: Theme.surfaceRaised
         Rectangle {  // etap bez liczb: przesuwający się odcinek; stoi, gdy okno nie jest aktywne (np. trwa gra)
             id: busy
             objectName: "jobBusy"
@@ -68,7 +68,7 @@ Item {
             width: parent.width * 0.25
             height: parent.height
             radius: parent.radius
-            color: Theme.accentPixel
+            color: Theme.progress
             // 10 razy na sekundę: płynna animacja przy rysowaniu procesorem zajmuje ponad cały rdzeń (7-24).
             property int step: 0
             x: track.width * (step / 16 * 1.25 - 0.25)
@@ -84,7 +84,7 @@ Item {
             width: parent.width * (AppState.jobTotal > 0 ? AppState.jobDone / AppState.jobTotal : 0)
             height: parent.height
             radius: parent.radius
-            color: Theme.accentPixel
+            color: Theme.progress
         }
     }
 }

@@ -18,7 +18,7 @@ Window {
         height: 36
         radius: 8
         color: area.pressed || activeFocus ? "#24402E" : "#17261C"
-        border.color: activeFocus ? "#F2C14E" : "#24402E"
+        border.color: activeFocus ? "#F98F06" : "#24402E"
         activeFocusOnTab: true
         Keys.onReturnPressed: clicked()
         Keys.onSpacePressed: clicked()
@@ -74,16 +74,16 @@ Window {
                     height: body.height + 28
                     radius: 12
                     color: "#17261C"
-                    border.color: modelData.problem !== "" ? "#F2C14E" : "#24402E"
+                    border.color: modelData.problem !== "" ? "#F98F06" : "#24402E"
                     Column {
                         id: body
                         x: 16; y: 14
                         width: parent.width - 32
                         spacing: 6
-                        Text { text: "[" + card.modelData.api + "]  " + card.modelData.name; color: "#9CC26A"; font.pixelSize: 18; font.bold: true; textFormat: Text.PlainText }
+                        Text { text: "[" + card.modelData.api + "]  " + card.modelData.name; color: "#F98F06"; font.pixelSize: 18; font.bold: true; textFormat: Text.PlainText }
                         Text { text: card.modelData.kind; color: "#A9BCA3"; font.pixelSize: 14; textFormat: Text.PlainText }
                         Text { visible: text !== ""; width: parent.width; elide: Text.ElideMiddle; text: card.modelData.id; color: "#A9BCA3"; font.pixelSize: 12; textFormat: Text.PlainText }
-                        Text { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; text: card.modelData.problem; color: "#F2C14E"; font.pixelSize: 15; textFormat: Text.PlainText }
+                        Text { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; text: card.modelData.problem; color: "#F98F06"; font.pixelSize: 15; textFormat: Text.PlainText }
                         Text { visible: card.modelData.problem === ""; text: "Wciśnięte: " + (card.now.buttons || "nic"); color: "#E9EFE4"; font.pixelSize: 16; textFormat: Text.PlainText }
                         Flow {
                             width: parent.width
@@ -101,7 +101,7 @@ Window {
                                         Rectangle {
                                             x: parent.width / 2 + Math.min(0, axisItem.a.value) * parent.width / 2
                                             width: Math.max(2, Math.abs(axisItem.a.value) * parent.width / 2)
-                                            height: parent.height; radius: 4; color: "#9CC26A"
+                                            height: parent.height; radius: 4; color: "#F98F06"
                                         }
                                     }
                                 }

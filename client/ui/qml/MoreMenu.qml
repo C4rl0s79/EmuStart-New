@@ -1,13 +1,15 @@
 import QtQuick
 
-// Lista wysuwana z prawej: wersje, emulatory, kolekcje, seria i zapisy na stronie gry.
+// Lista wysuwana z prawej: wersje, emulatory, kolekcje, seria i zapisy na stronie gry. `centered` = okno na środku (filtry).
 FocusScope {
     id: menu
+    readonly property bool tabFence: true  // Input.tab
 
     property var items: []
     property string title: "WIĘCEJ"
     property string note: ""  // wyjaśnienie pod tytułem
     property real size: 24
+    property bool centered: false
     property alias current: list.currentIndex
     property var hints: [{button: "A", label: "Wybierz"}, {button: "B", label: "Zamknij"}]
     property string placeholder: ""  // niepusty = na dole pole na własną nazwę
@@ -32,6 +34,7 @@ FocusScope {
     function toList() { field.focus = false; forceActiveFocus() }
     function toField() { if (placeholder !== "") field.forceActiveFocus() }
     Component.onCompleted: forceActiveFocus()
+    Keys.onTabPressed: toField()
     Keys.onPressed: (event) => {
         if (field.activeFocus) {
             switch (Input.action(event)) {
@@ -64,18 +67,23 @@ FocusScope {
     MouseArea { anchors.fill: parent; enabled: !AppState.tv; onClicked: menu.closed() }
 
     Item {
-        anchors.right: parent.right
-        width: Math.min(parent.width, menu.size * 27.5)
-        height: parent.height
-        Rectangle { anchors.fill: parent; color: Theme.surface }
+        id: panel
+        objectName: "morePanel"
+        x: menu.centered ? (parent.width - width) / 2 : parent.width - width
+        y: (parent.height - height) / 2
+        width: Math.min(parent.width * (menu.centered ? 0.9 : 1), menu.size * (menu.centered ? 36 : 27.5))
+        // shortcut: okno na środku nie dolicza nagłówków grup; gdy dostanie listę z grupami, doliczyć je tutaj
+        height: menu.centered ? Math.min(parent.height * 0.86, list.y + menu.items.length * menu.size * 2.65 + menu.size * 2 + (AppState.tv ? menu.size * 2.4 : 0))
+                              : parent.height
+        Rectangle { anchors.fill: parent; color: Theme.surface; radius: menu.centered ? menu.size * 0.6 : 0; border.color: Theme.surfaceRaised; border.width: menu.centered ? 2 : 0 }
         MouseArea { anchors.fill: parent }
-        Rectangle { width: 1; height: parent.height; color: Theme.surfaceRaised }
+        Rectangle { visible: !menu.centered; width: 1; height: parent.height; color: Theme.surfaceRaised }
         Text {
             id: heading
             x: menu.size * 2.25
-            y: parent.height * 0.05
+            y: menu.centered ? menu.size * 1.4 : parent.height * 0.05
             text: menu.title
-            color: Theme.primary
+            color: Theme.accentPixel
             font.family: Theme.displayFont
             font.pixelSize: menu.size * 1.35
             textFormat: Text.PlainText
@@ -125,7 +133,7 @@ FocusScope {
             id: hints
             x: heading.x
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: parent.height * 0.05
+            anchors.bottomMargin: menu.centered ? menu.size : parent.height * 0.05
             textSize: menu.size
             hints: AppState.tv ? menu.hints : []
         }

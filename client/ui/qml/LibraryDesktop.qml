@@ -115,7 +115,7 @@ FocusScope {
                 enabled: AppState.navigation.depth > 0
                 onClicked: page.back()
             }
-            color: Theme.primary
+            color: Theme.accentPixel
             font.family: Theme.displayFont
             font.pixelSize: 28
             textFormat: Text.PlainText
@@ -209,7 +209,7 @@ FocusScope {
                 required property int games
                 width: ListView.view.width
                 height: 44
-                color: ListView.isCurrentItem ? Theme.surfaceRaised : "transparent"
+                color: ListView.isCurrentItem ? Theme.secondary : "transparent"
                 border.color: ListView.isCurrentItem && sidebar.activeFocus ? Theme.focusRing : "transparent"
                 border.width: 2
                 Text {
@@ -229,7 +229,7 @@ FocusScope {
                     anchors.right: parent.right
                     anchors.rightMargin: 20
                     text: games
-                    color: Theme.textMuted
+                    color: parent.ListView.isCurrentItem ? Theme.text : Theme.textMuted
                     font.family: Theme.bodyFont
                     font.pixelSize: 15
                 }
@@ -294,6 +294,7 @@ FocusScope {
 
         TextInput {
             id: search
+            activeFocusOnTab: true
             anchors.fill: parent
             anchors.leftMargin: 16
             anchors.rightMargin: 48
@@ -551,10 +552,9 @@ FocusScope {
         active: page.filterOpen
         focus: active
         sourceComponent: LibraryFilter {
-            size: 18
+            size: 22
             Component.onCompleted: if (page.filterFacet !== "") enter(page.filterFacet)
             onDismissed: page.filterOpen = false
-            onSettingsRequested: { page.filterOpen = false; page.settingsRequested("library") }
         }
         onLoaded: item.forceActiveFocus()
         onActiveChanged: if (!active) filterButton.forceActiveFocus()

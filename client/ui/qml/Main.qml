@@ -289,7 +289,7 @@ Window {
         id: loadingPage
         Text {
             text: "ŁĄCZĘ Z SERWEREM…"
-            color: Theme.primary
+            color: Theme.accentPixel
             font.family: Theme.displayFont
             font.pixelSize: 32
             horizontalAlignment: Text.AlignHCenter

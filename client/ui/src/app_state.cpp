@@ -24,6 +24,7 @@
 #include <QKeyEvent>
 #include <QLocale>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QSysInfo>
 #include <QTimer>
 #include <QUrl>
@@ -61,6 +62,10 @@ std::uint32_t hidden_flags(const QVariantMap& settings) {
 }  // namespace
 
 AppState::AppState(QObject* parent) : QObject(parent) {
+    pointer_time_.setSingleShot(true);
+    pointer_time_.setInterval(3000);
+    connect(&pointer_time_, &QTimer::timeout, this,
+            [] { QGuiApplication::changeOverrideCursor(QCursor(Qt::BlankCursor)); });
     connect(&library_, &LibraryModel::filtersEdited, this,
             [this](const QString& json) { setSetting(QStringLiteral("library.filters"), json); });
     connect(&library_, &LibraryModel::grouped, this, [this] {
@@ -76,6 +81,19 @@ AppState::AppState(QObject* parent) : QObject(parent) {
             }
         }
     });
+}
+
+bool AppState::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::MouseMove) {
+        const QPointF at = static_cast<QMouseEvent*>(event)->globalPosition();
+        if (at != std::exchange(pointer_at_, at)) {
+            if (!pointer_time_.isActive()) {
+                QGuiApplication::changeOverrideCursor(QCursor(Qt::ArrowCursor));
+            }
+            pointer_time_.start();
+        }
+    }
+    return QObject::eventFilter(watched, event);
 }
 
 AppState::~AppState() {
@@ -98,11 +116,16 @@ void AppState::setTv(bool tv) {
         return;
     }
     tv_ = tv;
-    // TV: kursor ukryty; kliknięcie pada działa tylko na element z fokusem (SPECIFICATION §11).
+    // TV: kursor ukryty, chyba że mysz się rusza; kliknięcie pada działa tylko na element z fokusem
+    // (SPECIFICATION §11).
     if (QGuiApplication::instance() != nullptr) {
         if (tv_) {
             QGuiApplication::setOverrideCursor(QCursor(Qt::BlankCursor));
+            pointer_at_ = QCursor::pos();
+            qApp->installEventFilter(this);
         } else {
+            qApp->removeEventFilter(this);
+            pointer_time_.stop();
             QGuiApplication::restoreOverrideCursor();
         }
     }

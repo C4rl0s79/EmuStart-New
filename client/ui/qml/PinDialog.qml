@@ -3,6 +3,7 @@ import QtQuick
 // PIN gracza (6d-1): 4–8 cyfr z klawiatury albo z klawiatury ekranowej na padzie. B wraca.
 FocusScope {
     id: page
+    readonly property bool tabFence: true  // Input.tab
 
     property real size: 18
     property string title
@@ -49,7 +50,7 @@ FocusScope {
             width: parent.width
             elide: Text.ElideRight
             text: page.title
-            color: Theme.primary
+            color: Theme.accentPixel
             font.family: Theme.displayFont
             font.pixelSize: page.size * 1.6
             textFormat: Text.PlainText
