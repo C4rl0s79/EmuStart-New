@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.28)
 
 # Funkcja manifestu vcpkg `client` (SDL3 dla pada) tylko, gdy klient może być budowany: musi być ustawiona przed
 # project(), bo wtedy toolchain vcpkg instaluje zależności.
-if(NOT DEFINED ES_BUILD_CLIENT OR NOT ES_BUILD_CLIENT STREQUAL "OFF")
+# Android: pad obsługują zdarzenia systemu, bez SDL3.
+if(NOT VCPKG_TARGET_TRIPLET MATCHES "android" AND (NOT DEFINED ES_BUILD_CLIENT OR NOT ES_BUILD_CLIENT STREQUAL "OFF"))
   list(APPEND VCPKG_MANIFEST_FEATURES client)
 endif()
 
@@ -50,8 +51,14 @@ find_package(liblzma CONFIG REQUIRED)  # nagłówki Inno `galaxy_*.exe` (klient,
 find_package(unofficial-sodium CONFIG REQUIRED)
 # Pad klienta (funkcja vcpkg `client`): tutaj, bo target musi być widoczny we wszystkich katalogach z modułami QML
 # linkującymi es_ui (client/, admin/ui, tests/qml).
-if(NOT ES_BUILD_CLIENT STREQUAL "OFF")
+if(NOT ANDROID AND NOT ES_BUILD_CLIENT STREQUAL "OFF")
   find_package(SDL3 CONFIG QUIET)
+endif()
+
+if(ANDROID)
+  # std::jthread i std::stop_token w libc++ z NDK 27.
+  add_compile_options(-fexperimental-library)
+  add_link_options(-fexperimental-library)
 endif()
 
 add_subdirectory(libs/common)
@@ -65,8 +72,11 @@ add_subdirectory(libs/update)
 add_subdirectory(libs/imgdec)
 add_subdirectory(libs/storage)
 add_subdirectory(libs/catalog)
-add_subdirectory(server)
-add_subdirectory(admin)
+# Serwer i panel działają tylko na Windows.
+if(NOT ANDROID)
+  add_subdirectory(server)
+  add_subdirectory(admin)
+endif()
 add_subdirectory(client)
 if(ES_BUILD_TESTS)
   add_subdirectory(tests)

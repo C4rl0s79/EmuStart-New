@@ -2,12 +2,12 @@
 
 #include "es/cli/app/media_sync.hpp"
 #include "es/cli/app/save_sync.hpp"
+#include "es/common/file_ops.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 
 #include <boost/json.hpp>
-#include <windows.h>
 
 #include <algorithm>
 #include <array>
@@ -26,7 +26,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr DWORD kMaxFile = 1U << 20U;
+constexpr std::uint64_t kMaxFile = 1U << 20U;
 
 // `path` względem folderu ustawień: plik, folder (na końcu `/`) albo `*` w nazwie. `local` = wzorzec
 // `Sekcja|Klucz` (bez sekcji: `Klucz`) wartości, które należą do komputera. Numer wersji ustawień wędruje
@@ -411,8 +411,7 @@ std::optional<std::string> read_file(const fs::path& file) {
 }
 
 bool linked(const fs::path& path) {
-    const DWORD a = GetFileAttributesW(path.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+    return common::is_link(path);
 }
 
 bool through_link(const fs::path& base, const fs::path& rel) {
@@ -453,12 +452,11 @@ std::expected<Found, std::string> contents(const Family& family, const fs::path&
     const auto take = [&](const fs::path& file) -> bool {
         std::string name = common::utf8_of(file.lexically_relative(base));
         std::ranges::replace(name, '\\', '/');
-        WIN32_FILE_ATTRIBUTE_DATA a{};
-        if (!listed(family, name) || GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &a) == 0 ||
-            (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        const auto stamp = common::file_stamp(file);
+        if (!listed(family, name) || !stamp || stamp->directory) {
             return true;
         }
-        if (linked(file) || a.nFileSizeHigh != 0 || a.nFileSizeLow > kMaxFile) {
+        if (linked(file) || stamp->size > kMaxFile) {
             out.skipped.insert(std::move(name));
             return true;
         }

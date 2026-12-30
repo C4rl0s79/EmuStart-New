@@ -10,4 +10,6 @@ es_add_library(es_catalog
   PUBLIC_LINK
     es::api
     es::net
-    es::storage)
+    es::storage
+  PRIVATE_LINK
+    $<$<PLATFORM_ID:Android>:icu>)

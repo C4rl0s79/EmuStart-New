@@ -1,23 +1,16 @@
 #include "es/storage/secret_store.hpp"
 
 #include "es/storage/atomic_file.hpp"
-
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-// windows.h musi być pierwszy
-#include <dpapi.h>
+#include "es/storage/system_cipher.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <random>
+#include <span>
 #include <utility>
 
 namespace es::storage {
@@ -26,8 +19,6 @@ namespace {
 
 // Nagłówek pliku: magia + wersja formatu. Po nim blob DPAPI.
 constexpr std::array<char, 8> kMagic = {'E', 'S', 'S', 'E', 'C', 'R', '0', '1'};
-// Entropia aplikacji: blob DPAPI innej aplikacji tego samego konta nie odszyfruje się jako sejf EmuStart.
-constexpr std::string_view kEntropy = "EmuStart secrets.bin v1";
 constexpr std::size_t kMaxFileBytes = std::size_t{16} * 1024U * 1024U;
 
 std::unexpected<SecretError> fail(SecretErrc code, std::string message) {
@@ -36,14 +27,14 @@ std::unexpected<SecretError> fail(SecretErrc code, std::string message) {
 
 void wipe(std::string& s) noexcept {
     if (!s.empty()) {
-        SecureZeroMemory(s.data(), s.size());
+        wipe_bytes(s.data(), s.size());
     }
     s.clear();
 }
 
 void wipe(std::vector<std::uint8_t>& v) noexcept {
     if (!v.empty()) {
-        SecureZeroMemory(v.data(), v.size());
+        wipe_bytes(v.data(), v.size());
     }
     v.clear();
 }
@@ -60,7 +51,7 @@ bool get_u32(const std::vector<std::uint8_t>& in, std::size_t& pos, std::uint32_
     }
     n = 0;
     for (int i = 0; i < 4; ++i) {
-        n |= static_cast<std::uint32_t>(in[pos + i]) << (8 * i);
+        n |= static_cast<std::uint32_t>(in[pos + static_cast<std::size_t>(i)]) << (8 * i);
     }
     pos += 4;
     return true;
@@ -107,9 +98,8 @@ bool decode(const std::vector<std::uint8_t>& in, std::map<std::string, SecretVal
     return pos == in.size();
 }
 
-DATA_BLOB blob_of(const void* data, std::size_t size) {
-    return DATA_BLOB{static_cast<DWORD>(size), static_cast<BYTE*>(const_cast<void*>(data))};  // NOLINT: API C
-}
+// Entropia aplikacji: blob DPAPI innej aplikacji tego samego konta nie odszyfruje się jako sejf EmuStart.
+constexpr std::string_view kEntropy = "EmuStart secrets.bin v1";
 
 }  // namespace
 
@@ -175,19 +165,16 @@ SecretResult<SecretStore> SecretStore::open(std::filesystem::path file) {
         header() != std::string_view(kMagic.data(), kMagic.size())) {
         return fail(SecretErrc::corrupt, "plik nie jest sejfem EmuStart w tej wersji");
     }
-    DATA_BLOB cipher = blob_of(bytes.data() + kMagic.size(), bytes.size() - kMagic.size());
-    DATA_BLOB entropy = blob_of(kEntropy.data(), kEntropy.size());
-    DATA_BLOB plain{};
-    if (!CryptUnprotectData(&cipher, nullptr, &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
-                            &plain)) {
-        return fail(SecretErrc::corrupt,
-                    "DPAPI odrzuca sejf (zmieniony plik, inne konto albo inny komputer)");
+    auto clear = system_unprotect(std::span(bytes).subspan(kMagic.size()), kEntropy);
+    if (!clear && clear.error() == CipherError::unavailable) {
+        return fail(SecretErrc::io_error, "system chwilowo nie otwiera sejfu");
     }
-    std::vector<std::uint8_t> clear(plain.pbData, plain.pbData + plain.cbData);
-    SecureZeroMemory(plain.pbData, plain.cbData);
-    LocalFree(plain.pbData);
-    const bool ok = decode(clear, store.entries_);
-    wipe(clear);
+    if (!clear) {
+        return fail(SecretErrc::corrupt,
+                    "system odrzuca sejf (zmieniony plik, inne konto albo inny komputer)");
+    }
+    const bool ok = decode(*clear, store.entries_);
+    wipe(*clear);
     if (!ok) {
         return fail(SecretErrc::corrupt, "niepoprawna treść sejfu");
     }
@@ -240,18 +227,13 @@ SecretResult<void> SecretStore::erase(std::string_view name) {
 
 SecretResult<void> SecretStore::save(const std::map<std::string, SecretValue, std::less<>>& entries) const {
     std::vector<std::uint8_t> clear = encode(entries);
-    DATA_BLOB plain = blob_of(clear.data(), clear.size());
-    DATA_BLOB entropy = blob_of(kEntropy.data(), kEntropy.size());
-    DATA_BLOB cipher{};
-    const BOOL protected_ok = CryptProtectData(&plain, L"EmuStart secrets", &entropy, nullptr, nullptr,
-                                               CRYPTPROTECT_UI_FORBIDDEN, &cipher);
+    const auto cipher = system_protect(clear, kEntropy);
     wipe(clear);
-    if (!protected_ok) {
-        return fail(SecretErrc::crypto_error, "DPAPI odmówiło szyfrowania");
+    if (!cipher) {
+        return fail(SecretErrc::crypto_error, "system odmówił szyfrowania");
     }
     std::vector<std::uint8_t> bytes(kMagic.begin(), kMagic.end());
-    bytes.insert(bytes.end(), cipher.pbData, cipher.pbData + cipher.cbData);
-    LocalFree(cipher.pbData);
+    bytes.insert(bytes.end(), cipher->begin(), cipher->end());
 
     switch (write_file_atomic(file_, bytes, before_replace_for_tests)) {
         case AtomicWrite::ok:

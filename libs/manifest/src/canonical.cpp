@@ -18,6 +18,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <unicode/unorm2.h>
 #endif
 
 namespace es::manifest {
@@ -72,7 +74,10 @@ bool is_nfc(std::string_view utf8) {
                               reinterpret_cast<LPCWSTR>(wide->data()),  // NOLINT: UTF-16 Windows
                               static_cast<int>(wide->size())) != FALSE;
 #else
-#error "es_manifest: sprawdzanie NFC jest zaimplementowane tylko dla Windows (projekt tylko Windows)"
+    UErrorCode err = U_ZERO_ERROR;
+    const UNormalizer2* nfc = unorm2_getNFCInstance(&err);
+    const UBool ok = unorm2_isNormalized(nfc, wide->data(), static_cast<std::int32_t>(wide->size()), &err);
+    return U_SUCCESS(err) && ok;
 #endif
 }
 
@@ -84,6 +89,7 @@ std::optional<std::string> to_nfc(std::string_view utf8) {
     if (!wide) {
         return std::nullopt;
     }
+#ifdef _WIN32
     const auto* src = reinterpret_cast<LPCWSTR>(wide->data());  // NOLINT: UTF-16 Windows
     const int len = static_cast<int>(wide->size());
     int need = NormalizeString(NormalizationC, src, len, nullptr, 0);
@@ -103,6 +109,19 @@ std::optional<std::string> to_nfc(std::string_view utf8) {
         need = -got;
     }
     return std::nullopt;
+#else
+    UErrorCode err = U_ZERO_ERROR;
+    const UNormalizer2* nfc = unorm2_getNFCInstance(&err);
+    std::u16string out(wide->size() * 3, u'\0');  // NFC wydłuża UTF-16 najwyżej trzykrotnie
+    const std::int32_t got = unorm2_normalize(nfc, wide->data(), static_cast<std::int32_t>(wide->size()),
+                                              out.data(), static_cast<std::int32_t>(out.size()), &err);
+    if (U_FAILURE(err)) {
+        return std::nullopt;
+    }
+    out.resize(static_cast<std::size_t>(got));
+    auto back = common::utf16_to_utf8(out);
+    return back ? std::optional<std::string>(std::move(*back)) : std::nullopt;
+#endif
 }
 
 namespace {

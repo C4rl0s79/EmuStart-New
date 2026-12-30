@@ -29,9 +29,11 @@
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
+#ifdef _WIN32
 #include <windows.h>
 // Po windows.h: wincrypt korzysta z jego typów.
 #include <wincrypt.h>
+#endif
 
 #include <algorithm>
 #include <array>

@@ -3,12 +3,16 @@
 #include "es/common/cmdline.hpp"
 #include "es/common/path.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 // po windows.h
+#endif
+
 #include <boost/json.hpp>
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <thread>
@@ -22,6 +26,7 @@ namespace {
 namespace fs = std::filesystem;
 namespace json = boost::json;
 
+#ifdef _WIN32
 struct Handle {
     HANDLE h = nullptr;
     ~Handle() {
@@ -34,13 +39,15 @@ struct Handle {
     Handle(const Handle&) = delete;
     Handle& operator=(const Handle&) = delete;
 };
+#endif
 
 struct RunOutput {
-    DWORD exit_code = 1;
+    std::uint32_t exit_code = 1;
     std::string stdout_text;
     std::string stderr_text;
 };
 
+#ifdef _WIN32
 std::expected<RunOutput, std::string> run_isolated(const fs::path& exe, const std::wstring& cmdline,
                                                    std::chrono::milliseconds timeout) {
     SECURITY_ATTRIBUTES sa{};
@@ -153,11 +160,19 @@ std::expected<RunOutput, std::string> run_isolated(const fs::path& exe, const st
         return std::unexpected("es-extract: przekroczono limit czasu");
     }
 
-    GetExitCodeProcess(proc.h, &res.exit_code);
+    DWORD code = 1;
+    GetExitCodeProcess(proc.h, &code);
+    res.exit_code = code;
     t_out.join();
     t_err.join();
     return res;
 }
+#else
+std::expected<RunOutput, std::string> run_isolated(const fs::path& /*exe*/, const std::wstring& /*cmdline*/,
+                                                   std::chrono::milliseconds /*timeout*/) {
+    return std::unexpected("rozpakowywanie archiwów nie działa jeszcze na tym urządzeniu");
+}
+#endif
 
 }  // namespace
 

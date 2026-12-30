@@ -1089,9 +1089,10 @@ std::vector<ScriptStep> galaxy_steps(const std::vector<InnoReg>& entries, const 
                 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
             std::string b;
             for (std::size_t i = 0; i < e.data.size(); i += 3) {
-                std::uint32_t n = static_cast<unsigned char>(e.data[i]) << 16U;
-                n |= i + 1 < e.data.size() ? static_cast<unsigned char>(e.data[i + 1]) << 8U : 0U;
-                n |= i + 2 < e.data.size() ? static_cast<unsigned char>(e.data[i + 2]) : 0U;
+                std::uint32_t n = std::uint32_t{static_cast<unsigned char>(e.data[i])} << 16U;
+                n |= i + 1 < e.data.size() ? std::uint32_t{static_cast<unsigned char>(e.data[i + 1])} << 8U
+                                           : 0U;
+                n |= i + 2 < e.data.size() ? std::uint32_t{static_cast<unsigned char>(e.data[i + 2])} : 0U;
                 const std::size_t rest = e.data.size() - i;
                 b += kB64[(n >> 18U) & 63U];
                 b += kB64[(n >> 12U) & 63U];

@@ -22,7 +22,13 @@ namespace {
 namespace fs = std::filesystem;
 namespace http = boost::beast::http;
 
+// Każdy system ma własne wydanie; bez wydania dla tego systemu serwer odpowiada 404 i nic nie jest
+// proponowane.
+#ifdef __ANDROID__
+constexpr std::string_view kRoute = "/api/v1/client/android/";
+#else
 constexpr std::string_view kRoute = "/api/v1/client/windows/";
+#endif
 
 std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
     return std::unexpected(ClientError{code, std::move(message)});

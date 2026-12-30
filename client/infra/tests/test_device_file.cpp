@@ -2,10 +2,13 @@
 #include "es/cli/infra/device_file.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <windows.h>
 
 #include <cstdlib>
 #include <fstream>
 #include <random>
+// po windows.h
+#include <dpapi.h>
 
 using namespace es::cli::infra;
 namespace fs = std::filesystem;
@@ -50,6 +53,34 @@ TEST_CASE("Klient: katalog <root> - systemowe, sieciowe i wzgledne odrzucone", "
     CHECK(ClientRoot::open(programs / "EmuStart").error().code == RootErrc::system_location);
     const std::string drive = std::getenv("SystemDrive");  // NOLINT(concurrency-mt-unsafe)
     CHECK(ClientRoot::open(drive + "\\").error().code == RootErrc::system_location);
+}
+
+// Plik zapisany przez wersje do 0.1.997: własne wywołanie DPAPI, ta sama entropia i ten sam nagłówek.
+TEST_CASE("Klient: device.bin ze starszej wersji nadal sie otwiera", "[fast][client]") {
+    const auto file = std::filesystem::temp_directory_path() /
+                      ("es-device-" + std::to_string(GetCurrentProcessId()) + ".bin");
+    std::string secret =
+        R"({"device_token":"t0k3n","spki_sha256":"ab","host":"dom","endpoints":[{"host":"dom","port":8443,"ca":true}]})";
+    std::string entropy = "srv-1:7";
+    DATA_BLOB in{static_cast<DWORD>(secret.size()), reinterpret_cast<BYTE*>(secret.data())};     // NOLINT
+    DATA_BLOB ent{static_cast<DWORD>(entropy.size()), reinterpret_cast<BYTE*>(entropy.data())};  // NOLINT
+    DATA_BLOB out{};
+    REQUIRE(CryptProtectData(&in, L"EmuStart device", &ent, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
+                             &out) != 0);
+    {
+        std::ofstream f(file, std::ios::binary);
+        f << R"({"format":"es-device-v1","server_id":"srv-1","device_id":7})" << '\n';
+        f.write(reinterpret_cast<const char*>(out.pbData),
+                static_cast<std::streamsize>(out.cbData));  // NOLINT
+    }
+    LocalFree(out.pbData);
+    const auto id = es::cli::infra::load_device(file);
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+    REQUIRE(id.has_value());
+    CHECK(id->device_token == "t0k3n");
+    REQUIRE(id->endpoints.size() == 1);
+    CHECK(id->endpoints.front().ca);
 }
 
 TEST_CASE("Klient: device.bin - round-trip, token nie lezy jawnie, plik zmieniony to obcy",

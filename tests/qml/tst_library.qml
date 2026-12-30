@@ -40,6 +40,7 @@ TestCase {
         if (win) win.destroy()
         win = null
         AppState.setSetting("profile", "desktop")
+        AppState.touch = false
         AppState.tv = false
     }
 
@@ -56,6 +57,82 @@ TestCase {
         wait(700)
         grabImage(win.contentItem).save(Samples.shotDir() + "/" + name + ".png")
     }
+    // A1-3: telefon i tablet w obu położeniach, samym palcem.
+    function test_touch_data() {
+        return [{tag: "telefon_poziom", w: 913, h: 420}, {tag: "telefon_pion", w: 420, h: 913},
+                {tag: "tablet_poziom", w: 1100, h: 720}, {tag: "tablet_pion", w: 720, h: 1100}]
+    }
+    function test_touch(row) {
+        function tap(item) { verify(item !== null && item.visible, "nie ma czego dotknąć"); mouseClick(item); wait(0) }
+        function pic(name) {
+            if (Samples.shotDir() === "") return
+            wait(700)
+            grabImage(win.contentItem).save(Samples.shotDir() + "/" + row.tag + "_" + name + ".png")
+        }
+        // Każdy przycisk ekranowy mieści się na ekranie i ma wysokość pod palec.
+        function fits() {
+            for (const b of ["B", "X", "Y", "START", "LB", "RB", "LT", "RT"]) {
+                var i = findChild(win.contentItem, "touch_" + b)
+                if (!i || !i.visible) continue
+                var p = i.mapToItem(win.contentItem, 0, 0)
+                verify(p.x >= 0 && p.x + i.width <= row.w + 1 && p.y >= 0 && p.y + i.height <= row.h + 1, b + " poza ekranem: " + p.x + "," + p.y)
+                verify(i.height >= 44, b + " za niski")
+            }
+        }
+        Samples.showGroups(true, true)
+        AppState.touch = true
+        AppState.tv = true
+        AppState.navigation.reset()
+        win.width = row.w; win.height = row.h
+        tryVerify(function () { return screen().item.systems && screen().item.systems.activeFocus })
+        wait(50)
+        pic("menu"); fits()
+        tap(findChild(win.contentItem, "touch_START"))
+        tryVerify(function () { return findChild(win.contentItem, "sectionTabs") !== null })
+        AppState.setJobProgress("Pobieranie grafik", 1300, 5000, "items")
+        var card = findChild(win.contentItem, "tvJob"), tabs = findChild(win.contentItem, "sectionTabs")
+        tryVerify(function () { return card.visible })
+        wait(0)
+        verify(tabs.mapToItem(null, 0, 0).y >= card.y + card.height, "postęp zasłania ustawienia")
+        pic("ustawienia"); fits()
+        AppState.setJobFinished(true, "")
+        tap(findChild(win.contentItem, "touch_B"))
+        tryVerify(function () { return screen().item.systems && screen().item.systems.activeFocus })
+        var at = AppState.navigation.position
+        mouseClick(screen().item.systems)  // środek karuzeli: otwiera
+        wait(300)
+        while (!screen().item.flow) { mouseClick(screen().item.systems); wait(300) }
+        var flow = screen().item.flow
+        tryVerify(function () { return flow.count > 0 })
+        wait(300)
+        pic("gry"); fits()
+        var first = flow.currentIndex
+        mouseDrag(flow, flow.width * 0.7, flow.height * 0.4, -flow.width * 0.35, 0, Qt.LeftButton, Qt.NoModifier, 200)
+        tryVerify(function () { return flow.currentIndex !== first && !flow.moving }, 3000, "przesunięcie palcem nie działa")
+        tap(findChild(win.contentItem, "touch_X"))
+        wait(200)
+        pic("filtry")
+        tap(findChild(win.contentItem, "row_search"))
+        tryVerify(function () { return findChild(win.contentItem, "screenKeyboard") !== null })
+        wait(0)
+        pic("klawiatura")
+        for (const k of ["1", "p", "q", "ą", "cancel", "done"]) {
+            var i = findChild(win.contentItem, "key_" + k), p = i.mapToItem(win.contentItem, 0, 0)
+            verify(p.x >= 0 && p.x + i.width <= row.w && p.y >= 0 && p.y + i.height <= row.h, k + " poza ekranem")
+            verify(i.height >= 34 && i.width >= 38, k + " za mały: " + i.width + "×" + i.height)
+        }
+        tap(findChild(win.contentItem, "key_p"))
+        compare(findChild(win.contentItem, "screenKeyboard").text, "p")
+        tap(findChild(win.contentItem, "key_cancel"))
+        tryVerify(function () { return findChild(win.contentItem, "screenKeyboard") === null })
+        keyClick(Qt.Key_Back)  // „wstecz” systemu
+        tryVerify(function () { return flow.activeFocus })
+        mouseClick(flow, flow.width / 2, flow.height * 0.4)
+        tryVerify(function () { return win.details !== null }, 3000, "dotknięcie gry jej nie otwiera")
+        pic("gra"); fits()
+        AppState.touch = false
+    }
+
     function test_tv_menu_levels() {
         var nav = AppState.navigation
         Samples.showGroups(true, true)

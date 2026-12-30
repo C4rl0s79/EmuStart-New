@@ -9,13 +9,16 @@
 #include "es/cli/app/save_owner.hpp"
 #include "es/cli/app/save_swap.hpp"
 #include "es/cli/infra/process.hpp"
+#include "es/common/file_ops.hpp"
 #include "es/common/path.hpp"
 
 #include <boost/beast/http/verb.hpp>
 #include <boost/json.hpp>
+#ifdef _WIN32
 #include <windows.h>
 // Po windows.h: shellapi korzysta z jego typów.
 #include <shellapi.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -104,10 +107,7 @@ bool safe_relative(const std::string& rel) {
 // Każdy segment od `dir` (włącznie) do `target` istnieje i nie jest punktem ponownej analizy (T-71).
 bool plain_path(const fs::path& dir, const fs::path& rel) {
     fs::path cur = dir;
-    const auto check = [](const fs::path& p) {
-        const DWORD a = GetFileAttributesW(p.c_str());
-        return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
-    };
+    const auto check = [](const fs::path& p) { return common::link_state(p) == false; };
     if (!check(cur)) {
         return false;
     }
@@ -126,13 +126,15 @@ std::vector<std::wstring> split_args(const std::string& arguments) {
     }
     // Pierwszy token to nazwa programu (inne reguły cytowania), więc stała atrapa przed argumentami.
     const std::wstring line = L"x " + wide(arguments);
+    std::vector<std::wstring> out;
+#ifdef _WIN32
     int n = 0;
     LPWSTR* argv = CommandLineToArgvW(line.c_str(), &n);
-    std::vector<std::wstring> out;
     if (argv != nullptr) {
         out.assign(argv + 1, argv + n);
         LocalFree(static_cast<HLOCAL>(argv));
     }
+#endif  // gdzie indziej gier dla Windows się nie uruchamia
     return out;
 }
 
@@ -719,9 +721,13 @@ ClientResult<Launcher::EmulatorProgram> Launcher::emulator_program(const std::st
 }
 
 fs::path Launcher::extractor() const {
+#ifdef _WIN32
     std::wstring self(32768, L'\0');
     self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
     return fs::path(self).parent_path() / "es-extract.exe";
+#else
+    return {};
+#endif
 }
 
 EmuProfile Launcher::profile_of(const std::string& family, const fs::path& emulator_dir) const {

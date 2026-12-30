@@ -7,6 +7,7 @@ es_add_library(es_common
     src/cmdline.cpp
     src/diag.cpp
     src/error_text.cpp
+    src/file_ops.cpp
     src/path.cpp
     src/redact.cpp
     src/result.cpp
@@ -16,6 +17,7 @@ es_add_library(es_common
     tests/test_casefold.cpp
     tests/test_diag.cpp
     tests/test_error_text.cpp
+    tests/test_file_ops.cpp
     tests/test_path.cpp
     tests/test_path_edge.cpp
     tests/test_path_messages.cpp

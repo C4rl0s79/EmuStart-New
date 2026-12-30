@@ -107,9 +107,11 @@ public:
 #endif
     }
 
+#ifdef _WIN32
 private:
     std::uint64_t cpu_ = 0;
     Clock::time_point at_ = Clock::now();
+#endif
 };
 
 }  // namespace

@@ -36,6 +36,7 @@ struct Rig {
     bool with_logo = false;
     bool foreign_logo = false;  // pierwsze logo innym alfabetem
     unsigned file_status = 200;
+    std::optional<imgdec::MediaErrc> decode_error;
     std::string down;             // pliki spod tego adresu: serwis prosi o przerwę
     app::ArtSync::Pauses pauses;  // z poprzedniej rundy
     std::string no_key;           // pliki spod tego adresu wymagają klucza
@@ -118,8 +119,11 @@ struct Rig {
             res.body() = q.url;
             return res;
         };
-        o.decode = [](std::span<const std::uint8_t> in,
-                      const imgdec::DecodeRequest&) -> imgdec::MediaResult<imgdec::ReencodedImage> {
+        o.decode = [this](std::span<const std::uint8_t> in,
+                          const imgdec::DecodeRequest&) -> imgdec::MediaResult<imgdec::ReencodedImage> {
+            if (decode_error) {
+                return std::unexpected(imgdec::MediaError{*decode_error, "proba"});
+            }
             imgdec::ReencodedImage img;
             img.variants.push_back({api::MediaVariant::orig, {in.begin(), in.end()}});
             return img;
@@ -247,6 +251,25 @@ TEST_CASE("7-5: awaria serwera plikow konczy runde, a pliki przychodza w nastepn
     REQUIRE(next.begin().value());
     CHECK(drain(next).done);
     CHECK(app::ArtSync::pictures(db, api::MediaKind::cover).value().size() == 1);
+}
+
+TEST_CASE("A1-2: niedzialajacy dekoder to nie brak grafiki, a zly obraz tak", "[fast][client][media]") {
+    for (const auto why : {imgdec::MediaErrc::io_error, imgdec::MediaErrc::invalid}) {
+        Rig r;
+        auto db = r.client("a.sqlite");
+        r.decode_error = why;
+        auto sync = r.sync(db);
+        REQUIRE(sync.begin().value());
+        CHECK(drain(sync).done);
+        r.decode_error.reset();
+        auto next = r.sync(db);
+        const bool again = next.begin().value();
+        if (again) {
+            CHECK(drain(next).done);
+        }
+        const auto found = app::ArtSync::pictures(db, api::MediaKind::cover).value().size();
+        CHECK(found == (why == imgdec::MediaErrc::io_error ? 1U : 0U));
+    }
 }
 
 TEST_CASE("7-35: gry szukane rownolegle, limit wspolny dla zapytan w toku", "[fast][client][media]") {

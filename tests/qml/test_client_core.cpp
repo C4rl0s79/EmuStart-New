@@ -8,6 +8,7 @@
 #include "es/cli/infra/device_file.hpp"
 #include "es/cli/infra/package_store.hpp"
 #include "es/srv/infra/library_store.hpp"
+#include "es/srv/infra/media_store.hpp"
 #include "es/storage/secret_store.hpp"
 #include "es/ui/client_core.hpp"
 #include "es/ui/library_model.hpp"
@@ -260,6 +261,72 @@ TEST_CASE("8-104: program w niedozwolonym folderze mowi dlaczego", "[fast][clien
     core.start(QStringLiteral("wzgledny"));
     CHECK(phase == QStringLiteral("failed"));
     CHECK_FALSE(why.isEmpty());
+}
+
+TEST_CASE("A1-3: okladki i kolekcje pokazuja sie w trakcie pobierania, nie dopiero po calosci",
+          "[fast][client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+    Fixture f;
+    {
+        es::db::Database sdb = open_server_db(f);
+        es::srv::infra::LibraryStore lib(sdb);
+        es::srv::infra::MediaStore store(f.dir.path / "server" / "media", sdb);
+        for (int i = 0; i < 60; ++i) {  // trzy porcje po 25
+            const std::string n = std::to_string(100 + i);
+            es::srv::domain::Game g;
+            g.title = "Gra " + n;
+            g.sort_title = "gra " + n;
+            const auto game = lib.save_game(g, n).value().id;
+            es::srv::infra::ReencodedImage img;
+            img.source_sha256 = es::crypto::sha256("okladka" + n);
+            img.mime = "image/webp";
+            img.w = 300;
+            img.h = 400;
+            img.variants.push_back({es::api::MediaVariant::orig, {n.begin(), n.end()}});
+            const auto pic = store.add(img).value();
+            REQUIRE(store.link(game, es::api::MediaKind::cover, pic, es::api::MediaSource::gog, true)
+                        .has_value());
+        }
+    }
+    const auto root = f.dir.path / "klient";
+    const auto client = infra::ClientRoot::open(root).value();
+    auto id = enrolled(f);
+    {
+        es::db::Database sdb = open_server_db(f);
+        REQUIRE(sdb.execute("INSERT INTO user_collections(user_id, name, game, member) SELECT id, 'Wieczor', "
+                            "'gog:100', 1 FROM users")
+                    .has_value());
+    }
+    REQUIRE(infra::save_device(client.device_file(), id).has_value());
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
+    double done = 0;
+    double total = 0;
+    bool early = false;
+    std::optional<bool> groups_early;
+    std::size_t covers = 0;
+    QObject::connect(&core, &es::ui::ClientCore::jobProgress, [&](const QString& title, double d, double t) {
+        if (title == QStringLiteral("Pobieranie grafik")) {
+            done = d;
+            total = t;
+        }
+    });
+    QObject::connect(&core, &es::ui::ClientCore::libraryLoaded, [&](const es::ui::LibraryItems& items) {
+        covers = static_cast<std::size_t>(
+            std::ranges::count_if(*items, [](const auto& g) { return g.cover_sha256.has_value(); }));
+        early = early || (covers > 0 && done < total);
+    });
+    QObject::connect(&core, &es::ui::ClientCore::groupsLoaded, [&](const es::ui::LibraryGroupsPtr& g) {
+        if (!groups_early && !g->collections.empty()) {
+            groups_early = total == 0 || done < total;
+        }
+    });
+    core.start(QString::fromStdWString(root.wstring()));
+    REQUIRE(pump([&] { return covers == 60 && groups_early.has_value(); }));
+    CHECK(early);
+    CHECK(groups_early == true);
 }
 
 TEST_CASE("8-43: zainstalowane gry widac, zanim serwer potwierdzi gracza", "[fast][client]") {

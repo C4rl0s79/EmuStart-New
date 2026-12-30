@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <deque>
 #include <exception>
 #include <functional>
@@ -37,6 +38,11 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+
+#ifdef __ANDROID__
+#include <jni.h>
+#include <unistd.h>
+#endif
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -1101,7 +1107,8 @@ int run(const std::vector<std::wstring>& args) {
         if (a == L"--animated") {
             animated = true;
         } else if (a == L"--orig-max" && has_value) {
-            orig_max = std::clamp(_wtoi(args[++i].c_str()), 16, kMaxSide);
+            orig_max = static_cast<int>(
+                std::clamp(std::wcstol(args[++i].c_str(), nullptr, 10), 16L, static_cast<long>(kMaxSide)));
         } else if (a == L"--variants" && has_value) {
             std::string list = narrow(args[i + 1]);
             ++i;
@@ -1185,6 +1192,35 @@ int run(const std::vector<std::wstring>& args) {
 int wmain(int argc, wchar_t** argv) {
     set_binary_stdio();
     return run(std::vector<std::wstring>(argv + 1, argv + argc));  // NOLINT(*-pointer-arithmetic)
+}
+#elif defined(__ANDROID__)
+// Biblioteka usługi `DecodeService` (proces izolowany): potoki zamiast stdin i stdout, dalej ten sam program.
+extern "C" JNIEXPORT void JNICALL Java_io_github_c4rl0s79_emustartnew_DecodeService_decode(
+    JNIEnv* env, jclass /*self*/, jint input, jint output, jobjectArray list) {
+    std::vector<std::wstring> args;
+    for (jsize i = 0; i < env->GetArrayLength(list); ++i) {
+        auto* const text = static_cast<jstring>(env->GetObjectArrayElement(list, i));
+        const char* const utf = env->GetStringUTFChars(text, nullptr);
+        if (utf == nullptr) {
+            return;
+        }
+        const std::string_view a(utf);
+        args.emplace_back(a.begin(), a.end());
+        env->ReleaseStringUTFChars(text, utf);
+    }
+    if (dup2(input, STDIN_FILENO) < 0 || dup2(output, STDOUT_FILENO) < 0) {
+        return;
+    }
+    close(input);
+    close(output);
+    const char ready = '\x06';  // `es::imgdec::kReady`
+    if (write(STDOUT_FILENO, &ready, 1) != 1) {
+        return;
+    }
+    (void)run(args);
+    std::cout.flush();
+    (void)std::fflush(stdout);
+    close(STDOUT_FILENO);
 }
 #else
 int main(int argc, char** argv) {

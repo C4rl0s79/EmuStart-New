@@ -78,13 +78,15 @@ FocusScope {
         preferredHighlightEnd: 0.5
         highlightRangeMode: PathView.StrictlyEnforceRange
         highlightMoveDuration: 180
-        interactive: !AppState.tv
+        onMovementEnded: AppState.navigation.highlight(currentIndex)  // przesunięte palcem
+        interactive: AppState.pointer
+        dragMargin: height  // przesuwanie działa też w przerwach między logami
         path: FlowPath { w: systems.width; h: systems.height; gap: 0.3; before: 0.3; side: 0.45; far: 0.3 }
 
         delegate: FlowSlot {
             id: cell
             required property int index
-            TapHandler { onTapped: page.chosen(AppState.navigation.keyAt(cell.index)) }
+            TapHandler { enabled: AppState.pointer; onTapped: page.chosen(AppState.navigation.keyAt(cell.index)) }
             required property string label
             required property string logo
             height: systems.height

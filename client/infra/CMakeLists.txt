@@ -17,12 +17,13 @@ es_add_library(es_cli_infra
     es::crypto
     es::db
   PRIVATE_LINK
+    es::storage
     Boost::json
-    Crypt32
-    User32
-    Dinput8
-    Dxguid
-    Xinput
+    $<$<PLATFORM_ID:Windows>:Crypt32>
+    $<$<PLATFORM_ID:Windows>:User32>
+    $<$<PLATFORM_ID:Windows>:Dinput8>
+    $<$<PLATFORM_ID:Windows>:Dxguid>
+    $<$<PLATFORM_ID:Windows>:Xinput>
   TEST_SOURCES
     tests/test_accounts.cpp
     tests/test_client_db.cpp

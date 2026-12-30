@@ -1,9 +1,11 @@
 #include "es/cli/infra/process.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 // po windows.h
 #include <shellapi.h>
 #include <tlhelp32.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -18,9 +20,11 @@ namespace es::cli::infra {
 
 namespace {
 
+#ifdef _WIN32
 std::unexpected<std::string> win_fail(const std::string& what) {
     return std::unexpected(what + ": " + std::system_category().message(static_cast<int>(GetLastError())));
 }
+#endif
 
 }  // namespace
 
@@ -37,6 +41,7 @@ std::optional<std::wstring> script_args(const std::vector<std::wstring>& argv) {
     return L"/d /v:off /s /c \"" + line + L"\"";
 }
 
+#ifdef _WIN32
 namespace {
 
 // Środowisko klienta z dopisanymi zmiennymi, w postaci dla `CreateProcessW` (posortowane, podwójne zero).
@@ -315,5 +320,43 @@ bool running_under(const std::filesystem::path& dir) {
     CloseHandle(list);
     return found;
 }
+#else
+// Android nie uruchamia programów z plików: gry otwierają emulatory zainstalowane w systemie.
+FileResult<GameProcess> GameProcess::start(const std::filesystem::path& /*exe*/,
+                                           const std::vector<std::wstring>& /*args*/,
+                                           const std::filesystem::path& /*cwd*/, const EnvVars& /*env*/) {
+    return std::unexpected("na tym urządzeniu nie da się uruchomić tego programu");
+}
+
+GameProcess::GameProcess(GameProcess&& other) noexcept
+    : job_(std::exchange(other.job_, nullptr)),
+      port_(std::exchange(other.port_, nullptr)),
+      process_(std::exchange(other.process_, nullptr)),
+      finished_(other.finished_) {}
+
+GameProcess& GameProcess::operator=(GameProcess&& other) noexcept {
+    std::swap(job_, other.job_);
+    std::swap(port_, other.port_);
+    std::swap(process_, other.process_);
+    std::swap(finished_, other.finished_);
+    return *this;
+}
+
+GameProcess::~GameProcess() = default;
+
+FileResult<bool> GameProcess::wait(std::chrono::milliseconds /*timeout*/) {
+    return true;
+}
+
+std::vector<std::uint32_t> GameProcess::pids() const {
+    return {};
+}
+
+void GameProcess::terminate() noexcept {}
+
+bool running_under(const std::filesystem::path& /*dir*/) {
+    return false;
+}
+#endif
 
 }  // namespace es::cli::infra

@@ -6,5 +6,7 @@ es_add_library(es_update
     src/self_update.cpp
   PUBLIC_LINK
     es::common
+  PRIVATE_LINK
+    es::storage
   TEST_SOURCES
     tests/test_self_update.cpp)

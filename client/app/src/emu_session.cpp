@@ -1,9 +1,9 @@
 #include "es/cli/app/emu_session.hpp"
 
+#include "es/common/file_ops.hpp"
 #include "es/common/path.hpp"
 
 #include <boost/json.hpp>
-#include <windows.h>
 
 #include <algorithm>
 #include <charconv>
@@ -70,12 +70,8 @@ std::vector<std::string> numbered_states(const fs::path& dir) {
 
 // Ten sam czas zmiany i rozmiar; nieczytelny plik = zmieniony (wtedy zostają oba).
 bool same_file_stamp(const fs::path& a, const fs::path& b) {
-    WIN32_FILE_ATTRIBUTE_DATA x{};
-    WIN32_FILE_ATTRIBUTE_DATA y{};
-    return GetFileAttributesExW(a.c_str(), GetFileExInfoStandard, &x) != 0 &&
-           GetFileAttributesExW(b.c_str(), GetFileExInfoStandard, &y) != 0 &&
-           CompareFileTime(&x.ftLastWriteTime, &y.ftLastWriteTime) == 0 && x.nFileSizeLow == y.nFileSizeLow &&
-           x.nFileSizeHigh == y.nFileSizeHigh;
+    const auto x = common::file_stamp(a);
+    return x && x == common::file_stamp(b);
 }
 
 fs::path thumbnail(fs::path state) {

@@ -19,7 +19,8 @@ QtObject {
 
     readonly property real tvText: 18  // tekst w trybie TV przy 1080p (brand-guidelines §3), dalej razy `tvScale`
     // Z mniejszego wymiaru: na ekranie 16:10 albo 3:2 sama wysokość dawała za duże litery (7-24).
-    function tvScale(width, height) { return Math.min(width / 1920, height / 1080) }
+    // Ekran w ręku: litery od 14 jednostek w górę, bo sama wysokość telefonu dawałaby 7.
+    function tvScale(width, height) { return Math.max(AppState.touch ? 14 / tvText : 0, Math.min(width / 1920, height / 1080)) }
 
     readonly property string displayFont: bungee.status === FontLoader.Ready ? bungee.name : bodyFont
     readonly property string pixelFont: pixel.status === FontLoader.Ready ? pixel.name : bodyFont

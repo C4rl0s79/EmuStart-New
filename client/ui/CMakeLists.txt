@@ -21,13 +21,14 @@ qt_add_qml_module(es_ui
     include/es/ui/image_provider.hpp
     include/es/ui/library_model.hpp
     include/es/ui/motion_view.hpp
+    src/android_bridge.cpp
     src/app_state.cpp
     src/art_browser.cpp
     src/art_motion.cpp
     src/art_run.cpp
     src/client_core.cpp
     src/autostart.cpp
-    src/deck_desktop.cpp
+    src/deck_desktop$<$<PLATFORM_ID:Android>:_android>.cpp
     src/gamepad_input.cpp
     src/group_tree.cpp
     src/image_provider.cpp
@@ -137,6 +138,11 @@ if(MSVC)
   # /external:W0 go nie obejmuje, a /WX zamienia go w błąd. Tylko cele Qt.
   target_compile_options(es_ui PRIVATE /wd4702)
   target_compile_options(es_ui INTERFACE /wd4702)
+endif()
+
+if(ANDROID)
+  # Kod C++ generowany z QML przez Qt miesza qsizetype i int.
+  target_compile_options(es_ui PRIVATE -Wno-shorten-64-to-32 -Wno-float-conversion -Wno-implicit-int-float-conversion)
 endif()
 
 # Pad: SDL3 z funkcji manifestu vcpkg `client` (find_package w głównym CMakeLists.txt); bez niej bez pada.

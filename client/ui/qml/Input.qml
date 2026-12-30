@@ -18,6 +18,12 @@ QtObject {
     // Kolejka pobierania otwierana z każdego ekranu TV (obsługa w Main.qml).
     readonly property var queueHint: ({button: "Y", label: "Pobieranie" + (AppState.queue.length > 0 ? " (" + AppState.queue.length + ")" : "")})
 
+    // Dotyk: podpowiedź pada jest przyciskiem i robi to samo.
+    function press(button) {
+        AppState.pressKey(({A: Qt.Key_Return, B: Qt.Key_Escape, X: Qt.Key_F2, Y: Qt.Key_F3, START: Qt.Key_F10, LB: Qt.Key_PageUp,
+                            RB: Qt.Key_PageDown, LT: Qt.Key_ZoomOut, RT: Qt.Key_ZoomIn})[button])
+    }
+
     property int keyboards: 0  // otwarte klawiatury ekranowe; okna wyskakujące same czekają na ich zamknięcie
 
     function action(event) {
@@ -30,6 +36,7 @@ QtObject {
         case Qt.Key_Enter:
         case Qt.Key_Space: return "accept"
         case Qt.Key_Escape:
+        case Qt.Key_Back:  // „wstecz” Androida
         case Qt.Key_Backspace: return "back"
         case Qt.Key_PageUp: return "prev"
         case Qt.Key_PageDown: return "next"

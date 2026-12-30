@@ -5,5 +5,7 @@ es_add_library(es_storage
   SOURCES
     src/atomic_file.cpp
     src/secret_store.cpp
+    src/system_cipher.cpp
   PRIVATE_LINK
-    Crypt32)
+    $<$<PLATFORM_ID:Windows>:Crypt32>
+    $<$<PLATFORM_ID:Android>:OpenSSL::Crypto>)

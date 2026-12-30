@@ -1,5 +1,6 @@
 #include "es/catalog/art.hpp"
 
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -7,6 +8,12 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include "es/common/utf8.hpp"
+
+#include <unicode/uchar.h>
+#include <unicode/unorm2.h>
+#endif
 
 #include <array>
 #include <cstdlib>
@@ -18,11 +25,38 @@ namespace es::catalog {
 
 namespace {
 
+#ifndef _WIN32
+// Jednostki UTF-16 po jednej w `wchar_t`, jak na Windows: klucze muszą być takie same jak na serwerze.
+std::wstring decomposed(std::string_view s) {
+    const auto in = common::utf8_to_utf16(s);
+    if (!in) {
+        return {};
+    }
+    UErrorCode err = U_ZERO_ERROR;
+    const UNormalizer2* nfd = unorm2_getNFDInstance(&err);
+    std::u16string out(in->size() * 4, u'\0');
+    const std::int32_t n = unorm2_normalize(nfd, in->data(), static_cast<std::int32_t>(in->size()),
+                                            out.data(), static_cast<std::int32_t>(out.size()), &err);
+    if (U_FAILURE(err)) {
+        return {};
+    }
+    out.resize(static_cast<std::size_t>(n));
+    std::wstring wide;
+    for (const char16_t c : out) {
+        const std::int32_t digit = u_charDigitValue(c);
+        wide += digit >= 0 ? static_cast<wchar_t>(U'0' + static_cast<char32_t>(digit))
+                           : static_cast<wchar_t>(u_tolower(c));
+    }
+    return wide;
+}
+#endif
+
 // Małe litery bez akcentów, UTF-16.
 std::wstring folded(std::string_view s) {
     if (s.empty() || s.size() > 4096) {
         return {};
     }
+#ifdef _WIN32
     std::wstring in(s.size(), L'\0');
     in.resize(static_cast<std::size_t>(MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()),
                                                            in.data(), static_cast<int>(in.size()))));
@@ -31,9 +65,18 @@ std::wstring folded(std::string_view s) {
                                                     static_cast<int>(in.size()), out.data(),
                                                     static_cast<int>(out.size()))));
     CharLowerBuffW(out.data(), static_cast<DWORD>(out.size()));
+#else
+    std::wstring out = decomposed(s);
+#endif
     std::erase_if(out, [](wchar_t c) { return c >= 0x0300 && c <= 0x036F; });
     return out;
 }
+
+#ifndef _WIN32
+bool IsCharAlphaNumericW(wchar_t c) {
+    return u_isalnum(static_cast<UChar32>(c)) != 0;
+}
+#endif
 
 bool is_word(wchar_t c) {
     return (c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') || (c >= 0x80 && IsCharAlphaNumericW(c));
@@ -120,11 +163,19 @@ std::string title_key(std::string_view title) {
         }
         out += roman(word);
     }
+#ifdef _WIN32
     std::string utf8(out.size() * 3, '\0');
     utf8.resize(static_cast<std::size_t>(
         WideCharToMultiByte(CP_UTF8, 0, out.data(), static_cast<int>(out.size()), utf8.data(),
                             static_cast<int>(utf8.size()), nullptr, nullptr)));
     return utf8;
+#else
+    std::u16string units;
+    for (const wchar_t c : out) {
+        units += static_cast<char16_t>(c);
+    }
+    return common::utf16_to_utf8(units).value_or(std::string());
+#endif
 }
 
 std::vector<std::string> title_names(const std::string& title) {

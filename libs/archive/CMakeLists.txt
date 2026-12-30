@@ -9,4 +9,6 @@ es_add_library(es_archive
     es::common)
 target_link_libraries(es_archive PRIVATE Boost::json)
 
+if(NOT ANDROID)
 es_add_executable(es-extract SOURCES helper/main.cpp LINK es::common Boost::json LibArchive::LibArchive)
+endif()

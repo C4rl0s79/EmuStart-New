@@ -158,7 +158,6 @@ QString decade_key(const api::LibraryItem& g) {
     return g.year ? QString::number(*g.year / 10 * 10) : QString();
 }
 
-constexpr QLatin1StringView kGroups{"grp:"};
 constexpr QLatin1StringView kSeriesKey{"grp:series"};
 constexpr QLatin1StringView kCollectionsKey{"grp:collections"};
 constexpr QLatin1StringView kCollection{"col:"};

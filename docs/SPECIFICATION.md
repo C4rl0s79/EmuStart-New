@@ -48,7 +48,7 @@ zainstalowane gry zawsze, także przy działającym serwerze (decyzja użytkowni
 
 Zapisy gier są synchronizowane między urządzeniami konta przez serwer (plan 6c, ADR 0022).
 
-Android oraz obsługa starszych wersji nie są częścią pierwszej wersji.
+Klient na Androida powstaje etapami (telefon i tablet, widok TV z dotykiem); na razie loguje się i pokazuje bibliotekę. Obsługa starszych wersji nie jest częścią pierwszej wersji.
 
 ## 3. Stack technologiczny
 

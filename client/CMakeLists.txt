@@ -2,6 +2,7 @@
 add_subdirectory(infra)
 add_subdirectory(app)
 
+if(NOT ANDROID)
 # es-launcher: podmiana programu klienta albo serwera z cofaniem (8-1, 8-3), bez Qt i bez okna konsoli.
 es_add_executable(es-launcher SOURCES launcher/main.cpp LINK es::common es::cli_infra es::update)
 set_target_properties(es-launcher PROPERTIES WIN32_EXECUTABLE ON)
@@ -10,6 +11,7 @@ if(MSVC)
 endif()
 # es-elevate: sesja podniesienia na czas instalacji gry GOG (5c-23, ADR 0010), bez Qt.
 es_add_executable(es-elevate SOURCES elevate/main.cpp LINK es::cli_app)
+endif()
 
 # es-client i test dymny QML: tylko gdy jest Qt 6 (ADR 0009: Qt z instalatora lokalnie, install-qt-action w CI).
 #   ES_BUILD_CLIENT=AUTO  buduj, jeśli find_package(Qt6 Quick QuickTest) się powiedzie
@@ -31,12 +33,32 @@ if(NOT ES_BUILD_CLIENT STREQUAL "OFF" AND Qt6_FOUND)
   qt_standard_project_setup(REQUIRES 6.8)
   add_subdirectory(ui)
   # Okno es-admin (moduł EsAdmin) korzysta z motywu i czcionek es_ui, więc powstaje tutaj, po es_ui.
-  add_subdirectory("${PROJECT_SOURCE_DIR}/admin/ui" "${CMAKE_BINARY_DIR}/admin/ui")
+  if(NOT ANDROID)
+    add_subdirectory("${PROJECT_SOURCE_DIR}/admin/ui" "${CMAKE_BINARY_DIR}/admin/ui")
+  endif()
   qt_add_executable(es-client WIN32 main/main.cpp)  # WIN32: bez okna konsoli
   target_link_libraries(es-client PRIVATE es::common es_ui es_uiplugin Qt6::Quick)
   target_compile_features(es-client PRIVATE cxx_std_23)
   es_target_defaults(es-client)
   es_app_icon(es-client)
+  if(ANDROID)
+    if(NOT TARGET Qt6::QWebpPlugin)
+      message(FATAL_ERROR "Qt dla Androida bez modułu qtimageformats: grafiki z serwera (WebP) byłyby puste")
+    endif()
+    # Osobny identyfikator: stoi obok starszej aplikacji EmuStart i nie rusza jej danych.
+    set_target_properties(es-client PROPERTIES
+      QT_ANDROID_PACKAGE_NAME io.github.c4rl0s79.emustartnew
+      QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
+      QT_ANDROID_MIN_SDK_VERSION 31
+      QT_ANDROID_TARGET_SDK_VERSION 36
+      QT_ANDROID_VERSION_CODE 1
+      QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}")
+    # Dekoder obrazów dla usługi izolowanej: osobna biblioteka w paczce.
+    add_dependencies(es-client es-imgdec)
+    get_target_property(imgdec_dir es-imgdec BINARY_DIR)
+    set_property(TARGET es-client PROPERTY QT_ANDROID_EXTRA_LIBS "${imgdec_dir}/libes-imgdec.so")
+  endif()
+  if(NOT ANDROID)
   # es-extract (archiwa z grami, 6b-11c) i es-imgdec (grafiki od dostawców, 7-2) obok klienta.
   add_dependencies(es-client es-extract es-imgdec)
   add_custom_command(TARGET es-client POST_BUILD
@@ -53,9 +75,12 @@ if(NOT ES_BUILD_CLIENT STREQUAL "OFF" AND Qt6_FOUND)
                        DEPENDS ${es_client_ui_qml})
   endfunction()
   cmake_language(DEFER CALL es_client_scan_depends)
+  endif()
 else()
   message(STATUS "es-client: pominięty (ES_BUILD_CLIENT=${ES_BUILD_CLIENT}, Qt 6 nie znaleziony)")
 endif()
 
 # Paczka bez zależności (klient + serwer): tutaj, bo skrypty wdrożenia Qt potrzebują zmiennych z find_package(Qt6).
-include(EsPackage)
+if(NOT ANDROID)
+  include(EsPackage)
+endif()

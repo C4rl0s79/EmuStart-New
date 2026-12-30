@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -71,6 +72,16 @@ struct Core {
 [[nodiscard]] std::vector<Core> system_cores();
 // Maska najwydajniejszych; 0 = wszystkie jednakowe albo nieznane, wybór zostaje systemowi.
 [[nodiscard]] std::uint64_t fast_cores(std::span<const Core> cores);
+
+#ifndef _WIN32
+// Osobny proces bez uprawnień uruchamia program (Android: usługa `isolatedProcess`). Przejmuje oba
+// deskryptory; zwraca funkcję, która kończy uruchomienie. Raz, przed pierwszym `decode`.
+// Proces zaczyna wynik od `kReady`, zanim przeczyta obraz.
+inline constexpr char kReady = '\x06';
+using StartIsolated = std::function<std::function<void()>(
+    int input, int output, const std::vector<std::string>& args, std::chrono::milliseconds timeout)>;
+void set_isolated_process(StartIsolated start);
+#endif
 
 class ImageDecoder {
 public:

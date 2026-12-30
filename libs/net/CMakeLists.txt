@@ -19,9 +19,9 @@ es_add_library(es_net
   TEST_LINK
     es::srv_infra)
 # Minimalny system: Windows 10 (Boost.Asio bez tej definicji zakłada Windows 7).
-target_compile_definitions(es_net PUBLIC _WIN32_WINNT=0x0A00)
+target_compile_definitions(es_net PUBLIC $<$<PLATFORM_ID:Windows>:_WIN32_WINNT=0x0A00>)
 # Magazyn certyfikatów Windows (CertOpenSystemStoreW) dla zaufanych CA klienta usług zewnętrznych.
-target_link_libraries(es_net PRIVATE crypt32)
+target_link_libraries(es_net PRIVATE $<$<PLATFORM_ID:Windows>:crypt32>)
 # Korutyny Asio + Beast + SSL w jednej jednostce przekraczają limit sekcji pliku obiektowego MSVC.
 if(MSVC)
   target_compile_options(es_net PRIVATE /bigobj)
