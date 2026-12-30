@@ -4,8 +4,10 @@
 #include "es/cli/app/save_states.hpp"
 #include "es/cli/infra/game_window.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <xinput.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -21,6 +23,20 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#ifndef _WIN32
+// Te same bity co w XInput: maska przycisków jest wspólna dla wszystkich systemów.
+constexpr std::uint16_t XINPUT_GAMEPAD_DPAD_UP = 0x0001;
+constexpr std::uint16_t XINPUT_GAMEPAD_DPAD_DOWN = 0x0002;
+constexpr std::uint16_t XINPUT_GAMEPAD_BACK = 0x0020;
+constexpr std::uint16_t XINPUT_GAMEPAD_LEFT_THUMB = 0x0040;
+constexpr std::uint16_t XINPUT_GAMEPAD_RIGHT_THUMB = 0x0080;
+constexpr std::uint16_t XINPUT_GAMEPAD_RIGHT_SHOULDER = 0x0200;
+constexpr std::uint16_t XINPUT_GAMEPAD_A = 0x1000;
+constexpr std::uint16_t XINPUT_GAMEPAD_B = 0x2000;
+constexpr std::uint16_t XINPUT_GAMEPAD_X = 0x4000;
+constexpr std::uint16_t XINPUT_GAMEPAD_Y = 0x8000;
+#endif
 
 namespace es::cli::app {
 
@@ -1106,7 +1122,9 @@ void GameShortcuts::show_menu(bool failed) {
                  .load = !keys_.load.empty(),
                  .save_exit = !keys_.save.empty() && !keys_.load.empty() && !keys_.states.empty(),
                  .failed = failed});
+#ifdef _WIN32
     infra::bring_to_front({GetCurrentProcessId()});
+#endif
 }
 
 // Emulator zapisuje w swoim wątku: czeka na nowy plik, który przestał się zmieniać. Pusty = nie zapisał.

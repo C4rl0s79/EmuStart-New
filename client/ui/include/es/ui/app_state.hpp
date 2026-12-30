@@ -46,11 +46,16 @@ class AppState : public QObject {
     Q_PROPERTY(es::ui::ArtBrowser* art READ art CONSTANT)
     Q_PROPERTY(es::ui::ArtMotion* motion READ motion CONSTANT)
     Q_PROPERTY(bool tv READ tv WRITE setTv NOTIFY tvChanged)
+    // Telefon i tablet: widok TV obsługiwany palcem. Zapisywalne dla testów.
+    Q_PROPERTY(bool touch READ touch WRITE setTouch NOTIFY tvChanged)
+    // Czy klikanie działa: na pulpicie mysz, na telefonie palec; w TV steruje tylko pad.
+    Q_PROPERTY(bool pointer READ pointer NOTIFY tvChanged)
     // Komunikat zamiast biblioteki (np. serwer niedostępny); pusty = brak.
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
     // "loading", "enroll", "ready", "offline"; bez rdzenia (testy QML) od razu "ready".
     Q_PROPERTY(QString phase READ phase NOTIFY phaseChanged)
     Q_PROPERTY(QString enrollError READ enrollError NOTIFY enrollErrorChanged)
+    Q_PROPERTY(bool handheld READ onHandheld CONSTANT)  // telefon albo tablet
     Q_PROPERTY(bool enrolling READ enrolling NOTIFY enrollingChanged)
     Q_PROPERTY(bool enrollWaiting READ enrollWaiting NOTIFY enrollingChanged)  // na zgodę administratora
     Q_PROPERTY(QVariantMap installCost READ installCost WRITE setInstallCost NOTIFY installCostChanged)
@@ -144,6 +149,11 @@ public:
     [[nodiscard]] ArtMotion* motion() noexcept { return &motion_; }
     [[nodiscard]] bool tv() const noexcept { return tv_; }
     void setTv(bool tv);
+    [[nodiscard]] bool touch() const noexcept { return touch_; }
+    void setTouch(bool touch);
+    [[nodiscard]] bool pointer() const noexcept { return !tv_ || touch_; }
+    // Przycisk na ekranie zamiast przycisku pada (`Input.press`).
+    Q_INVOKABLE void pressKey(int key);
     // `--tv`: profil TV bez względu na ustawienie.
     void forceTv() {
         force_tv_ = true;
@@ -152,6 +162,7 @@ public:
     [[nodiscard]] QString notice() const { return notice_; }
     [[nodiscard]] QString phase() const { return phase_; }
     [[nodiscard]] QString enrollError() const { return enroll_error_; }
+    [[nodiscard]] static bool onHandheld() noexcept;
     [[nodiscard]] bool enrolling() const noexcept { return enrolling_; }
     [[nodiscard]] bool enrollOptional() const noexcept { return enroll_optional_; }
     [[nodiscard]] QVariantMap game() const { return game_; }
@@ -335,6 +346,7 @@ public:
     // `mode`: auto, alone albo join (wtedy `target`).
     Q_INVOKABLE void setRelease(const QString& releaseId, const QString& mode, const QString& target = {});
     Q_INVOKABLE void decideDevice(qint64 requestId, bool allow);
+    Q_INVOKABLE void scanCode();  // kod QR ze strony serwera; wynik w `codeScanned`
     Q_INVOKABLE [[nodiscard]] QString defaultDeviceName() const;
 
 signals:
@@ -342,6 +354,7 @@ signals:
     void noticeChanged();
     void phaseChanged();
     void enrollErrorChanged();
+    void codeScanned(const QString& text, bool failed);  // pusty tekst bez `failed` = rezygnacja
     void enrollingChanged();
     void installCostChanged();
     void gameChanged();
@@ -406,9 +419,12 @@ private:
     bool deck_moving_ = false;
     std::optional<Autostart> autostart_;  // brak = testy QML
     QSet<QString> installed_;
+    mutable std::optional<QVariantList>
+        systems_;  // do najbliższego `systemsChanged`: liczy się z całej biblioteki
     ArtBrowser art_;
     ArtMotion motion_;
     bool tv_ = false;
+    bool touch_ = onHandheld();
     QTimer pointer_time_;   // TV: kursor widać, dopóki mysz się rusza i chwilę potem
     QPointF pointer_at_{};  // system zgłasza ruch także bez zmiany miejsca
     bool force_tv_ = false;

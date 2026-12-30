@@ -3,13 +3,16 @@
 #include "es/cli/app/enrollment.hpp"
 #include "es/cli/infra/pads.hpp"
 #include "es/common/diag.hpp"
+#include "es/ui/android_bridge.hpp"
 #include "es/ui/problem_log.hpp"
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
 // po windows.h
+#endif
 #include "es/common/version.hpp"
 
 #include <QClipboard>
@@ -25,12 +28,15 @@
 #include <QLocale>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QSysInfo>
 #include <QTimer>
 #include <QUrl>
 #include <QWindow>
+#ifdef _WIN32
 #include <shobjidl.h>
 #include <wrl/client.h>
+#endif
 
 #include <algorithm>
 #include <functional>
@@ -62,6 +68,8 @@ std::uint32_t hidden_flags(const QVariantMap& settings) {
 }  // namespace
 
 AppState::AppState(QObject* parent) : QObject(parent) {
+    // Pierwszy odbiorca sygnału, więc ekrany czytają już nową listę.
+    connect(this, &AppState::systemsChanged, this, [this] { systems_.reset(); });
     pointer_time_.setSingleShot(true);
     pointer_time_.setInterval(3000);
     connect(&pointer_time_, &QTimer::timeout, this,
@@ -105,6 +113,20 @@ AppState* AppState::create(QQmlEngine* /*qml*/, QJSEngine* /*js*/) {
     AppState* s = instance();
     QQmlEngine::setObjectOwnership(s, QQmlEngine::CppOwnership);
     return s;
+}
+
+void AppState::setTouch(bool touch) {
+    touch_ = touch;
+    emit tvChanged();
+}
+
+void AppState::pressKey(int key) {
+    if (QWindow* w = QGuiApplication::focusWindow()) {
+        for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent e(type, key, Qt::NoModifier);
+            QGuiApplication::sendEvent(w, &e);
+        }
+    }
 }
 
 void AppState::setTv(bool tv) {
@@ -309,6 +331,9 @@ void AppState::setSeries(const QString& gameId, const QString& mode, const QStri
 }
 
 QVariantList AppState::systems() const {
+    if (systems_) {
+        return *systems_;
+    }
     const QSet<QString> hidden = hidden_systems(settings_);
     SourcesModel every;
     every.rebuild(library_.items());
@@ -323,6 +348,7 @@ QVariantList AppState::systems() const {
                                {QStringLiteral("games"), every.data(every.index(i), SourcesModel::CountRole)},
                                {QStringLiteral("shown"), !hidden.contains(key)}});
     }
+    systems_ = out;
     return out;
 }
 
@@ -751,6 +777,9 @@ void AppState::adopt(const QString& gameId) {
 }
 
 void AppState::chooseFolder(const QString& key) {
+#ifndef _WIN32
+    (void)key;  // wybór folderu przez okno systemu Android dojdzie z pobieraniem gier
+#else
     Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;  // COM wątku okna uruchamia Qt
     DWORD options = 0;
     if (FAILED(
@@ -767,6 +796,7 @@ void AppState::chooseFolder(const QString& key) {
         CoTaskMemFree(path);
         setSetting(key, chosen);
     }
+#endif
 }
 
 void AppState::installExtras(const QString& gameId, const QStringList& skipped) {
@@ -996,7 +1026,9 @@ void AppState::setSettings(const QVariantMap& settings) {
     }
     emit settingsChanged();
     mergePads();
-    setTv(settings_.value(QStringLiteral("profile")).toString() == QStringLiteral("tv") || force_tv_);
+    // Telefon i tablet zawsze w widoku TV: ustawienie widoku jest wspólne z komputerem gracza.
+    setTv(settings_.value(QStringLiteral("profile")).toString() == QStringLiteral("tv") || force_tv_ ||
+          touch_);
 }
 
 void AppState::setPads(const QVariantList& connected) {
@@ -1346,7 +1378,25 @@ void AppState::decideDevice(qint64 requestId, bool allow) {
 }
 
 QString AppState::defaultDeviceName() const {
-    return QSysInfo::machineHostName();
+    const QString model = device_model();
+    return model.isEmpty() ? QSysInfo::machineHostName() : model;
+}
+
+bool AppState::onHandheld() noexcept {
+    return handheld();
+}
+
+void AppState::scanCode() {
+    scan_code([self = QPointer(this)](const QString& text, bool failed) {
+        QMetaObject::invokeMethod(
+            qApp,
+            [self, code = text.trimmed().left(2048), failed] {
+                if (self) {
+                    emit self->codeScanned(code, failed);
+                }
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 }  // namespace es::ui

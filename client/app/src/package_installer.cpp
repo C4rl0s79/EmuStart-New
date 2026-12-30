@@ -6,6 +6,7 @@
 #include "es/cli/infra/package_files.hpp"
 #include "es/cli/infra/process.hpp"
 #include "es/common/error_text.hpp"
+#include "es/common/file_ops.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/manifest/canonical.hpp"
@@ -13,7 +14,11 @@
 
 #include <boost/beast/http/verb.hpp>
 #include <boost/json.hpp>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -146,8 +151,7 @@ ClientResult<void> no_reparse(const fs::path& dir, const fs::path& p) {
     fs::path cur = base;
     for (const fs::path& part : rel) {
         cur /= part;
-        const DWORD a = GetFileAttributesW(cur.c_str());
-        if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        if (common::is_link(cur)) {
             return fail(ClientErrc::disk, "punkt ponownej analizy (junction, dowiązanie) w ścieżce gry");
         }
     }
@@ -746,12 +750,17 @@ bool keep_existing(const fs::path& dir, const mf::File& f) {
 
 // Miejsce już zajęte przez przerwane pobieranie pliku.
 std::uint64_t space_taken(const fs::path& part) {
+#ifndef _WIN32
+    struct stat st{};
+    return ::stat(part.c_str(), &st) == 0 ? static_cast<std::uint64_t>(st.st_blocks) * 512U : 0;
+#else
     DWORD high = 0;
     const DWORD low = GetCompressedFileSizeW(part.c_str(), &high);
     if (low == INVALID_FILE_SIZE && GetLastError() != NO_ERROR) {
         return 0;
     }
     return (static_cast<std::uint64_t>(high) << 32U) | low;
+#endif
 }
 
 std::uint64_t space_needed(const std::vector<mf::FilePlan>& files) {
@@ -778,10 +787,14 @@ ClientResult<void> check_space(const fs::path& dir, std::uint64_t needed) {
 // 5c-43 / audyt Etapu 5: pliki oznaczone przez skrypt gry `attrib +r` muszą dać się usunąć przy
 // odinstalowaniu i aktualizacji.
 void clear_readonly(const fs::path& target) {
+#ifndef _WIN32
+    (void)target;  // o usunięciu decyduje katalog, nie plik
+#else
     if (const DWORD attrs = GetFileAttributesW(target.c_str());
         attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY) != 0) {
         SetFileAttributesW(target.c_str(), attrs & ~FILE_ATTRIBUTE_READONLY);
     }
+#endif
 }
 
 void remove_file_clear_ro(const fs::path& target, std::error_code& ec) {
@@ -791,11 +804,7 @@ void remove_file_clear_ro(const fs::path& target, std::error_code& ec) {
 
 // Zmiana nazwy albo, między dyskami (foldery z ustawień, 6b-18), kopia i usunięcie źródła.
 void move_file(const fs::path& from, const fs::path& to, std::error_code& ec) {
-    ec.clear();
-    if (MoveFileExW(from.c_str(), to.c_str(),
-                    MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
-        ec = std::error_code(static_cast<int>(GetLastError()), std::system_category());
-    }
+    ec = common::move_durable(from, to, true);
 }
 
 // Puste katalogi od `start` w górę, do `dir` włącznie; niepusty (pliki `keep`, zapisy gry) zostaje.
@@ -1722,11 +1731,8 @@ ClientResult<void> PackageInstaller::replay(const std::string& package_id, std::
             }
             if (fs::exists(tmp, ec)) {
                 clear_readonly(target);
-                if (MoveFileExW(tmp.c_str(), target.c_str(),
-                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
-                    return fail(ClientErrc::disk,
-                                "podmiana " + st.path + ": " +
-                                    std::system_category().message(static_cast<int>(GetLastError())));
+                if (const auto moved = common::move_durable(tmp, target)) {
+                    return fail(ClientErrc::disk, "podmiana " + st.path + ": " + moved.message());
                 }
             }
         } else if (st.op == "case") {
@@ -1743,9 +1749,8 @@ ClientResult<void> PackageInstaller::replay(const std::string& package_id, std::
             fs::path base = dir;
             auto f = from.begin();
             for (auto t = to.begin(); t != to.end() && f != from.end(); ++t, ++f) {
-                if (*f != *t &&
-                    MoveFileExW((base / *f).c_str(), (base / *t).c_str(), MOVEFILE_WRITE_THROUGH) == 0 &&
-                    GetLastError() != ERROR_FILE_NOT_FOUND) {
+                const auto moved = *f == *t ? std::error_code() : common::move_durable(base / *f, base / *t);
+                if (moved && moved != std::errc::no_such_file_or_directory) {
                     return fail(ClientErrc::disk, "zmiana wielkości liter " + st.path.substr(nl + 1));
                 }
                 base /= *t;

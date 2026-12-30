@@ -63,7 +63,7 @@ using DbResult = std::expected<T, DbError>;
 class Sql {
 public:
     template <std::size_t N>
-    consteval Sql(const char (&literal)[N]) noexcept  // NOLINT(google-explicit-constructor): celowo niejawny
+    consteval Sql(const char (&literal)[N])  // NOLINT(google-explicit-constructor): celowo niejawny
         : text_(literal, N - 1) {
         static_assert(N >= 1, "literał musi mieć znak końca");
         // Odczyt zawartości wymusza stałość: odczyt niestałej tablicy nie jest wyrażeniem stałym.

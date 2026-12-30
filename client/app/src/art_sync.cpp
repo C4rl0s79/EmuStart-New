@@ -589,6 +589,10 @@ ArtSync::File ArtSync::fetch(const std::string& kind, const std::string& provide
     const std::string& body = res->body();
     auto img = options_.decode(std::span(reinterpret_cast<const std::uint8_t*>(body.data()), body.size()),
                                d);  // NOLINT: bajty
+    if (!img && img.error().code != imgdec::MediaErrc::invalid) {
+        return {.unavailable = true,
+                .bytes = {}};  // nie działa dekoder, a nie obraz: spróbuje następna runda
+    }
     if (!img || img->variants.empty()) {
         return {};
     }

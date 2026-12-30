@@ -292,7 +292,7 @@ Window {
         property bool asked: false
         anchors.fill: parent
         z: 30
-        enabled: AppState.tv && AppState.gameMenu === ""
+        enabled: !AppState.pointer && AppState.gameMenu === ""
         onEnabledChanged: asked = false
         onClicked: {
             if (asked) AppState.setSetting("profile", "desktop")
@@ -406,6 +406,7 @@ Window {
         id: settingsPage
         SettingsScreen {
             startSection: root.settingsSection
+            topCard: tvJob.visible ? tvJob.y + tvJob.height : 0
             onClosed: root.settingsOpen = false
             onExitRequested: root.exitOpen = true
             onProgramRequested: root.updateOpen = true

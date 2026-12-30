@@ -3,12 +3,15 @@
 #include "es/cli/app/gog_exec.hpp"
 
 #include "es/cli/infra/process.hpp"
+#include "es/common/file_ops.hpp"
 #include "es/common/path.hpp"
 
 #include <boost/json.hpp>
+#ifdef _WIN32
 #include <windows.h>
 // po windows.h
 #include <shellapi.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -255,12 +258,14 @@ std::vector<std::wstring> script_argv(const AdminOp& op) {
     if (args.find_first_not_of(L" \t") == std::wstring::npos) {
         return argv;
     }
+#ifdef _WIN32
     int n = 0;
     LPWSTR* parts = CommandLineToArgvW((L"x " + args).c_str(), &n);
     if (parts != nullptr) {
         argv.insert(argv.end(), parts + 1, parts + n);  // NOLINT(*-pointer-arithmetic)
         LocalFree(static_cast<HLOCAL>(parts));
     }
+#endif
     return argv;
 }
 
@@ -457,8 +462,7 @@ std::string game_file(const AdminOp& op, const fs::path& p) {
     fs::path at = op.root.lexically_normal();
     for (const auto& part : p.lexically_normal().lexically_relative(at)) {
         at /= part;
-        const DWORD attrs = GetFileAttributesW(at.c_str());
-        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        if (common::link_state(at) != false) {
             return "plik poza katalogiem gry";
         }
     }
@@ -531,6 +535,10 @@ ClientResult<ElevatedRun> run_admin_op(const AdminOp& op, const RunIn& run) {
     if (const std::string why = check_admin_op(op); !why.empty()) {
         return std::unexpected(ClientError{ClientErrc::protocol, why});
     }
+#ifndef _WIN32
+    (void)run;
+    return std::unexpected(ClientError{ClientErrc::disk, "gry dla Windows nie działają na tym urządzeniu"});
+#else
     std::array<wchar_t, MAX_PATH> buf{};
     const UINT len = GetSystemDirectoryW(buf.data(), MAX_PATH);
     if (len == 0 || len >= MAX_PATH) {
@@ -576,6 +584,7 @@ ClientResult<ElevatedRun> run_admin_op(const AdminOp& op, const RunIn& run) {
         }
     }
     return std::unexpected(ClientError{ClientErrc::protocol, "nieznany krok"});
+#endif
 }
 
 }  // namespace es::cli::app

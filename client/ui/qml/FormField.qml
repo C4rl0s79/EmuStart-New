@@ -73,14 +73,14 @@ FocusScope {
             Accessible.name: field.label || field.placeholder
             Accessible.passwordEdit: field.password
             Keys.onPressed: (event) => {
-                event.accepted = AppState.tv && event.nativeScanCode === 0 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                event.accepted = !AppState.pointer && event.nativeScanCode === 0 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                 if (event.accepted) field.openKeyboard()
             }
             color: Theme.text
             font.family: Theme.bodyFont
             font.pixelSize: field.size
             echoMode: field.password ? TextInput.Password : TextInput.Normal
-            selectByMouse: !AppState.tv
+            selectByMouse: AppState.pointer
             clip: true
         }
         Text {

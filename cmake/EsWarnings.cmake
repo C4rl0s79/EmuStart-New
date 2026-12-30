@@ -8,6 +8,8 @@ function(es_apply_warnings target)
     target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
   else()
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion
-                                             -Wsign-conversion)
+                                             -Wsign-conversion
+                                             # pominięte pola mają wartości domyślne w definicji typu
+                                             -Wno-missing-field-initializers)
   endif()
 endfunction()

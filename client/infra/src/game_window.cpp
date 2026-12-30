@@ -1,7 +1,9 @@
 #include "es/cli/infra/game_window.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <xinput.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -12,6 +14,7 @@
 
 namespace es::cli::infra {
 
+#ifdef _WIN32
 namespace {
 
 std::optional<WORD> virtual_key(std::string_view name) {
@@ -196,5 +199,27 @@ void send_keys(std::string_view combo) {
 void key_state(std::string_view combo, bool down) {
     send(keys_of(combo), down);
 }
+#else
+// Android sam pokazuje i zamyka okna; pad działa tylko w oknie, które jest na wierzchu.
+std::uint16_t xinput_buttons() {
+    return 0;
+}
+
+bool has_foreground(const ProcessIds& /*pids*/) {
+    return false;
+}
+
+void bring_to_front(const ProcessIds& /*pids*/) {}
+
+void close_windows(const ProcessIds& /*pids*/) {}
+
+bool known_key(std::string_view /*name*/) {
+    return false;
+}
+
+void send_keys(std::string_view /*combo*/) {}
+
+void key_state(std::string_view /*combo*/, bool /*down*/) {}
+#endif
 
 }  // namespace es::cli::infra

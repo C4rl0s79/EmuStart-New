@@ -29,16 +29,16 @@ es_add_library(es_cli_app
     src/found_games.cpp
     src/game_actions.cpp
     src/gog_elevated.cpp
-    src/gog_elevated_windows.cpp
+    $<$<PLATFORM_ID:Windows>:src/gog_elevated_windows.cpp>
     src/gog_exec.cpp
-    src/gog_finalizer.cpp
+    $<$<PLATFORM_ID:Windows>:src/gog_finalizer.cpp>
     src/gog_inno.cpp
     src/gog_redist.cpp
     src/eta.cpp
     src/media_sync.cpp
     src/gog_saves.cpp
     src/gog_script.cpp
-    src/gog_windows.cpp
+    $<$<PLATFORM_ID:Windows>:src/gog_windows.cpp>
     src/launcher.cpp
     src/library_sync.cpp
     src/batocera_export.cpp
@@ -48,12 +48,13 @@ es_add_library(es_cli_app
     src/iidb_art.cpp
     src/libretro_art.cpp
     src/secret_vault.cpp
-    src/steam_library.cpp
+    $<$<PLATFORM_ID:Windows>:src/steam_library.cpp>
     src/steam_store.cpp
     src/system_logos.cpp
     src/thegamesdb_art.cpp
     src/update_scheduler.cpp
     src/vault_sync.cpp
+    $<$<PLATFORM_ID:Android>:src/windows_games_android.cpp>
   PUBLIC_LINK
     es::api
     es::archive
@@ -124,7 +125,10 @@ es_add_library(es_cli_app
     ZLIB::ZLIB
     liblzma::liblzma)
 target_link_libraries(es_cli_app PRIVATE ZLIB::ZLIB liblzma::liblzma)  # nagłówek Inno (5c-35d)
-target_link_libraries(es_cli_app PRIVATE advapi32 shell32 ole32 wintrust crypt32 OpenSSL::Crypto)  # rejestr, UAC, foldery, Authenticode
+target_link_libraries(es_cli_app PRIVATE OpenSSL::Crypto)
+if(WIN32)
+  target_link_libraries(es_cli_app PRIVATE advapi32 shell32 ole32 wintrust crypt32)  # rejestr, UAC, foldery, Authenticode
+endif()
 if(MSVC AND TARGET es_cli_app_tests)
   target_compile_options(es_cli_app_tests PRIVATE /bigobj)
 endif()

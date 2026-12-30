@@ -3,7 +3,18 @@
 #include "es/common/cmdline.hpp"
 #include "es/common/path.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "es/storage/atomic_file.hpp"
+
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstdint>
+#endif
 
 #include <algorithm>
 #include <charconv>
@@ -35,6 +46,7 @@ std::string read_text(const fs::path& file) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
+#ifdef _WIN32
 bool flush_file(const fs::path& file) {
     HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
@@ -49,13 +61,33 @@ bool replace_file(const fs::path& from, const fs::path& to) {
     return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 }
 
+bool copy_over(const fs::path& from, const fs::path& to) {
+    return CopyFileW(from.c_str(), to.c_str(), FALSE) != 0;
+}
+#else
+using storage::flush_file;
+
+bool replace_file(const fs::path& from, const fs::path& to) {
+    return ::rename(from.c_str(), to.c_str()) == 0;
+}
+
+bool copy_over(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    return fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
+}
+#endif
+
 // Świeżo zamknięty program albo skaner antywirusowy trzyma plik jeszcze przez chwilę.
 bool replace_patiently(const fs::path& from, const fs::path& to) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!replace_file(from, to)) {
+#ifdef _WIN32
         const DWORD e = GetLastError();
-        if ((e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION) ||
-            std::chrono::steady_clock::now() > end) {
+        const bool taken = e == ERROR_ACCESS_DENIED || e == ERROR_SHARING_VIOLATION;
+#else
+        const bool taken = false;
+#endif
+        if (!taken || std::chrono::steady_clock::now() > end) {
             return false;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -79,10 +111,12 @@ bool write_durable(const fs::path& file, std::string_view text) {
 bool copy_durable(const fs::path& from, const fs::path& to) {
     std::error_code ec;
     fs::create_directories(to.parent_path(), ec);
-    if (ec || CopyFileW(from.c_str(), to.c_str(), FALSE) == 0) {
+    if (ec || !copy_over(from, to)) {
         return false;
     }
+#ifdef _WIN32
     SetFileAttributesW(to.c_str(), FILE_ATTRIBUTE_NORMAL);
+#endif
     return flush_file(to);
 }
 
@@ -137,7 +171,7 @@ Result<std::vector<fs::path>> changed_files(const Installation& in) {
     if (ec) {
         return std::unexpected("odczyt nowej wersji: " + std::to_string(ec.value()));
     }
-    std::ranges::stable_partition(out, [&in](const fs::path& p) { return p.native() != in.exe; });
+    std::ranges::stable_partition(out, [&in](const fs::path& p) { return p != fs::path(in.exe); });
     return out;
 }
 
@@ -232,6 +266,7 @@ Installation server_at(const fs::path& root) {
             {}};
 }
 
+#ifdef _WIN32
 Result<void> start_program(const fs::path& exe, const std::vector<std::wstring>& args, const fs::path& cwd) {
     std::vector<std::wstring> argv{exe.wstring()};
     argv.insert(argv.end(), args.begin(), args.end());
@@ -276,6 +311,54 @@ FileLock::~FileLock() {
     }
 }
 
+#else
+
+// Android nie uruchamia programów z plików; aktualizację aplikacji instaluje system.
+Result<void> start_program(const fs::path& exe, const std::vector<std::wstring>& /*args*/,
+                           const fs::path& /*cwd*/) {
+    return std::unexpected("nie da się uruchomić " + common::utf8_of(exe.filename()) + " na tym urządzeniu");
+}
+
+namespace {
+
+std::intptr_t lock_file(const fs::path& file, int how, bool* busy) {
+    const int fd = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) {
+        return -1;
+    }
+    if (::flock(fd, how | LOCK_NB) != 0) {
+        if (busy != nullptr) {
+            *busy = errno == EWOULDBLOCK;
+        }
+        ::close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+}  // namespace
+
+// Uchwyt = deskryptor + 1, żeby zero znaczyło „brak”.
+std::optional<FileLock> FileLock::take(const fs::path& file, bool* busy) {
+    const auto fd = lock_file(file, LOCK_EX, busy);
+    return fd < 0 ? std::nullopt : std::optional(FileLock(reinterpret_cast<void*>(fd + 1)));  // NOLINT
+}
+
+std::optional<FileLock> FileLock::share(const fs::path& file) {
+    const auto fd = lock_file(file, LOCK_SH, nullptr);
+    return fd < 0 ? std::nullopt : std::optional(FileLock(reinterpret_cast<void*>(fd + 1)));  // NOLINT
+}
+
+FileLock::FileLock(FileLock&& other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
+
+FileLock::~FileLock() {
+    if (handle_ != nullptr) {
+        ::close(static_cast<int>(reinterpret_cast<std::intptr_t>(handle_) - 1));  // NOLINT
+    }
+}
+
+#endif
+
 Result<void> begin_update(const Installation& in, std::string_view version,
                           const std::vector<std::wstring>& program_args) {
     if (const State state = read_state(in); state.phase == kSwap || state.phase == kTrial) {
@@ -286,12 +369,11 @@ Result<void> begin_update(const Installation& in, std::string_view version,
     fs::remove_all(run, ec);
     fs::create_directories(run, ec);
     // Launcher podmienia też siebie i biblioteki, więc działa z kopii.
-    bool copied =
-        CopyFileW((in.root / "es-launcher.exe").c_str(), (run / "es-launcher.exe").c_str(), FALSE) != 0;
+    bool copied = copy_over(in.root / "es-launcher.exe", run / "es-launcher.exe");
     for (fs::directory_iterator it(in.root, ec), end; copied && !ec && it != end; it.increment(ec)) {
         const std::wstring name = it->path().filename().wstring();
         if (name.ends_with(L".dll") && (name.starts_with(L"msvcp140") || name.starts_with(L"vcruntime140"))) {
-            copied = CopyFileW(it->path().c_str(), (run / name).c_str(), FALSE) != 0;
+            copied = copy_over(it->path(), run / name);
         }
     }
     if (!copied || ec) {

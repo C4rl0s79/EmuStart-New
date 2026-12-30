@@ -5,6 +5,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: A1 — Klient na Androidzie: logowanie, biblioteka, dotyk i pad
+
+- **A1-1, logowanie.** Na ekranie „Połącz z biblioteką gier” dochodzi przycisk „SKANUJ KOD QR”: czyta kod, który strona serwera już pokazuje obok linku. Skaner Google Play, bez uprawnienia do aparatu; bez Google Play zostaje wklejenie linku. Zeskanowany tekst trafia do tego samego pola i tej samej kontroli co link wklejony, a połączenie zaczyna się dopiero po naciśnięciu „POŁĄCZ”.
+- Dane logowania na telefonie są zapisywane w sposób właściwy dla Androida. Gdy system chwilowo ich nie poda, program prosi o ponowne uruchomienie, zamiast kazać łączyć się od nowa.
+- Ekran mieści się na wąskim ekranie (zawijany tytuł), a na telefonie mówi o urządzeniu, nie o komputerze, i podpowiada model zamiast „localhost”.
+- **A1-2, grafiki.** Obrazy z serwisów otwiera `es-imgdec`, ten sam co w Windows. Gdy nie da się go uruchomić, program nie zapamiętuje już obrazu jako brakującego (także w Windows); spróbuje w następnej rundzie.
+- **A1-3, widok na telefonie.** Telefon używa widoku TV (duże kafelki, nawigacja padem), do którego dochodzi dotyk: wybór i przewijanie palcem, przycisk „wstecz” systemu, miejsce na pasek systemu i wycięcie ekranu. Widok komputerowy nie pasuje do telefonu; czy ma działać na tablecie, do osobnej decyzji.
+- Klient pyta serwer o wydanie dla własnego systemu, więc telefon nie dostaje propozycji instalacji wersji dla Windows.
+- **Naprawy wspólne, wykryte przy próbach na tablecie (także w Windows).** Ekran ustawień otwiera się od razu: lista systemów nie liczy się już z całej biblioteki przy każdym odczycie. Pobrane okładki pokazują się w trakcie pobierania, nie dopiero po całości; serie i kolekcje pobierają się obok nich. Chwilowe ograniczenie zapytań przez serwer nie kończy pobierania grafik błędem, tylko ponawia porcję. Karta postępu nie zasłania opcji w ustawieniach.
+- Przygotowanie projektu dla Androida wymaga modułu Qt z formatem WebP; bez niego grafiki z serwera byłyby puste.
+- Klawiatura ekranowa na telefonie i tablecie ma klawisze pod palec, a „Anuluj” jest jednym z nich.
+- **A1-4, pad.** Te same przyciski i ta sama nawigacja co w Windows, także przytrzymany drążek. Zdarzenia pada podaje okno Androida; spust zgłaszany jednocześnie jako przycisk i jako oś liczy się raz.
+- Bez zmian: wygląd w Windows (poza miejscem na kartę postępu), serwer, format linku. Poza krokiem: pobieranie i uruchamianie gier (A2, A3).
+
+Zakres systemowy: jeden ekran rejestracji, jeden magazyn sekretów (`libs/storage`), jeden dekoder obrazów (`libs/imgdec`) i jedna warstwa wejścia dla obu systemów; na Androidzie zmienia się tylko ich część systemowa. Dotyk w widoku TV jest włączony tylko na telefonie i tablecie; w Windows widok TV zostaje bez zmian.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/enroll.py`, `emustart/emustart/qr.py`, `emustart/tests/test_android_api.py` oraz kod Androida (`Bridge.kt`, `DeviceKey.kt`).
+- przeniesione: skaner kodów Google Play bez dostępu do aparatu, komunikat zastępczy bez skanera, zapis danych logowania na urządzeniu.
+- przeniesione: rozpoznanie pada w oknie Androida i spust liczony raz.
+- pominięte: podpis logowania kluczem urządzenia (nowy serwer używa tokenu urządzenia), adres serwera bez odcisku certyfikatu.
+U innych użytkowników: Android 12 lub nowszy; bez usług Google działa wklejony link. Nic nie zależy od konkretnego telefonu ani serwera.
+
+### Plan: A0 — Próba klienta na Androidzie
+
+- Klient ma działać także na telefonie i tablecie z Androidem, z tymi samymi ekranami i tym samym kodem C++ co na Windows. Ten krok sprawdza, czy to się da zrobić, i pokazuje, ile zostaje pracy.
+- Budowanie dla Androida dostaje własne ustawienie. Budowanie na Windows zostaje bez zmian.
+- Części zależne od Windows zostają oddzielone od wspólnych. Na Androidzie funkcja, której jeszcze nie ma, zgłasza zwykły błąd i nie udaje, że zadziałała.
+- Próbna aplikacja pokazuje ekran programu bez łączenia z serwerem i bez dostępu do plików w telefonie. Ma własny identyfikator, więc może stać obok starszej aplikacji EmuStart.
+- Bez zmian: serwer, panel, działanie klienta na Windows. Logowanie, pobieranie i uruchamianie gier na Androidzie to następne kroki.
+
+Zakres systemowy: wszystkie biblioteki wspólne i klienta budowane dla Androida naraz, a nie wybrane pliki; lista miejsc zależnych od Windows powstaje z wyniku budowania.
+
+Poprzednie wersje: przeczytane `lumen/engine/tests/test_android_api.py` i cała aplikacja Kotlin z `lumen/engine/android` z EmustartNXT.
+- przeniesione: osobna aplikacja instalowana z pliku, najniższa wersja systemu dobrana do dostępu do folderu gier
+- pominięte: ekran jako strona WWW i druga kopia logiki w Kotlinie, bo te same ekrany i kod są już w kliencie
+
+U innych użytkowników: na razie nic się nie zmienia; aplikacja na Androida nie jest jeszcze wydawana.
+
 ### Plan: 8-123 — Wybór w panelu bocznym nie przenosi kursora na gry
 
 - Po kliknięciu albo Enterze na pozycji panelu bocznego kursor sam przeskakiwał na gry. Po każdym wyborze trzeba było wracać do panelu.

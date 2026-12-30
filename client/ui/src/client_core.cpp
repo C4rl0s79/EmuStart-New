@@ -12,6 +12,7 @@
 #include "es/crypto/ct.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
+#include "es/storage/system_cipher.hpp"
 #include "es/ui/library_model.hpp"
 #include "es/ui/problem_log.hpp"
 #include "es/update/self_update.hpp"
@@ -654,6 +655,13 @@ ClientCore::Services ClientCore::makeServices(db::Database& db) {
 
 void ClientCore::openSession() {
     auto id = infra::load_device(client_root_->device_file());
+    if (!id && id.error().code == infra::DeviceFileErrc::io_error) {
+        emit phaseChanged(
+            QStringLiteral("failed"),
+            QStringLiteral("System nie udostępnił teraz zapisanego logowania. Zamknij program i "
+                           "uruchom go ponownie."));
+        return;
+    }
     if (!id) {
         emit phaseChanged(
             QStringLiteral("enroll"),
@@ -2429,13 +2437,13 @@ void ClientCore::mediaStep(const app::ClientResult<app::MediaSync::Batch>& batch
     const std::size_t total = media_done_ + (media_queue_.size() - media_pos_);
     emit jobProgress(QStringLiteral("Pobieranie grafik"), static_cast<double>(media_done_),
                      static_cast<double>(total), QStringLiteral("items"), true);
+    const auto now = std::chrono::steady_clock::now();
+    if (media_changed_ && now >= media_refresh_ && media_pos_ < media_queue_.size()) {
+        media_changed_ = false;
+        media_refresh_ = now + std::chrono::seconds(30);
+        publishLibrary(true);  // pobrane okładki widać od razu, nie dopiero po całości
+    }
     if (batch->limited) {
-        const auto now = std::chrono::steady_clock::now();
-        if (media_changed_ && now >= media_refresh_) {
-            media_changed_ = false;
-            media_refresh_ = now + std::chrono::seconds(30);
-            publishLibrary(true);  // pobrane okładki widać od razu, nie dopiero po całości
-        }
         QTimer::singleShot(std::chrono::seconds(5), this, &ClientCore::mediaSlice);
         return;
     }
@@ -2605,7 +2613,9 @@ void ClientCore::artSlice() {
         stopArt();
         return;
     }
-    if (media_running_ || runtime_running_) {  // samo pytanie serwera o listę trwa krótko
+    // Serie i kolekcje idą obok grafik z serwera: na nowym urządzeniu tych bywa na kilkanaście minut.
+    const bool files = media_running_ || runtime_running_;
+    if (files && !series_ && !series_due_) {  // samo pytanie serwera o listę trwa krótko
         art_timer_->start(media_queue_.empty() && runtime_queue_.empty() ? std::chrono::milliseconds(200)
                                                                          : std::chrono::seconds(5));
         return;
@@ -2613,14 +2623,14 @@ void ClientCore::artSlice() {
     if (art_busy_) {
         return;
     }
-    art_due_ = false;
+    art_due_ = files;  // grafiki od dostawców dopiero po plikach z serwera
     const storage::SecretStore* keys = keys_ ? &*keys_ : nullptr;
     if (!series_ && std::exchange(series_due_, false)) {
         series_ = std::make_shared<SeriesRun>(*link_->session, link_->back_db, series_forget_);
         series_step_ = {};
         syncCollections();
     }
-    if (!art_ && !art_over_) {
+    if (!files && !art_ && !art_over_) {
         art_ = std::make_shared<ArtRun>(
             *link_->session, link_->back_db, keys, client_root_->data(),
             fs::path(QCoreApplication::applicationDirPath().toStdWString()) / "es-imgdec.exe", art_pauses_);
@@ -2629,7 +2639,7 @@ void ClientCore::artSlice() {
     }
     // Przerwa dostawcy grafik nie zatrzymuje serii.
     const auto left = art_resume_ - std::chrono::steady_clock::now();
-    const auto art = left.count() > 0 ? nullptr : art_;
+    const auto art = files || left.count() > 0 ? nullptr : art_;
     if (!series_ && !art) {
         if (art_) {
             art_timer_->start(std::chrono::ceil<std::chrono::milliseconds>(left));
@@ -2681,15 +2691,16 @@ void ClientCore::seriesStep(const SeriesRun::Step& s) {
         publishGroups();
     }
     series_step_ = s;
+    const bool shown = art_ || media_running_ || runtime_running_;  // postęp pokazuje tamta praca
     if (s.over) {
         series_.reset();
         if (s.waiting && s.errors.empty()) {
             steam_timer_->start(std::chrono::minutes(1));
         }
-        if (!art_ && !s.nothing) {
+        if (!shown && !s.nothing) {
             emit jobFinished(true, {});
         }
-    } else if (!art_) {
+    } else if (!shown) {
         showArtProgress();
     }
 }
@@ -3070,6 +3081,14 @@ void ClientCore::enrollNow(const QString& link, const QString& login, const QStr
     if (!target) {
         emit enrollFailed(
             QStringLiteral("To nie jest link do połączenia z EmuStart (zaczyna się od esn-enroll:)."));
+        return;
+    }
+    // Serwer wydaje klucz tylko raz: zanim kod zostanie zużyty, urządzenie musi umieć go zaszyfrować.
+    constexpr std::array<std::uint8_t, 1> kProbe{1};
+    if (!storage::system_protect(kProbe, "probe")) {
+        emit enrollFailed(QStringLiteral(
+            "To urządzenie nie pozwala zaszyfrować danych logowania, więc nic nie zostało wysłane. "
+            "Uruchom je ponownie i spróbuj jeszcze raz tym samym linkiem."));
         return;
     }
     const bool with_code = target->code.has_value();

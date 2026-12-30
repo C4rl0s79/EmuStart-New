@@ -1,9 +1,8 @@
 #include "es/cli/app/save_states.hpp"
 
 #include "es/cli/infra/package_files.hpp"
+#include "es/common/file_ops.hpp"
 #include "es/common/path.hpp"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <charconv>
@@ -137,20 +136,15 @@ std::unexpected<ClientError> gone() {
 }  // namespace
 
 std::int64_t file_time(const fs::path& file) {
-    WIN32_FILE_ATTRIBUTE_DATA a{};
-    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &a) == 0) {
-        return 0;
-    }
-    const auto ticks =
-        static_cast<std::int64_t>((static_cast<std::uint64_t>(a.ftLastWriteTime.dwHighDateTime) << 32U) |
-                                  a.ftLastWriteTime.dwLowDateTime);
-    return std::max<std::int64_t>(0, (ticks - 116'444'736'000'000'000) / 10'000);
+    const auto stamp = common::file_stamp(file);
+    return stamp ? std::max<std::int64_t>(
+                       0, (static_cast<std::int64_t>(stamp->ticks) - common::kTicksTo1970) / 10'000)
+                 : 0;
 }
 
 std::string folded_name(std::string_view name) {
     std::wstring w = common::path_of(std::string(name)).wstring();
-    CharLowerBuffW(w.data(), static_cast<DWORD>(w.size()));
-    return common::utf8_of(fs::path(w));
+    return common::utf8_of(fs::path(common::lower_case(std::move(w))));
 }
 
 std::optional<int> state_number(const std::string& name) {

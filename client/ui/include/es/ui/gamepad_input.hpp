@@ -1,8 +1,8 @@
 #pragma once
 
-// Pad przez SDL3 na wątku UI (ARCHITECTURE §5): zdarzenia pada co 16 ms zamieniane na klawisze, które
+// Pad na wątku UI (ARCHITECTURE §5), przez SDL3 albo okno Androida: zdarzenia zamieniane na klawisze, które
 // obsługuje `Input.qml` (A = Enter, B = Esc, krzyżak / drążek = strzałki, LB/RB = PageUp/PageDown, Start =
-// F10), i wysyłane do okna z fokusem. Bez SDL3 w buildzie (ES_HAVE_SDL3) klasa nic nie robi.
+// F10), i wysyłane do okna z fokusem. Bez SDL3 w buildzie (ES_HAVE_SDL3) i poza Androidem klasa nic nie robi.
 
 #include "es/ui/pad_mapping.hpp"
 
@@ -27,6 +27,11 @@ public:
     // Klawisz Qt dla akcji (ten sam, który mapuje Input.qml).
     [[nodiscard]] static int key_of(PadAction action) noexcept;
 
+    // Wspólna droga obu źródeł. Osie w zakresie SDL (−32768…32767, w dół dodatnie; spusty od 0).
+    void press(PadButton button, bool down);
+    void sticks(std::int16_t x, std::int16_t y, std::int16_t scroll);
+    void triggers(std::int16_t left, std::int16_t right);
+
 signals:
     void padsChanged(const QVariantList& pads);  // podłączone pady: `id`, `name`
     void padUsed(const QString& kind);           // `xbox`, `ps` albo `nintendo`
@@ -34,6 +39,8 @@ signals:
 
 private:
     void poll();
+    void tick();
+    void release();
     void repeat();
     bool direction(PadAction action, bool down);
     void publish_pads();

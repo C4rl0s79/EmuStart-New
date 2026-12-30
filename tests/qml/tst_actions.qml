@@ -519,6 +519,34 @@ Item {
             verify(!page.connectButton.activeFocus)
         }
 
+        function test_enroll_by_scanned_code() {
+            var page = createTemporaryObject(enrollC, host)
+            tryVerify(function () { return page.linkField.activeFocus })
+            verify(!page.scanButton.visible)  // komputer nie ma skanera
+            page.destroy(); wait(0)
+            page = createTemporaryObject(enrollC, host, {handheld: true})
+            tryVerify(function () { return page.scanButton.activeFocus })  // nie pole: klawiatura zasłania ekran
+            page.scanButton.forceActiveFocus()
+            keyClick(Qt.Key_Down); verify(page.linkField.activeFocus)
+            var note = findChild(page, "scanNote")
+            AppState.codeScanned("", true)
+            verify(note.visible && page.linkField.text === "")
+            AppState.codeScanned("", false)  // rezygnacja niczego nie zmienia
+            verify(!note.visible && page.linkField.text === "")
+            spy.target = page; spy.signalName = "submitted"; spy.clear()
+            AppState.codeScanned("https://zla.strona", false)
+            compare(page.kind, "bad")
+            verify(!page.connectButton.visible)
+            var link = "esn-enroll:?host=dom&port=8443&fp=" + "ab".repeat(32) + "&code=ABCD"
+            AppState.codeScanned(link, false)
+            compare(page.linkField.text, link)
+            verify(page.connectButton.activeFocus)
+            compare(spy.count, 0)  // samo zeskanowanie nie łączy
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], link)
+        }
+
         function test_gog_saves_status() {
             var page = details({gameId: "gog:5", package: "gog:7", state: "installed", description: "", savesPlace: "unknown", savesFolder: true}, false)
             verify(findChild(page, "fact_Zapisy").text.indexOf("Tylko na tym komputerze") > 0)

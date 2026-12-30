@@ -234,6 +234,12 @@ ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanIt
         if (!put) {
             return std::unexpected(std::move(put.error()));
         }
+        if (put->result() == http::status::too_many_requests) {
+            // Ta sama porcja po przerwie: pliki już są, więc idzie sam raport.
+            batch.limited = true;
+            batch.done = batch.reported = 0;
+            return batch;
+        }
         if (put->result_int() != 204) {
             return fail(ClientErrc::protocol,
                         "grafiki: raport odrzucony (" + std::to_string(put->result_int()) + ")");

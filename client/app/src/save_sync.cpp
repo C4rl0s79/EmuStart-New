@@ -3,13 +3,13 @@
 #include "db_write.hpp"
 
 #include "es/cli/app/save_swap.hpp"
+#include "es/common/file_ops.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/storage/atomic_file.hpp"
 
 #include <boost/beast/http/verb.hpp>
-#include <windows.h>
 
 #include <algorithm>
 #include <charconv>
@@ -82,8 +82,7 @@ api::ParseResult<api::SaveFiles> server_files(std::string_view body) {
 
 // Dowiązanie symboliczne albo junction: za nim są cudze pliki.
 bool linked(const fs::path& path) {
-    const DWORD a = GetFileAttributesW(path.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+    return common::is_link(path);
 }
 
 // Nazwy, które Windows zapisze jako osobne pliki tej paczki: bez urządzeń (`NUL`) i bez różnic samą
@@ -101,32 +100,17 @@ struct Stamp {
     std::int64_t mtime = 0;  // UTC ms
 };
 
-constexpr std::int64_t kFiletimeUnix = 116'444'736'000'000'000;  // 100 ns od 1601 do 1970
-
 std::optional<Stamp> stamp_of(const fs::path& file) {
-    WIN32_FILE_ATTRIBUTE_DATA a{};
-    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &a) == 0) {
+    const auto stamp = common::file_stamp(file);
+    if (!stamp) {
         return std::nullopt;
     }
-    const auto join = [](DWORD high, DWORD low) {
-        return static_cast<std::int64_t>((static_cast<std::uint64_t>(high) << 32U) | low);
-    };
-    const std::int64_t ticks = join(a.ftLastWriteTime.dwHighDateTime, a.ftLastWriteTime.dwLowDateTime);
-    return Stamp{join(a.nFileSizeHigh, a.nFileSizeLow),
-                 std::max<std::int64_t>(0, (ticks - kFiletimeUnix) / 10'000)};
+    const std::int64_t since_1970 = static_cast<std::int64_t>(stamp->ticks) - common::kTicksTo1970;
+    return Stamp{static_cast<std::int64_t>(stamp->size), std::max<std::int64_t>(0, since_1970 / 10'000)};
 }
 
 bool set_mtime(const fs::path& file, std::int64_t ms) {
-    const auto ticks = static_cast<std::uint64_t>(ms * 10'000 + kFiletimeUnix);
-    const FILETIME t{static_cast<DWORD>(ticks & 0xFFFFFFFFU), static_cast<DWORD>(ticks >> 32U)};
-    HANDLE h = CreateFileW(file.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
-        return false;
-    }
-    const bool ok = SetFileTime(h, nullptr, nullptr, &t) != 0;
-    CloseHandle(h);
-    return ok;
+    return common::set_file_ticks(file, static_cast<std::uint64_t>(ms * 10'000 + common::kTicksTo1970));
 }
 
 ClientResult<std::vector<std::string>> chunks_of(const fs::path& file, std::int64_t size) {

@@ -34,7 +34,7 @@ FocusScope {
         anchors.fill: parent
         color: Theme.background
         opacity: 0.85
-        MouseArea { anchors.fill: parent; enabled: !AppState.tv }  // klik poza oknem nic nie robi
+        MouseArea { anchors.fill: parent; enabled: AppState.pointer }  // klik poza oknem nic nie robi
     }
 
     Rectangle {

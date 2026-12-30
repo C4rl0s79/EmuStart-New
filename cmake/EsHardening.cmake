@@ -9,13 +9,13 @@ function(es_apply_hardening target)
     target_link_options(${target} PRIVATE /DYNAMICBASE /NXCOMPAT /CETCOMPAT
                                           $<$<NOT:$<CONFIG:Debug>>:/guard:cf>)
   elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(${target} PRIVATE -fstack-protector-strong -fPIE)
+    target_compile_options(${target} PRIVATE -fstack-protector-strong $<IF:$<PLATFORM_ID:Android>,-fPIC,-fPIE>)
     # _FORTIFY_SOURCE wymaga optymalizacji i nie łączy się z ASan.
     if(NOT ES_SANITIZE)
       target_compile_options(${target} PRIVATE
         $<$<NOT:$<CONFIG:Debug>>:-U_FORTIFY_SOURCE>
         $<$<NOT:$<CONFIG:Debug>>:-D_FORTIFY_SOURCE=2>)
     endif()
-    target_link_options(${target} PRIVATE -pie -Wl,-z,relro,-z,now)
+    target_link_options(${target} PRIVATE $<$<NOT:$<PLATFORM_ID:Android>>:-pie> -Wl,-z,relro,-z,now)
   endif()
 endfunction()

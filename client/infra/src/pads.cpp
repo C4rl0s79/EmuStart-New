@@ -2,11 +2,13 @@
 
 #include "es/cli/infra/game_window.hpp"
 
+#ifdef _WIN32
 #define DIRECTINPUT_VERSION 0x0800
 #include <windows.h>
 // clang-format off
 #include <dinput.h>
 // clang-format on
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -76,6 +78,7 @@ std::vector<GamePad> player_pads() {
     return in_player_order(shared().pads, shared().order);
 }
 
+#ifdef _WIN32
 GameControllers game_controllers() {
     GameControllers out;
     IDirectInput8W* input = nullptr;
@@ -115,6 +118,11 @@ GameControllers game_controllers() {
     }
     return out;
 }
+#else
+GameControllers game_controllers() {
+    return {};
+}
+#endif
 
 std::uint16_t pad_buttons() {
     return static_cast<std::uint16_t>(xinput_buttons() | shared().sdl_buttons);

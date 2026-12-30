@@ -23,6 +23,7 @@ FocusScope {
     property bool askingTv: false
     property bool copied: false
     property string startSection: ""
+    property real topCard: 0  // dolna krawędź karty postępu, opcje zaczynają się pod nią
     onPickingChanged: if (picking === null && !askingTv) forceActiveFocus()
     onFolderKeyChanged: if (folderKey === "") forceActiveFocus()
     onAskingTvChanged: if (!askingTv) forceActiveFocus()
@@ -67,9 +68,9 @@ FocusScope {
     // values = [wartość, etykieta]..., field = pole AppState.settings, key = klucz w bazie; bez `values` wiersz otwiera
     // okno albo wykonuje czynność (`press`).
     readonly property var sections: [
-        {key: "look", label: "Wygląd i sterowanie", items: [
+        {key: "look", label: "Wygląd i sterowanie", items: (AppState.touch ? [] : [
             choice("profile", "profile", "Widok", [["desktop", "Pulpit"], ["tv", "Telewizor (pad)"]],
-                   "Telewizor to pełny ekran z obsługą pada. Pulpit działa z myszą i klawiaturą."),
+                   "Telewizor to pełny ekran z obsługą pada. Pulpit działa z myszą i klawiaturą.")]).concat([
             // Tymczasowo (5c-21): wybór rozmiaru logo w trybie TV do oceny; po decyzji zostaje jeden.
             choice("tv.logo_size", "logoSize", "Logo gry w trybie TV", [["small", "Małe"], ["medium", "Średnie"], ["large", "Duże"]],
                    "Wielkość logo nad okładkami w bibliotece."),
@@ -78,7 +79,7 @@ FocusScope {
             choice("look.series_desktop", "seriesDesktop", "Kafelki serii na pulpicie", seriesLooks, seriesHelp),
             choice("look.series_tv", "seriesTv", "Kafelki serii w telewizorze", seriesLooks, seriesHelp),
             choice("look.scroll_speed", "scrollSpeed", "Przewijanie opisu padem", [["slow", "Wolne"], ["normal", "Normalne"], ["fast", "Szybkie"]],
-                   "Opis gry przewija prawa gałka: im mocniej wychylona, tym szybciej.")]},
+                   "Opis gry przewija prawa gałka: im mocniej wychylona, tym szybciej.")])},
         {key: "pads", label: "Pady", items: AppState.pads.length === 0
             ? [{key: "noPads", label: "Nie wykryto pada", help: "Podłącz pada, a pojawi się na liście."}]
             : AppState.pads.map(function (p) {
@@ -303,6 +304,7 @@ FocusScope {
         anchors.margins: AppState.tv ? parent.height * 0.05 : 40
         readonly property real gap: page.size * 1.2
         readonly property bool wide: width > page.size * 48  // jest miejsce na wyjaśnienie obok opcji
+        readonly property bool narrow: AppState.tv && width < page.size * 34  // telefon i mały tablet w pionie: działy nad opcjami
 
         Text {
             id: heading
@@ -317,14 +319,13 @@ FocusScope {
             id: tabs
             objectName: "sectionTabs"
             anchors.top: heading.bottom
-            anchors.topMargin: page.size
-            anchors.bottom: hints.top
-            anchors.bottomMargin: page.size
-            width: page.size * (safe.wide ? 16 : 12)
+            anchors.topMargin: Math.max(page.size, page.topCard - safe.y - heading.height + page.size * 0.5)
+            height: safe.narrow ? (hints.y - y) * 0.4 : hints.y - y - page.size
+            width: safe.narrow ? safe.width : page.size * (safe.wide ? 16 : 12)
             contentHeight: tabColumn.height
             clip: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
-            interactive: !AppState.tv
+            interactive: AppState.pointer
             // Wybrany dział zawsze widoczny, także w niskim oknie.
             function follow() {
                 var row = tabColumn.children[page.section]
@@ -354,22 +355,21 @@ FocusScope {
         }
         Rectangle {
             id: line
-            anchors.left: tabs.right
-            anchors.leftMargin: safe.gap
-            anchors.top: tabs.top
-            anchors.bottom: hints.top
-            anchors.bottomMargin: page.size
-            width: 1
+            x: safe.narrow ? 0 : tabs.width + safe.gap
+            y: safe.narrow ? tabs.y + tabs.height + page.size * 0.5 : tabs.y
+            width: safe.narrow ? safe.width : 1
+            height: safe.narrow ? 1 : tabs.height
             color: Theme.surfaceRaised
         }
         MenuList {
             id: list
             objectName: "settingsList"
-            anchors.left: line.right
-            anchors.leftMargin: safe.gap
+            anchors.left: safe.narrow ? parent.left : line.right
+            anchors.leftMargin: safe.narrow ? 0 : safe.gap
             anchors.right: safe.wide ? help.left : parent.right
             anchors.rightMargin: safe.wide ? safe.gap : 0
-            anchors.top: tabs.top
+            anchors.top: safe.narrow ? line.bottom : tabs.top
+            anchors.topMargin: safe.narrow ? page.size * 0.5 : 0
             anchors.bottom: safe.wide ? line.bottom : help.top
             size: page.size
             items: page.rows
@@ -380,7 +380,7 @@ FocusScope {
             id: help
             width: safe.wide ? page.size * 15 : list.width
             x: safe.wide ? safe.width - width : list.x
-            y: safe.wide ? tabs.y : line.y + line.height - height
+            y: safe.wide ? tabs.y : safe.narrow ? hints.y - page.size - height : line.y + line.height - height
             spacing: page.size * 0.5
             Text {
                 width: parent.width

@@ -9,7 +9,7 @@ Stan: **zaakceptowany przez użytkownika 2026-11-25** (Etap 1, rewizja 2026-11-2
 - Panel administracji `es-admin` wyłącznie lokalnie na komputerze serwera (ADR 0019).
 - Klient Windows (Qt 6/QML), w pełni przenośny (ADR 0014): biblioteka, pulpit i TV, Deck, Cover Flow, pad, instalacja i aktualizacja pakietów, automatyczna instalacja **wszystkich** emulatorów i BIOS-ów (ADR 0018), lokalna kopia wszystkich grafik z pobieraniem awaryjnym (ADR 0020), uruchamianie gier natywnych, Steam i emulowanych, aktualizacja programu z serwera (ADR 0015), zatwierdzanie urządzeń przez konto `admin`.
 
-**Poza 1.0:** Android, synchronizacja zapisów, RetroAchievements, Wikipedia, demoscena, MIDI, serie IGDB, Xbox, nightly emulatorów, motywy z serwera (ADR 0008: jeden wbudowany motyw), podpis indeksów (ADR 0003: tylko zarezerwowane pole), zdalna administracja, kompatybilność wsteczna.
+**W budowie:** klient na Androida (ten sam kod C++ i QML, widok TV z dotykiem). **Poza 1.0:** synchronizacja zapisów, RetroAchievements, Wikipedia, demoscena, MIDI, serie IGDB, Xbox, nightly emulatorów, motywy z serwera (ADR 0008: jeden wbudowany motyw), podpis indeksów (ADR 0003: tylko zarezerwowane pole), zdalna administracja, kompatybilność wsteczna.
 
 ## 2. Kluczowe pojęcie: pakiet
 

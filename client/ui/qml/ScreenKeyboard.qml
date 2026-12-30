@@ -1,7 +1,7 @@
 import QtQuick
 
 // Klawiatura ekranowa dla pada w TV (7-34). A wpisuje, X usuwa, Y spacja, LT wielkie litery, START gotowe, B zamyka bez
-// zmian. Prawdziwa klawiatura pisze tu bezpośrednio: jej klawisze mają kod sprzętowy, a te z pada nie.
+// zmian. Na telefonie i tablecie klawisze wypełniają ekran pod palec, a „Anuluj” jest jednym z nich. Prawdziwa klawiatura pisze tu bezpośrednio: jej klawisze mają kod sprzętowy, a te z pada nie.
 FocusScope {
     id: board
 
@@ -16,11 +16,13 @@ FocusScope {
     signal canceled()
 
     readonly property var rows: [Array.from("1234567890"), Array.from("qwertyuiop"), Array.from("asdfghjkl"), Array.from("zxcvbnm"),
-                                 Array.from("ąćęłńóśźż"), Array.from("-_.,:/@!?"), Array.from("#&+='()%*"), ["shift", "space", "delete", "done"]]
-    readonly property var names: ({shift: "ABC", space: "Spacja", "delete": "Usuń", done: "Gotowe"})
-    readonly property real keySize: Math.min(size * 1.9, height * 0.066)
+                                 Array.from("ąćęłńóśźż"), Array.from("-_.,:/@!?"), Array.from("#&+='()%*"), AppState.touch ? ["shift", "space", "delete", "cancel", "done"] : ["shift", "space", "delete", "done"]]
+    readonly property var names: ({shift: "ABC", space: "Spacja", "delete": "Usuń", cancel: "Anuluj", done: "Gotowe"})
+    // Dotyk: osiem rzędów, tytuł i pole na całą wysokość, dziesięć klawiszy na całą szerokość.
+    readonly property real keySize: AppState.touch ? Math.min(64, (height * 0.95 - size * 5) / 9.1) : Math.min(size * 1.9, height * 0.066)
+    readonly property real keyWidth: AppState.touch ? Math.min(width * 0.097, keySize * 1.6) : keySize
 
-    function widthOf(r) { return r === rows.length - 1 ? 2.5 : 1 }  // w szerokościach klawisza
+    function widthOf(r) { return r === rows.length - 1 ? 10 / rows[r].length : 1 }  // w szerokościach klawisza
     function center(r, c) { return (c + 0.5 - rows[r].length / 2) * widthOf(r) }
     function moveRow(step) {
         var next = (row + step + rows.length) % rows.length
@@ -32,6 +34,7 @@ FocusScope {
         if (key === "shift") shift = !shift
         else if (key === "space") text += " "
         else if (key === "delete") text = text.slice(0, -1)
+        else if (key === "cancel") canceled()
         else if (key === "done") done(text)
         else text += shift ? key.toUpperCase() : key
     }
@@ -71,7 +74,7 @@ FocusScope {
             id: panel
             anchors.horizontalCenter: parent.horizontalCenter
             y: board.size
-            width: board.keySize * 13
+            width: AppState.touch ? board.keyWidth * 10 : board.keySize * 13
             spacing: board.keySize * 0.12
             Text {
                 visible: text !== ""
@@ -116,7 +119,8 @@ FocusScope {
                             required property int index
                             required property string modelData
                             readonly property bool focused: board.row === line.index && board.col === index
-                            width: board.keySize * board.widthOf(line.index)
+                            objectName: "key_" + modelData
+                            width: board.keyWidth * board.widthOf(line.index)
                             height: board.keySize
                             Rectangle {
                                 anchors.fill: parent
@@ -143,6 +147,7 @@ FocusScope {
                 }
             }
             HintsBar {
+                visible: !AppState.touch
                 anchors.horizontalCenter: parent.horizontalCenter
                 textSize: board.size
                 hints: [{button: "A", label: "Wpisz"}, {button: "X", label: "Usuń"}, {button: "Y", label: "Spacja"}, {button: "LT", label: "Wielkie litery"},

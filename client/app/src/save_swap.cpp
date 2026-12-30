@@ -3,10 +3,10 @@
 #include "save_files.hpp"
 
 #include "es/cli/app/save_sync.hpp"
+#include "es/common/file_ops.hpp"
 #include "es/common/path.hpp"
 
 #include <boost/json.hpp>
-#include <windows.h>
 
 #include <algorithm>
 #include <array>
@@ -70,23 +70,18 @@ bool matches(std::string_view name, std::string_view pattern) {
 }
 
 bool linked(const fs::path& path) {
-    const DWORD a = GetFileAttributesW(path.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+    return common::is_link(path);
 }
 
 std::expected<std::string, std::string> print_of(const fs::path& unit) {
     std::map<std::string, std::string> files;
     const auto add = [&](const fs::path& file) {
-        WIN32_FILE_ATTRIBUTE_DATA a{};
-        if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &a) == 0) {
+        const auto stamp = common::file_stamp(file);
+        if (!stamp) {
             return false;
         }
-        const auto join = [](DWORD high, DWORD low) {
-            return (static_cast<std::uint64_t>(high) << 32U) | low;
-        };
         files[common::utf8_of(file.lexically_relative(unit))] =
-            std::to_string(join(a.nFileSizeHigh, a.nFileSizeLow)) + "," +
-            std::to_string(join(a.ftLastWriteTime.dwHighDateTime, a.ftLastWriteTime.dwLowDateTime));
+            std::to_string(stamp->size) + "," + std::to_string(stamp->ticks);
         return true;
     };
     std::error_code ec;
@@ -265,9 +260,7 @@ std::expected<void, std::string> write(const fs::path& root, const Journal& j) {
                                          {"phase", j.phase},
                                          {"units", std::move(all)}});
     file.close();
-    if (ec || !file || !flush_file(part) ||
-        MoveFileExW(part.c_str(), journal_of(root).c_str(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+    if (ec || !file || !flush_file(part) || common::move_durable(part, journal_of(root))) {
         return std::unexpected(std::string("dziennik zapisów gry"));
     }
     return {};

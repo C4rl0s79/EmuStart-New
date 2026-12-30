@@ -5,12 +5,12 @@
 #include "es/api/dto.hpp"
 #include "es/cli/app/save_sync.hpp"
 #include "es/cli/infra/package_files.hpp"
+#include "es/common/file_ops.hpp"
 #include "es/common/path.hpp"
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 
 #include <boost/json.hpp>
-#include <windows.h>
 
 #include <algorithm>
 #include <array>
@@ -44,8 +44,7 @@ std::string folded(std::string s) {
 // Jak porównuje nazwy Windows: także polskie i inne litery spoza ASCII.
 std::string same_name(const fs::path& p) {
     std::wstring w = p.wstring();
-    CharLowerBuffW(w.data(), static_cast<DWORD>(w.size()));
-    return common::utf8_of(fs::path(w));
+    return common::utf8_of(fs::path(common::lower_case(std::move(w))));
 }
 
 std::string slashed(const fs::path& p) {
@@ -217,11 +216,11 @@ Result walk(const GogSaveSet& set, const fs::path& dir, Parts& rel, std::uint64_
             for (const std::string& part : rel) {
                 key.append("/").append(part);
             }
-            WIN32_FILE_ATTRIBUTE_DATA a{};
-            if (GetFileAttributesExW(it->path().c_str(), GetFileExInfoStandard, &a) == 0) {
+            const auto stamp = common::file_stamp(it->path());
+            if (!stamp) {
                 return std::unexpected("odczyt zapisu gry: " + name);
             }
-            bytes += (static_cast<std::uint64_t>(a.nFileSizeHigh) << 32U) | a.nFileSizeLow;
+            bytes += stamp->size;
             out.emplace(std::move(key), it->path());
             if (out.size() > api::kMaxSaveFiles || std::cmp_greater(bytes, api::kMaxSaveBundle)) {
                 return std::unexpected(std::string("zapisy tej gry są za duże, żeby je wymieniać"));
@@ -375,9 +374,7 @@ Result write(const GogSaves& g, const Journal& j) {
     std::ofstream out(part, std::ios::binary | std::ios::trunc);
     out << json::serialize(o);
     out.close();
-    if (ec || !out || !flush_file(part) ||
-        MoveFileExW(part.c_str(), journal_of(g).c_str(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+    if (ec || !out || !flush_file(part) || common::move_durable(part, journal_of(g))) {
         return std::unexpected(std::string("dziennik zapisów gry"));
     }
     return {};

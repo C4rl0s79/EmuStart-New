@@ -2,6 +2,7 @@
 
 #include "es/cli/infra/game_window.hpp"
 #include "es/cli/infra/pads.hpp"
+#include "es/ui/android_bridge.hpp"
 
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -155,6 +156,34 @@ GamepadInput::GamepadInput(QObject* parent) : QObject(parent) {
         connect(&timer_, &QTimer::timeout, this, &GamepadInput::poll);
         timer_.start(16);
     }
+#elif defined(Q_OS_ANDROID)
+    connect(&timer_, &QTimer::timeout, this, &GamepadInput::tick);
+    timer_.start(16);
+    // Zdarzenia przychodzą z wątku okna Androida.
+    const auto on_ui = [this](auto work) {
+        QMetaObject::invokeMethod(this, std::move(work), Qt::QueuedConnection);
+    };
+    connect_pads({.button =
+                      [this, on_ui](PadButton b, bool down, const QString& kind) {
+                          on_ui([this, b, down, kind] {
+                              emit padUsed(kind);
+                              press(b, down);
+                          });
+                      },
+                  .axes =
+                      [this, on_ui](const PadAxes& a) {
+                          on_ui([this, a] {
+                              sticks(a.x, a.y, a.scroll);
+                              triggers(a.lt, a.rt);
+                          });
+                      },
+                  .devices =
+                      [this, on_ui](const QVariantList& pads) {
+                          on_ui([this, pads] {
+                              release();
+                              emit padsChanged(pads);
+                          });
+                      }});
 #endif
 }
 
@@ -163,6 +192,8 @@ GamepadInput::~GamepadInput() {
     if (started_) {
         SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     }
+#elif defined(Q_OS_ANDROID)
+    connect_pads({});
 #endif
 }
 
@@ -255,9 +286,7 @@ void GamepadInput::poll() {
                 break;
             case SDL_EVENT_GAMEPAD_REMOVED:
                 changed = true;
-                lt_ = rt_ = {};
-                pad_x_ = pad_y_ = x_ = y_ = scroll_ =
-                    0;  // odłączony w trakcie trzymania nie przewija bez końca
+                release();
                 if (SDL_Gamepad* g = SDL_GetGamepadFromID(e.gdevice.which); g != nullptr) {
                     SDL_CloseGamepad(g);
                 }
@@ -269,10 +298,7 @@ void GamepadInput::poll() {
                     emit padUsed(kind_of(e.gbutton.which));
                 }
                 if (const auto b = button_of(e.gbutton.button)) {
-                    const auto a = action_of(*b);
-                    if (a && !direction(*a, e.gbutton.down) && e.gbutton.down) {
-                        send(*a);
-                    }
+                    press(*b, e.gbutton.down);
                 }
                 break;
             case SDL_EVENT_GAMEPAD_AXIS_MOTION:
@@ -298,6 +324,40 @@ void GamepadInput::poll() {
     if (changed || buttons) {
         publish_buttons();
     }
+    tick();
+#endif
+}
+
+void GamepadInput::press(PadButton button, bool down) {
+    const auto a = action_of(button);
+    if (a && !direction(*a, down) && down) {
+        send(*a);
+    }
+}
+
+void GamepadInput::sticks(std::int16_t x, std::int16_t y, std::int16_t scroll) {
+    x_ = x;
+    y_ = y;
+    scroll_ = scroll;
+    repeat();
+}
+
+void GamepadInput::triggers(std::int16_t left, std::int16_t right) {
+    if (lt_.update(left)) {
+        send(PadAction::zoom_out);
+    }
+    if (rt_.update(right)) {
+        send(PadAction::zoom_in);
+    }
+}
+
+// Pad odłączony w trakcie trzymania nie przewija bez końca.
+void GamepadInput::release() {
+    lt_ = rt_ = {};
+    pad_x_ = pad_y_ = x_ = y_ = scroll_ = 0;
+}
+
+void GamepadInput::tick() {
     repeat();
     // Przycięte okno nie przeskakuje potem o cały ekran.
     const double seconds =
@@ -306,7 +366,6 @@ void GamepadInput::poll() {
     if (const double s = scroll_of(scroll_); s != 0.0 && QGuiApplication::focusWindow() != nullptr) {
         emit scrolled(s * seconds);
     }
-#endif
 }
 
 }  // namespace es::ui

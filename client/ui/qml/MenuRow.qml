@@ -21,7 +21,7 @@ Rectangle {
     Accessible.selected: selected || focused
     Accessible.onPressAction: row.activated()
 
-    implicitHeight: Math.max(size * 2.5, name.height + size * 1.1)
+    implicitHeight: Math.max(size * 2.5, AppState.tv && AppState.pointer ? 48 : 0, name.height + size * 1.1)
     radius: size * 0.4
     color: focused ? Theme.surfaceRaised : selected ? Theme.secondary : "transparent"
     border.color: focused ? Theme.focusRing : "transparent"
@@ -70,7 +70,7 @@ Rectangle {
         id: mouse
         hoverEnabled: enabled
         anchors.fill: parent
-        enabled: !AppState.tv
+        enabled: AppState.pointer
         onClicked: row.activated()
     }
 }

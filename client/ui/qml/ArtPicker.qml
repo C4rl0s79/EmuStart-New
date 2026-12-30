@@ -512,7 +512,7 @@ FocusScope {
                 }
                 MouseArea {
                     anchors.fill: parent
-                    enabled: !AppState.tv
+                    enabled: AppState.pointer
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (mouse) => mouse.button === Qt.RightButton ? page.openPreview(cell.index) : page.choose(cell.index)
                 }
@@ -590,7 +590,7 @@ FocusScope {
             contentHeight: height * preview.zoom
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            interactive: !AppState.tv && preview.zoom > 1
+            interactive: AppState.pointer && preview.zoom > 1
             MotionView {
                 objectName: "artFull"
                 width: area.contentWidth
@@ -600,7 +600,7 @@ FocusScope {
             }
         }
         WheelHandler {
-            enabled: !AppState.tv
+            enabled: AppState.pointer
             onWheel: (event) => preview.zoomTo(preview.zoom * (event.angleDelta.y > 0 ? 1.25 : 0.8))
         }
         Text {

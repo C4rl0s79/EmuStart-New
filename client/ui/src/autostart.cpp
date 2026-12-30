@@ -1,9 +1,11 @@
 #include "es/ui/autostart.hpp"
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#endif
 
 #include <array>
 #include <system_error>
@@ -11,6 +13,7 @@
 
 namespace es::ui {
 
+#ifdef _WIN32
 namespace {
 constexpr const wchar_t* kName = L"EmuStart";
 }
@@ -82,5 +85,18 @@ void Autostart::follow() const {
                         static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t)));
     }
 }
+#else
+Autostart::Autostart(std::filesystem::path program, std::wstring /*base*/) : program_(std::move(program)) {}
+
+bool Autostart::on() const {
+    return false;
+}
+
+bool Autostart::set(bool on) const {
+    return !on;  // Android nie pozwala aplikacji samej się włączać
+}
+
+void Autostart::follow() const {}
+#endif
 
 }  // namespace es::ui

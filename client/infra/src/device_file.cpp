@@ -1,15 +1,22 @@
 #include "es/cli/infra/device_file.hpp"
 
 #include "es/common/error_text.hpp"
+#include "es/storage/atomic_file.hpp"
+#include "es/storage/system_cipher.hpp"
 
 #include <boost/json.hpp>
 
 #include <algorithm>
+#include <cstdint>
 #include <cwctype>
 #include <fstream>
-#include <random>
+#include <optional>
+#include <span>
 #include <sstream>
+#include <string_view>
+#include <vector>
 
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -17,8 +24,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-// Po windows.h: DPAPI korzysta z jego typów.
-#include <dpapi.h>
+#endif
 
 namespace es::cli::infra {
 
@@ -30,6 +36,7 @@ namespace fs = std::filesystem;
 constexpr std::string_view kFormat = "es-device-v1";
 constexpr std::uintmax_t kMaxFile = std::uintmax_t{64} * 1024U;
 
+#ifdef _WIN32
 std::wstring lower(std::wstring s) {
     std::ranges::transform(s, s.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
     return s;
@@ -55,6 +62,7 @@ bool within(const fs::path& child, const fs::path& parent) {
     return c == p ||
            (c.size() > p.size() && c.starts_with(p) && (c[p.size()] == L'\\' || c[p.size()] == L'/'));
 }
+#endif
 
 std::unexpected<RootError> root_fail(RootErrc code, const std::string& message) {
     return std::unexpected(RootError{code, message});
@@ -68,8 +76,8 @@ std::string entropy_of(const std::string& server_id, std::int64_t device_id) {
     return server_id + ":" + std::to_string(device_id);
 }
 
-DATA_BLOB blob_of(std::string& s) {
-    return DATA_BLOB{static_cast<DWORD>(s.size()), reinterpret_cast<BYTE*>(s.data())};  // NOLINT
+std::span<const std::uint8_t> bytes_of(std::string_view s) {
+    return {reinterpret_cast<const std::uint8_t*>(s.data()), s.size()};  // NOLINT: bajty tekstu
 }
 
 }  // namespace
@@ -82,6 +90,7 @@ std::expected<ClientRoot, RootError> ClientRoot::check(const fs::path& root, boo
     if (!root.is_absolute()) {
         return root_fail(RootErrc::not_absolute, "katalog klienta musi być ścieżką bezwzględną");
     }
+#ifdef _WIN32
     const std::wstring& native = root.native();
     if (native.starts_with(L"\\\\")) {
         return root_fail(RootErrc::network_share, "katalog klienta nie może leżeć w udziale sieciowym");
@@ -98,6 +107,7 @@ std::expected<ClientRoot, RootError> ClientRoot::check(const fs::path& root, boo
         return root_fail(RootErrc::system_location,
                          "katalog klienta nie może być korzeniem dysku systemowego");
     }
+#endif
     std::error_code ec;
     if (create_data) {
         fs::create_directories(root / "data", ec);
@@ -106,6 +116,9 @@ std::expected<ClientRoot, RootError> ClientRoot::check(const fs::path& root, boo
         return root_fail(RootErrc::io_error,
                          "nie można utworzyć katalogu danych: " + es::common::error_text(ec));
     }
+#ifndef _WIN32
+    return ClientRoot{.root = root, .exfat = false, .account = {}};
+#else
     // System plików woluminu: NTFS albo exFAT (uchwyt katalogu działa też w punktach montowania).
     std::wstring fs_name(MAX_PATH + 1, wchar_t{0});
     HANDLE dir = CreateFileW(root.c_str(), FILE_READ_ATTRIBUTES,
@@ -126,6 +139,7 @@ std::expected<ClientRoot, RootError> ClientRoot::check(const fs::path& root, boo
         return root_fail(RootErrc::unsupported_fs, "wymagany NTFS albo exFAT");
     }
     return ClientRoot{fs::path(root).make_preferred(), name == L"exFAT"};  // Qt podaje `/`
+#endif
 }
 
 std::expected<void, DeviceFileError> save_device(const fs::path& file, const DeviceIdentity& id) {
@@ -137,40 +151,21 @@ std::expected<void, DeviceFileError> save_device(const fs::path& file, const Dev
                                                       {"spki_sha256", id.spki_sha256},
                                                       {"host", id.host},
                                                       {"endpoints", std::move(endpoints)}});
-    std::string entropy = entropy_of(id.server_id, id.device_id);
-    DATA_BLOB in = blob_of(secret);
-    DATA_BLOB ent = blob_of(entropy);
-    DATA_BLOB out{};
-    const BOOL ok =
-        CryptProtectData(&in, L"EmuStart device", &ent, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out);
-    SecureZeroMemory(secret.data(), secret.size());
-    if (ok == 0) {
-        return dev_fail(DeviceFileErrc::io_error, "DPAPI: szyfrowanie nie powiodło się");
+    const auto sealed = storage::system_protect(bytes_of(secret), entropy_of(id.server_id, id.device_id));
+    storage::wipe_bytes(secret.data(), secret.size());
+    if (!sealed) {
+        return dev_fail(DeviceFileErrc::io_error, "system odmówił szyfrowania");
     }
     const std::string header =
         json::serialize(json::object{
             {"format", std::string(kFormat)}, {"server_id", id.server_id}, {"device_id", id.device_id}}) +
         "\n";
-    const std::string body(reinterpret_cast<const char*>(out.pbData), out.cbData);  // NOLINT
-    LocalFree(out.pbData);
-
-    // Zapis atomowy: plik tymczasowy obok, potem podmiana z zapisem przez pamięć podręczną.
+    std::vector<std::uint8_t> bytes(header.begin(), header.end());
+    bytes.insert(bytes.end(), sealed->begin(), sealed->end());
     std::error_code ec;
     fs::create_directories(file.parent_path(), ec);
-    const fs::path tmp = file.parent_path() / (file.filename().native() + L"." +
-                                               std::to_wstring(std::random_device{}()) + L".tmp");
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        f << header << body;
-        f.flush();
-        if (!f) {
-            fs::remove(tmp, ec);
-            return dev_fail(DeviceFileErrc::io_error, "zapis device.bin nie powiódł się");
-        }
-    }
-    if (MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
-        fs::remove(tmp, ec);
-        return dev_fail(DeviceFileErrc::io_error, "podmiana device.bin nie powiodła się");
+    if (storage::write_file_atomic(file, bytes) != storage::AtomicWrite::ok) {
+        return dev_fail(DeviceFileErrc::io_error, "zapis device.bin nie powiódł się");
     }
     return {};
 }
@@ -202,17 +197,16 @@ std::expected<DeviceIdentity, DeviceFileError> load_device(const fs::path& file)
     } catch (const std::exception&) {
         return dev_fail(DeviceFileErrc::invalid, "uszkodzony nagłówek device.bin");
     }
-    std::string body = all.substr(eol + 1);
-    std::string entropy = entropy_of(id.server_id, id.device_id);
-    DATA_BLOB in = blob_of(body);
-    DATA_BLOB ent = blob_of(entropy);
-    DATA_BLOB out{};
-    if (CryptUnprotectData(&in, nullptr, &ent, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out) == 0) {
-        return dev_fail(DeviceFileErrc::foreign, "device.bin z innego komputera albo konta Windows");
+    auto clear = storage::system_unprotect(bytes_of(std::string_view(all).substr(eol + 1)),
+                                           entropy_of(id.server_id, id.device_id));
+    if (!clear && clear.error() == storage::CipherError::unavailable) {
+        return dev_fail(DeviceFileErrc::io_error, "system chwilowo nie otwiera device.bin");
     }
-    std::string secret(reinterpret_cast<const char*>(out.pbData), out.cbData);  // NOLINT
-    SecureZeroMemory(out.pbData, out.cbData);
-    LocalFree(out.pbData);
+    if (!clear) {
+        return dev_fail(DeviceFileErrc::foreign, "device.bin z innego urządzenia albo konta");
+    }
+    std::string secret(clear->begin(), clear->end());
+    storage::wipe_bytes(clear->data(), clear->size());
     try {
         const json::object o = json::parse(secret).as_object();
         id.device_token = std::string(o.at("device_token").as_string());
@@ -225,10 +219,10 @@ std::expected<DeviceIdentity, DeviceFileError> load_device(const fs::path& file)
                                                   eo.contains("ca") && eo.at("ca").as_bool()});
         }
     } catch (const std::exception&) {
-        SecureZeroMemory(secret.data(), secret.size());
+        storage::wipe_bytes(secret.data(), secret.size());
         return dev_fail(DeviceFileErrc::invalid, "uszkodzona treść device.bin");
     }
-    SecureZeroMemory(secret.data(), secret.size());
+    storage::wipe_bytes(secret.data(), secret.size());
     return id;
 }
 

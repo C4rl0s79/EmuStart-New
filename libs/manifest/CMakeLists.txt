@@ -15,6 +15,7 @@ es_add_library(es_manifest
     Boost::json
   PRIVATE_LINK
     ZLIB::ZLIB
+    $<$<PLATFORM_ID:Android>:icu>
   TEST_SOURCES
     tests/test_canonical.cpp
     tests/test_inflate.cpp

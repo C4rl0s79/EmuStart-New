@@ -1,5 +1,6 @@
 #include "es/common/diag.hpp"
 #include "es/common/version.hpp"
+#include "es/ui/android_bridge.hpp"
 #include "es/ui/app_state.hpp"
 #include "es/ui/deck_desktop.hpp"
 #include "es/ui/gamepad_input.hpp"
@@ -10,7 +11,11 @@
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QtQml/qqmlextensionplugin.h>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <QStandardPaths>
+#endif
 
 #include <cstring>
 #include <filesystem>
@@ -66,8 +71,22 @@ int main(int argc, char* argv[]) {
         QString::fromUtf8(es::common::kVersion.data(), static_cast<qsizetype>(es::common::kVersion.size())));
 
     // Klient przenośny (ADR 0014): <root> = katalog programu, bez QStandardPaths.
+#ifdef _WIN32
     const std::filesystem::path root =
         std::filesystem::path(QCoreApplication::applicationDirPath().toStdWString());
+#else
+    // Android: obok programu nie wolno pisać; prywatny katalog aplikacji, niedostępny dla innych.
+    // Systemowa ścieżka prowadzi przez dowiązanie (/data/user/0), a baza dowiązań nie otwiera.
+    std::error_code path_error;
+    std::filesystem::path root =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toStdString();
+    std::filesystem::create_directories(root, path_error);
+    if (auto real = std::filesystem::canonical(root, path_error); !path_error) {
+        root = std::move(real);
+    }
+#endif
+    es::ui::connect_vault();
+    es::ui::connect_decoder();
     std::vector<std::wstring> args;
     for (const QString& a : QCoreApplication::arguments().mid(1)) {
         args.push_back(a.toStdWString());
@@ -90,10 +109,12 @@ int main(int argc, char* argv[]) {
         if (es::ui::show_running_client()) {
             return 0;
         }
+#ifdef _WIN32
         if (HWND window = FindWindowW(nullptr, L"EmuStart"); window != nullptr) {
             ShowWindow(window, IsIconic(window) != 0 ? SW_RESTORE : SW_SHOW);
             SetForegroundWindow(window);
         }
+#endif
         return 0;
     }
     if (!es::update::may_start(program, args)) {

@@ -212,7 +212,8 @@ FocusScope {
             preferredHighlightEnd: 0.5
             highlightRangeMode: PathView.StrictlyEnforceRange
             highlightMoveDuration: 180
-            interactive: !AppState.tv
+            interactive: AppState.pointer
+            dragMargin: height  // przesuwanie działa też w przerwach między okładkami
 
             path: FlowPath {
                 w: flow.width; h: flow.height
@@ -224,6 +225,7 @@ FocusScope {
 
             delegate: FlowSlot {
                 id: slot
+                required property int index
                 required property string title
                 required property string system
                 required property string cover
@@ -239,6 +241,11 @@ FocusScope {
                 moving: flow.moving
                 mirrored: cover !== ""
                 gap: 6 * page.u
+                // Sąsiad najpierw wchodzi na środek, środkowy się otwiera.
+                TapHandler {
+                    enabled: AppState.pointer
+                    onTapped: { flow.forceActiveFocus(); if (slot.PathView.isCurrentItem) page.open(); else flow.currentIndex = slot.index }
+                }
                 SeriesTile {
                     visible: slot.wide
                     anchors.fill: parent

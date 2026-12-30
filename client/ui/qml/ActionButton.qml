@@ -13,10 +13,11 @@ Rectangle {
     property real size: 24
     property bool alignLeft: false  // pozycja listy (okno wyboru): tekst od lewej
     property bool marked: false     // zaznaczenie z nawigacji rodzica (tabela, pasek akcji), gdy fokus ma rodzic
+    property bool takesFocus: true  // przycisk ekranowy pada nie zabiera zaznaczenia temu, czym steruje
     signal activated()
 
     implicitWidth: Math.ceil(label.implicitWidth + size * 1.4) + 2
-    implicitHeight: Math.ceil(label.implicitHeight + size * 0.6)
+    implicitHeight: Math.max(AppState.tv && AppState.pointer ? 44 : 0, Math.ceil(label.implicitHeight + size * 0.6))
     radius: size * 0.3
     color: danger ? Theme.background : primary ? Theme.primary : quiet ? Theme.surfaceRaised : Theme.secondary
     border.color: Theme.warning
@@ -67,7 +68,7 @@ Rectangle {
 
     MouseArea {
         anchors.fill: parent
-        enabled: !AppState.tv
-        onClicked: { button.forceActiveFocus(); button.activated() }
+        enabled: AppState.pointer
+        onClicked: { if (button.takesFocus) button.forceActiveFocus(); button.activated() }
     }
 }

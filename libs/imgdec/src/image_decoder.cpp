@@ -17,6 +17,7 @@
 #include <thread>
 #include <utility>
 
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -28,20 +29,39 @@
 #include <sddl.h>
 #include <userenv.h>
 #include <windows.h>
+#endif
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
+
+#include <array>
+#include <cerrno>
+#include <utility>
+#endif
 
 namespace es::imgdec {
 
 namespace {
 
+#ifdef _WIN32
 constexpr wchar_t kProfile[] = L"EmuStart.imgdec";
 constexpr wchar_t kAllAppPackages[] = L"S-1-15-2-1";
-constexpr std::size_t kMaxOutput = std::size_t{128} << 20U;
+#endif
+
+#ifdef _WIN32
+#endif
+
 constexpr int kMaxSide = 16384;
+
+constexpr std::size_t kMaxOutput = std::size_t{128} << 20U;
 
 std::unexpected<MediaError> fail(MediaErrc code, std::string message) {
     return std::unexpected(MediaError{code, std::move(message)});
 }
 
+#ifdef _WIN32
 class Handle {
 public:
     Handle() = default;
@@ -213,6 +233,7 @@ void ensure_access(const std::filesystem::path& exe) {
         }
     }
 }
+#endif
 
 bool is_webp(std::string_view b) {
     return b.size() >= 12 && b.substr(0, 4) == "RIFF" && b.substr(8, 4) == "WEBP";
@@ -234,6 +255,7 @@ std::uint64_t fast_cores(std::span<const Core> cores) {
     return mask;
 }
 
+#ifdef _WIN32
 std::vector<Core> system_cores() {
     ULONG size = 0;
     (void)GetSystemCpuSetInformation(nullptr, 0, &size, nullptr, 0);
@@ -402,6 +424,112 @@ MediaResult<ProcessRun> ImageDecoder::run(std::span<const std::uint8_t> input,
     result.exit_code = static_cast<int>(code);
     return result;
 }
+#else
+std::vector<Core> system_cores() {
+    return {};
+}
+
+namespace {
+
+StartIsolated& isolated() {
+    static StartIsolated start;
+    return start;
+}
+
+class Fd {
+public:
+    explicit Fd(int fd) : fd_(fd) {}
+    Fd(const Fd&) = delete;
+    Fd& operator=(const Fd&) = delete;
+    Fd(Fd&&) = delete;
+    Fd& operator=(Fd&&) = delete;
+    ~Fd() { reset(); }
+    void reset() {
+        if (fd_ >= 0) {
+            ::close(std::exchange(fd_, -1));
+        }
+    }
+    [[nodiscard]] int get() const { return fd_; }
+
+private:
+    int fd_;
+};
+
+}  // namespace
+
+void set_isolated_process(StartIsolated start) {
+    isolated() = std::move(start);
+}
+
+MediaResult<ProcessRun> ImageDecoder::run(std::span<const std::uint8_t> input,
+                                          const std::vector<std::wstring>& args,
+                                          std::chrono::milliseconds timeout, std::size_t /*memory_limit*/) {
+    std::array<int, 2> in{-1, -1};
+    std::array<int, 2> out{-1, -1};
+    if (!isolated() || ::pipe2(in.data(), O_CLOEXEC | O_NONBLOCK) != 0) {
+        return fail(MediaErrc::io_error, "nie da się uruchomić procesu dekodera");
+    }
+    if (::pipe2(out.data(), O_CLOEXEC | O_NONBLOCK) != 0) {
+        ::close(in[0]);
+        ::close(in[1]);
+        return fail(MediaErrc::io_error, "nie da się uruchomić procesu dekodera");
+    }
+    Fd to(in[1]);
+    Fd from(out[0]);
+    // Strona procesu jest blokująca: czyta i pisze zwykłym `fread` i `fwrite`.
+    (void)::fcntl(in[0], F_SETFL, 0);
+    (void)::fcntl(out[1], F_SETFL, 0);
+    std::vector<std::string> plain;
+    for (const std::wstring& a : args) {
+        plain.emplace_back(a.begin(), a.end());  // tylko ASCII: liczby i nazwy wariantów
+    }
+    const auto stop = isolated()(in[0], out[1], plain, timeout);
+    ProcessRun result;
+    const auto end = std::chrono::steady_clock::now() + timeout;
+    std::array<char, 65536> buf{};
+    std::size_t sent = 0;
+    for (;;) {
+        const auto left =
+            std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now());
+        if (left.count() <= 0) {
+            result.timed_out = true;
+            break;
+        }
+        std::array<pollfd, 2> wait{{{from.get(), POLLIN, 0}, {to.get(), POLLOUT, 0}}};
+        if (::poll(wait.data(), wait.size(), static_cast<int>(left.count())) < 0 && errno != EINTR) {
+            break;
+        }
+        if (to.get() >= 0 && wait[1].revents != 0) {
+            const ssize_t n = ::write(to.get(), input.data() + sent, input.size() - sent);
+            sent += n > 0 ? static_cast<std::size_t>(n) : 0;
+            if (sent == input.size() || (n < 0 && errno != EAGAIN && errno != EINTR)) {
+                to.reset();  // koniec wejścia albo proces już nie czyta
+            }
+        }
+        if (wait[0].revents != 0) {
+            const ssize_t n = ::read(from.get(), buf.data(), buf.size());
+            if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) {
+                break;
+            }
+            if (n > 0 && result.out.size() + static_cast<std::size_t>(n) > kMaxOutput) {
+                result.too_large = true;
+                break;
+            }
+            result.out.append(buf.data(), n > 0 ? static_cast<std::size_t>(n) : 0);
+        }
+    }
+    if (stop) {
+        stop();
+    }
+    // Pierwszy bajt wysyła uruchomiony proces, zanim dotknie obrazu: bez niego winny jest system, nie obraz.
+    if (!result.out.starts_with(kReady)) {
+        return fail(MediaErrc::io_error, "nie da się uruchomić procesu dekodera");
+    }
+    result.out.erase(0, 1);
+    result.exit_code = result.out.empty() ? 1 : 0;
+    return result;
+}
+#endif
 
 MediaResult<ReencodedImage> ImageDecoder::decode(std::span<const std::uint8_t> bytes,
                                                  const DecodeRequest& request) {

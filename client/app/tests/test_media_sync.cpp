@@ -8,6 +8,9 @@
 #include "es/srv/infra/library_store.hpp"
 #include "es/srv/infra/media_store.hpp"
 
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
+
 #include <chrono>
 #include <fstream>
 #include <iterator>
@@ -191,6 +194,52 @@ TEST_CASE("MediaSync: plan i fetch porcjami daja to samo co sync", "[fast][clien
     CHECK(sync.covers().value().size() == 3);
     CHECK(sync.plan().value().empty());  // wszystko zgłoszone
     CHECK(sync.sync().value() == 0);
+}
+
+TEST_CASE("A1-3: raport zatrzymany limitem zapytan wraca z ta sama porcja", "[fast][client][media]") {
+    Fixture f({}, 600, true);
+    auto id = enrolled(f);
+    id.endpoints.front().port = f.server->bound().back().port();
+    app::Session session(id, quick());
+    // Otwarte połączenie, jak kanał zdarzeń: bez niego serwer zeruje licznik adresu po każdym zapytaniu.
+    boost::asio::io_context io;
+    boost::asio::ip::tcp::socket events(io);
+    events.connect({boost::asio::ip::make_address("127.0.0.1"), id.endpoints.front().port});
+    es::db::Database sdb = open_server_db(f);
+    srv::infra::LibraryStore lib(sdb);
+    srv::infra::MediaStore store(f.dir.path / "server" / "media", sdb);
+    srv::domain::Game g;
+    g.title = "Gra";
+    g.sort_title = "gra";
+    const auto game = lib.save_game(g, "7").value().id;
+    const auto pic = store.add(webp("okladka", "bajty-okladki")).value();
+    REQUIRE(store.link(game, api::MediaKind::cover, pic, api::MediaSource::gog, true).has_value());
+    es::db::Database cdb = infra::open_client_db(f.dir.path / "client.sqlite").value();
+    app::MediaSync sync(session, cdb, f.dir.path / "client-images");
+    const auto items = sync.plan().value();
+    REQUIRE(items.size() == 1);
+    // Plik już jest, więc porcja to sam raport.
+    std::filesystem::create_directories(f.dir.path / "client-images");
+    std::ofstream(f.dir.path / "client-images" / items.front().sha256, std::ios::binary) << "x";
+
+    std::optional<app::MediaSync::Batch> stopped;
+    for (int round = 0; round < 20 && !stopped; ++round) {  // granica sekundy zeruje limit
+        for (int i = 0; i < 10; ++i) {
+            (void)session.send(
+                net::Request{boost::beast::http::verb::get, "/api/v1/me/media-plan?limit=1", {}, {}});
+        }
+        auto b = sync.fetch(items);
+        REQUIRE(b.has_value());  // dawniej błąd kończył całe pobieranie
+        if (b->limited) {
+            stopped = *b;
+        }
+    }
+    REQUIRE(stopped.has_value());
+    CHECK(stopped->done == 0);
+    CHECK(stopped->reported == 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));  // okno limitu serwera
+    CHECK(sync.fetch(items).value().reported == 1);
+    CHECK(sync.plan().value().empty());
 }
 
 TEST_CASE("MediaSync: limit serwera konczy porcje przed odrzucona grafika, bez pomijania",

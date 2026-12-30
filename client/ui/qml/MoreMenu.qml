@@ -64,7 +64,7 @@ FocusScope {
     }
 
     Rectangle { anchors.fill: parent; color: Theme.background; opacity: 0.6 }
-    MouseArea { anchors.fill: parent; enabled: !AppState.tv; onClicked: menu.closed() }
+    MouseArea { anchors.fill: parent; enabled: AppState.pointer; onClicked: menu.closed() }
 
     Item {
         id: panel
