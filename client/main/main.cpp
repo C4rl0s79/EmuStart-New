@@ -89,6 +89,7 @@ int main(int argc, char* argv[]) {
 #endif
     es::ui::connect_vault();
     es::ui::connect_decoder();
+    es::ui::connect_emulators();
     std::vector<std::wstring> args;
     for (const QString& a : QCoreApplication::arguments().mid(1)) {
         args.push_back(a.toStdWString());

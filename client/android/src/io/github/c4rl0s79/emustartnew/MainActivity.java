@@ -43,7 +43,20 @@ public class MainActivity extends QtActivity implements InputManager.InputDevice
     }
 
     @Override
+    public void onPause() {
+        super.onPause();
+        Emulators.left();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        Emulators.back();
+    }
+
+    @Override
     protected void onDestroy() {
+        Emulators.closing();
         input().unregisterInputDeviceListener(this);
         super.onDestroy();
     }

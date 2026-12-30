@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gry w pamięci urządzenia i na karcie; emulator dostaje odczyt jednego pliku na czas gry. -->
+<paths>
+    <root-path name="games" path="storage/" />
+</paths>

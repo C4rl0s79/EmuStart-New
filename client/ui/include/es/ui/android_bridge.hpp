@@ -29,6 +29,9 @@ void connect_vault();
 // Podłącza proces izolowany do `imgdec::ImageDecoder`; przed pierwszą grafiką.
 void connect_decoder();
 
+// Podłącza emulatory zainstalowane w systemie do uruchamiania gier.
+void connect_emulators();
+
 // Folder gier we wspólnej pamięci, widoczny dla emulatorów; pusty poza Androidem (tam jest obok programu).
 [[nodiscard]] QString shared_games_dir();
 // Zgoda systemu na ten folder; poza Androidem niepotrzebna. `ask_storage` otwiera ustawienia systemu.

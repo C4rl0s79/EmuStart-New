@@ -45,6 +45,7 @@ es_add_library(es_cli_app
     src/package_installer.cpp
     src/rom_prepare.cpp
     src/device_folders.cpp
+    src/device_launch.cpp
     src/runtime_provisioner.cpp
     src/iidb_art.cpp
     src/libretro_art.cpp
@@ -92,6 +93,7 @@ es_add_library(es_cli_app
     tests/test_emu_profile.cpp
     tests/test_save_swap.cpp
     tests/test_enrollment.cpp
+    tests/test_device_launch.cpp
     tests/test_found_games.cpp
     tests/test_game_actions.cpp
     tests/test_gog_elevated.cpp

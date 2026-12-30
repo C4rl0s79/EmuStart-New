@@ -193,6 +193,9 @@ private:
     [[nodiscard]] ClientResult<void> keep_settings(const EmuProfile& emu, const std::string& account);
     // Konto, emulator, rdzeń i wybrany slot gry; rdzeń musi być zainstalowany.
     [[nodiscard]] ClientResult<SaveGame> save_game(const api::RuntimeResolution& runtime);
+    // Android: gra w emulatorze zainstalowanym w systemie.
+    [[nodiscard]] ClientResult<PlayResult> play_on_device(
+        const api::RuntimeResolution& runtime, const std::function<void(const std::string&)>& stage);
     // Start, czekanie na całe drzewo procesów i zapis sesji.
     [[nodiscard]] ClientResult<PlayResult> run(const std::string& game_id, const std::filesystem::path& exe,
                                                const std::vector<std::wstring>& args,
