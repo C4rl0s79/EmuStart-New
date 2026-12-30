@@ -62,12 +62,20 @@ std::string runtime_dir(std::string_view package_id) {
     return name == "capsimg" ? "bios/all" : "cores/" + channel;
 }
 
+bool runs_here(std::string_view package_id, bool windows) {
+    const auto kind = api::package_kind_of(package_id);
+    return windows || (kind != api::PackageKind::emulator && kind != api::PackageKind::emu_core);
+}
+
 std::string rom_dir(const std::string& base, const api::RuntimeResolution& runtime) {
     return base + "/" + runtime.system_id + "/" + runtime.game_id.substr(runtime.game_id.rfind(':') + 1) +
            "/" + std::to_string(runtime.variant_id);
 }
 
 ClientResult<std::vector<api::RuntimePackage>> RuntimeProvisioner::missing() {
+    if (!kWindows) {
+        return std::vector<api::RuntimePackage>{};  // nic na zapas: BIOS-y przychodzą razem z grą
+    }
     auto res = get(*session_, "/api/v1/runtime/packages");
     if (!res) {
         return std::unexpected(std::move(res.error()));
@@ -105,6 +113,9 @@ ClientResult<void> RuntimeProvisioner::fetch(const std::string& package_id, cons
 }
 
 ClientResult<void> RuntimeProvisioner::install(const std::string& package_id, const InstallOptions& options) {
+    if (!runs_here(package_id)) {
+        return {};
+    }
     const std::string dir = runtime_dir(package_id);
     if (dir.empty()) {
         return fail(ClientErrc::protocol, "nieznany pakiet emulatora " + package_id);
