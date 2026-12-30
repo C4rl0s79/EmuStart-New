@@ -72,16 +72,19 @@ FocusScope {
         x: menu.centered ? (parent.width - width) / 2 : parent.width - width
         y: (parent.height - height) / 2
         width: Math.min(parent.width * (menu.centered ? 0.9 : 1), menu.size * (menu.centered ? 36 : 27.5))
-        // shortcut: okno na środku nie dolicza nagłówków grup; gdy dostanie listę z grupami, doliczyć je tutaj
-        height: menu.centered ? Math.min(parent.height * 0.86, list.y + menu.items.length * menu.size * 2.65 + menu.size * 2 + (AppState.tv ? menu.size * 2.4 : 0))
+        // Najmniejsza wysokość wierszy na start; `contentHeight` dolicza zawinięte nazwy, gdy wiersze powstaną.
+        height: menu.centered ? Math.min(parent.height * (AppState.touch ? 0.96 : 0.86),
+                                         list.y + Math.max(list.contentHeight, menu.items.length * (Theme.rowHeight(menu.size) + list.spacing)) + menu.size * 2 + hints.height)
                               : parent.height
         Rectangle { anchors.fill: parent; color: Theme.surface; radius: menu.centered ? menu.size * 0.6 : 0; border.color: Theme.surfaceRaised; border.width: menu.centered ? 2 : 0 }
         MouseArea { anchors.fill: parent }
         Rectangle { visible: !menu.centered; width: 1; height: parent.height; color: Theme.surfaceRaised }
         Text {
             id: heading
-            x: menu.size * 2.25
-            y: menu.centered ? menu.size * 1.4 : parent.height * 0.05
+            x: menu.size * 2.25 + (AppState.touch ? 40 : 0)
+            y: AppState.touch ? 12 + (48 - height) / 2 : menu.centered ? menu.size * 1.4 : parent.height * 0.05
+            width: Math.min(implicitWidth, parent.width - x - menu.size)
+            elide: Text.ElideRight
             text: menu.title
             color: Theme.accentPixel
             font.family: Theme.displayFont
@@ -91,10 +94,10 @@ FocusScope {
         Text {
             id: about
             objectName: "moreNote"
-            x: heading.x
+            x: menu.size * 2.25
             width: parent.width - 2 * x
             anchors.top: heading.bottom
-            anchors.topMargin: visible ? menu.size * 0.7 : 0
+            anchors.topMargin: visible ? menu.size * (AppState.touch ? 0.5 : 0.7) : 0
             height: visible ? implicitHeight : 0
             visible: menu.note !== ""
             text: menu.note
@@ -110,9 +113,9 @@ FocusScope {
             x: menu.size * 1.25
             width: parent.width - 2 * x
             anchors.top: about.bottom
-            anchors.topMargin: menu.size
+            anchors.topMargin: menu.size * (AppState.touch ? 0.6 : 1)
             anchors.bottom: field.visible ? field.top : hints.top
-            anchors.bottomMargin: menu.size
+            anchors.bottomMargin: menu.size * (hints.height > 0 || field.visible ? 1 : 0)
             size: menu.size
             active: !field.activeFocus
             items: menu.items
@@ -122,7 +125,7 @@ FocusScope {
             id: field
             objectName: "moreField"
             visible: menu.placeholder !== ""
-            x: heading.x
+            x: menu.size * 2.25
             width: parent.width - 2 * x
             anchors.bottom: hints.top
             anchors.bottomMargin: menu.size
@@ -131,11 +134,12 @@ FocusScope {
         }
         HintsBar {
             id: hints
-            x: heading.x
+            x: menu.size * 2.25
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: menu.centered ? menu.size : parent.height * 0.05
+            anchors.bottomMargin: AppState.touch ? menu.size * 0.6 : menu.centered ? menu.size : parent.height * 0.05
             textSize: menu.size
-            hints: AppState.tv ? menu.hints : []
+            hints: !AppState.tv ? [] : AppState.touch && !AppState.padActive ? menu.hints.filter(function (h) { return h.button !== "B" }) : menu.hints
         }
+        TouchBar.IconButton { visible: AppState.touch; x: 12; y: 12; icon: "close"; label: "Zamknij"; onPressed: menu.closed() }
     }
 }

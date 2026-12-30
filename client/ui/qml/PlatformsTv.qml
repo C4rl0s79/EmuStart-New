@@ -11,6 +11,7 @@ FocusScope {
     readonly property real u: Theme.tvScale(width, height)
     readonly property real bodySize: Theme.tvText * u
     readonly property alias systems: systems
+    readonly property bool touch: AppState.touch
 
     property int revision: 0
     readonly property string currentKey: { page.revision; return AppState.navigation.keyAt(systems.currentIndex) }
@@ -50,10 +51,12 @@ FocusScope {
         function onMoved() { ++page.revision; page.restore() }
     }
 
+    readonly property real share: height > width ? 0.64 : 0.4  // dotyk: szerokość logo; w pionie prawie całe okno
     Backdrop { anchors.fill: parent }
 
     Text {
         id: heading
+        visible: !page.touch
         anchors.top: parent.top
         anchors.topMargin: page.height * 0.05
         anchors.left: parent.left
@@ -67,8 +70,8 @@ FocusScope {
 
     PathView {
         id: systems
-        anchors.top: heading.bottom
-        anchors.topMargin: 40 * page.u
+        anchors.top: page.touch ? bar.bottom : heading.bottom
+        anchors.topMargin: page.touch ? 8 : 40 * page.u
         anchors.bottom: info.top
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width
@@ -81,7 +84,9 @@ FocusScope {
         onMovementEnded: AppState.navigation.highlight(currentIndex)  // przesunięte palcem
         interactive: AppState.pointer
         dragMargin: height  // przesuwanie działa też w przerwach między logami
-        path: FlowPath { w: systems.width; h: systems.height; gap: 0.3; before: 0.3; side: 0.45; far: 0.3 }
+        path: page.touch ? flat : deep
+        FlatPath { id: flat; w: systems.width; h: systems.height; item: systems.width * page.share; side: 0.65; space: systems.width * 0.05; count: Math.max(3, Math.min(5, systems.count)) }
+        FlowPath { id: deep; w: systems.width; h: systems.height; gap: 0.3; before: 0.3; side: 0.45; far: 0.3 }
 
         delegate: FlowSlot {
             id: cell
@@ -89,9 +94,11 @@ FocusScope {
             TapHandler { enabled: AppState.pointer; onTapped: page.chosen(AppState.navigation.keyAt(cell.index)) }
             required property string label
             required property string logo
-            height: systems.height
-            coverHeight: systems.height * 0.62
-            width: systems.width * 0.36
+            flat: page.touch
+            mirrored: !page.touch
+            height: page.touch ? coverHeight : systems.height
+            coverHeight: page.touch ? Math.min(systems.height * 0.8, systems.width * page.share * 0.75) : systems.height * 0.62
+            width: systems.width * (page.touch ? page.share : 0.36)
             moving: systems.moving
             gap: 6 * page.u
             Accessible.role: Accessible.ListItem
@@ -104,7 +111,7 @@ FocusScope {
                 source: cell.logo
                 sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
                 fillMode: Image.PreserveAspectFit
-                verticalAlignment: Image.AlignBottom  // wszystkie stoją na jednej „podłodze”
+                verticalAlignment: page.touch ? Image.AlignVCenter : Image.AlignBottom  // wszystkie stoją na jednej „podłodze”
                 asynchronous: true
             }
             Text {
@@ -118,7 +125,7 @@ FocusScope {
                 minimumPixelSize: Theme.tvText * page.u
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignBottom
+                verticalAlignment: page.touch ? Text.AlignVCenter : Text.AlignBottom
                 textFormat: Text.PlainText
             }
         }
@@ -127,8 +134,8 @@ FocusScope {
     // Nazwa także przy logo: gry i dema WHDLoad mają to samo logo Amigi.
     Column {
         id: info
-        anchors.bottom: hints.top
-        anchors.bottomMargin: 36 * page.u
+        anchors.bottom: hints.visible ? hints.top : parent.bottom
+        anchors.bottomMargin: page.touch ? 20 : 36 * page.u
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 10 * page.u
         Text {
@@ -160,11 +167,25 @@ FocusScope {
 
     HintsBar {
         id: hints
+        visible: !page.touch || AppState.padActive
         anchors.bottom: parent.bottom
         anchors.bottomMargin: page.height * 0.05
         anchors.horizontalCenter: parent.horizontalCenter
         textSize: page.bodySize
         hints: [{button: "A", label: "Otwórz"}].concat(page.hasOptions ? [{button: "X", label: "Opcje"}] : [], [Input.queueHint, {button: "START", label: "Ustawienia"}, {button: "B", label: AppState.navigation.depth === 0 ? "Wyjdź" : "Poziom wyżej"}])
+    }
+
+    TouchBar {
+        id: bar
+        objectName: "touchBar"
+        visible: page.touch
+        width: parent.width
+        title: AppState.navigation.heading
+        backIcon: AppState.navigation.depth === 0 ? "exit" : "back"
+        backLabel: AppState.navigation.depth === 0 ? "Wyjdź" : "Wstecz"
+        onPressed: AppState.setSetting("look.touch_view", "board")
+        buttons: (Math.min(page.width, page.height) < 600 ? [] : [{button: "", icon: "grid", label: "Lista i siatka"}]).concat(page.hasOptions ? [{button: "X", icon: "more", label: "Opcje platformy"}] : [])
+                 .concat([{button: "Y", icon: "queue", label: "Pobieranie", badge: AppState.queue.length}, {button: "START", icon: "settings", label: "Ustawienia"}])
     }
 
     Loader {

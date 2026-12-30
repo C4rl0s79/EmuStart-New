@@ -1,6 +1,7 @@
 #include "es/cli/app/game_actions.hpp"
 
 #include "es/cli/app/account_prefs.hpp"
+#include "es/cli/app/runtime_provisioner.hpp"
 #include "es/cli/infra/process.hpp"
 #include "es/common/path.hpp"
 #include "es/manifest/plan.hpp"
@@ -211,6 +212,10 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
     if (v.details.description) {
         v.description = plain_description(*v.details.description);
     }
+    if (!kWindows && v.details.source != api::GameSource::emu) {
+        v.problem = "Ta gra działa tylko na komputerze z Windows.";
+        return v;
+    }
     if (v.details.source == api::GameSource::gog && v.details.ext && v.details.ext->gog_product_id) {
         v.package = "gog:" + *v.details.ext->gog_product_id;
     }
@@ -286,9 +291,9 @@ ClientResult<GameView> GameActions::view(const std::string& game_id) {
         for (const api::RomVariant& r : v.details.variants) {
             if (r.id == v.runtime->variant_id) {
                 const auto size = static_cast<std::uint64_t>(std::max<std::int64_t>(r.size, 0));
-                v.cost = {
-                    size, with_reserve(size),
-                    disk_place(under(installer_->root_dir(), installer_->base_dir(kRomsDirKey, "roms")))};
+                v.cost = {size, with_reserve(size),
+                          disk_place(under(installer_->root_dir(),
+                                           installer_->base_dir(kRomsDirKey, default_roms_dir())))};
             }
         }
     }

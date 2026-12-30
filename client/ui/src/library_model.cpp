@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
 #include <QUrl>
 
 #include <algorithm>
@@ -865,6 +866,27 @@ int LibraryModel::jump(int row, bool forward) const {
         }
     }
     return to;
+}
+
+QVariantList LibraryModel::groups() const {
+    QVariantList out;
+    QSet<QString> seen;
+    QString last;
+    for (int row = 0; row < count(); ++row) {
+        const QString label = initial(row);
+        if (row > 0 && label == last) {
+            continue;
+        }
+        if (seen.contains(label)) {
+            return {};
+        }
+        seen.insert(label);
+        out.append(
+            QVariantMap{{QStringLiteral("label"), label == QStringLiteral("0") ? QStringLiteral("?") : label},
+                        {QStringLiteral("row"), row}});
+        last = label;
+    }
+    return out;
 }
 
 void LibraryModel::sortVisible(std::vector<int>& rows, const QString& series) const {

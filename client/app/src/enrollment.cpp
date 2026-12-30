@@ -205,6 +205,9 @@ ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Cre
 }
 
 constexpr auto kOffline = std::chrono::minutes(5);
+// Serwer liczy żądania urządzeń spoza domu w oknach jednosekundowych.
+constexpr auto kBusyPause = std::chrono::milliseconds(1100);
+constexpr int kBusyRetries = 5;
 
 // Odpowiedzi sesji to także chunki (do 32 MiB) i dokumenty (do 256 MiB); domyślne 16 MiB `es_net` by je
 // odrzuciło.
@@ -218,12 +221,17 @@ net::HttpsOptions session_http(net::HttpsOptions http) {
 Session::Session(infra::DeviceIdentity identity, const net::HttpsOptions& http, Clock clock)
     : identity_(std::move(identity)),
       http_(client_for(identity_.endpoints, identity_.spki_sha256, identity_.host, session_http(http))),
+      sleep_(http.sleep ? http.sleep : [](std::chrono::milliseconds d) { std::this_thread::sleep_for(d); }),
       clock_(clock ? std::move(clock) : Clock([] { return std::chrono::steady_clock::now(); })) {}
 
-net::NetResult<net::Response> Session::ask(const net::Request& request) {
+net::NetResult<net::Response> Session::ask(const net::Request& request, int busy_retries) {
     // Pierwszy kontakt jedną rundą: przy wyłączonym serwerze trzy rundy trzymały ekran startu ok. 30 s na
-    // adres.
-    auto res = http_.send(request, contacted_ ? std::numeric_limits<int>::max() : 1);
+    // adres. Tak samo, gdy poprzednie zapytanie nie dotarło: kolejka zapytań w tle trzymałaby wątek minutami.
+    auto res = http_.send(request, contacted_ && !offline() ? std::numeric_limits<int>::max() : 1);
+    for (int i = 0; i < busy_retries && res && res->result_int() == 429; ++i) {
+        sleep_(kBusyPause);  // odrzucone przed wykonaniem, więc powtórka jest bezpieczna także dla zapisu
+        res = http_.send(request);
+    }
     if (res) {
         contacted_ = true;
         unreachable_at_ = std::chrono::steady_clock::time_point{};
@@ -231,6 +239,17 @@ net::NetResult<net::Response> Session::ask(const net::Request& request) {
         unreachable_at_ = clock_();
     }
     return res;
+}
+
+std::vector<net::Endpoint> Session::endpoints() const {
+    const net::Endpoint& best = http_.preferred();
+    std::vector<net::Endpoint> out{best};
+    for (const auto& e : identity_.endpoints) {
+        if (e.host != best.host || e.port != best.port) {
+            out.push_back({e.host, e.port, e.ca});
+        }
+    }
+    return out;
 }
 
 bool Session::offline() const {
@@ -247,7 +266,9 @@ ClientResult<std::string> Session::refresh(const std::optional<std::string>& see
 }
 
 ClientResult<std::string> Session::refresh_locked() {
-    const auto res = ask(post("/api/v1/auth/token", api::to_json(api::TokenRequest{identity_.device_token})));
+    // Jedna powtórka: na token czekają wszystkie zapytania programu.
+    const auto res =
+        ask(post("/api/v1/auth/token", api::to_json(api::TokenRequest{identity_.device_token})), 1);
     if (!res) {
         return from_net(res.error());
     }
@@ -284,7 +305,7 @@ ClientResult<std::string> Session::access_token() {
     return refresh_locked();
 }
 
-ClientResult<net::Response> Session::send(net::Request request) {
+ClientResult<net::Response> Session::send(net::Request request, Busy busy) {
     if (held_) {
         return fail(ClientErrc::network, "serwer nie potwierdził jeszcze konta");
     }
@@ -296,7 +317,7 @@ ClientResult<net::Response> Session::send(net::Request request) {
         }
         rejected = *token;
         request.bearer = std::move(*token);
-        auto res = ask(request);
+        auto res = ask(request, busy == Busy::wait ? kBusyRetries : 0);
         if (!res) {
             return from_net(res.error());
         }

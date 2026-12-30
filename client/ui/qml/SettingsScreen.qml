@@ -20,6 +20,9 @@ FocusScope {
     readonly property var described: list.hovered >= 0 ? rows[list.hovered] || option : option
     property var picking: null      // opcja z otwartą listą wartości
     property string folderKey: ""   // folder z otwartym menu
+    property string browsingKey: ""  // folder wybierany w przeglądarce (telefon i tablet)
+    property bool handheld: AppState.handheld
+    onBrowsingKeyChanged: if (browsingKey === "") forceActiveFocus()
     property bool askingTv: false
     property bool copied: false
     property string startSection: ""
@@ -68,7 +71,9 @@ FocusScope {
     // values = [wartość, etykieta]..., field = pole AppState.settings, key = klucz w bazie; bez `values` wiersz otwiera
     // okno albo wykonuje czynność (`press`).
     readonly property var sections: [
-        {key: "look", label: "Wygląd i sterowanie", items: (AppState.touch ? [] : [
+        {key: "look", label: "Wygląd i sterowanie", items: (AppState.touch ? (Math.min(page.width, page.height) < 600 ? [] : [
+            choice("look.touch_view", "touchView", "Widok", [["board", "Lista i siatka"], ["tv", "Telewizor"]],
+                   "Lista i siatka pokazuje dużo okładek naraz. Telewizor pokazuje jedną dużą. Wybór dotyczy tylko tego urządzenia.")]) : [
             choice("profile", "profile", "Widok", [["desktop", "Pulpit"], ["tv", "Telewizor (pad)"]],
                    "Telewizor to pełny ekran z obsługą pada. Pulpit działa z myszą i klawiaturą.")]).concat([
             // Tymczasowo (5c-21): wybór rozmiaru logo w trybie TV do oceny; po decyzji zostaje jeden.
@@ -113,7 +118,10 @@ FocusScope {
                    "Które wydanie gry jest domyślne, gdy jest ich kilka. Dotyczy też gier już zainstalowanych bez własnego wyboru wersji. Zmiana wymaga połączenia z serwerem.")]},
         {key: "places", label: "Miejsce na gry", items: [
             folder("dir.games", "Gry komputerowe (GOG)", "Tu instalują się nowe gry GOG."),
-            folder("dir.roms", "Gry na konsole i automaty", "Tu trafiają nowe ROM-y, każda platforma we własnym podfolderze.")]},
+            folder("dir.roms", "Gry na konsole i automaty", "Tu trafiają nowe ROM-y, każda platforma we własnym podfolderze.")]
+            .concat(page.handheld ? [
+                folder("dir.retroarch", "Folder RetroArch", "Tu dopisują się brakujące pliki BIOS, przy instalacji gry. Twoje pliki zostają bez zmian."),
+                folder("dir.ps2", "Folder ArmSX2 (PS2)", "Program zapamiętuje, gdzie emulator trzyma zapisy gier z PS2.")] : [])},
         {key: "updates", label: "Aktualizacje", items: [
             AppState.newVersion !== ""
                 ? {key: "program", label: "Zainstaluj nową wersję programu", opens: true, value: AppState.newVersion,
@@ -192,7 +200,7 @@ FocusScope {
         return {key: key, label: label, opens: true, value: f.path || "",
                 help: help + (f.path ? "\n\n" + f.path : "") + (f.free >= 0 ? "\nWolne miejsce: " + (f.free / 1e9).toLocaleString(Qt.locale("pl_PL"), "f", 1) + " GB" : "")
                       + (AppState.folders.message ? "\n\n" + AppState.folders.message : "")
-                      + (AppState.tv ? "\n\nInny folder wskażesz w widoku komputerowym." : "")}
+                      + (AppState.tv && !page.handheld ? "\n\nInny folder wskażesz w widoku komputerowym." : "")}
     }
     function apply(o, value) {
         if (o.key === "profile" && value === "tv" && !AppState.tv) askingTv = true
@@ -228,6 +236,7 @@ FocusScope {
         else if (o.key === "findSeries") AppState.findSeries()
         else if (o.key === "program") programRequested()
         else if (o.key === "reconnect") reconnect()
+        else if (o.key.startsWith("dir.") && page.handheld && !(AppState.folders[o.key] || ({})).custom) browsingKey = o.key
         else if (o.key.startsWith("dir.")) folderKey = o.key
     }
     function cycle(o, step) {
@@ -289,7 +298,7 @@ FocusScope {
         case "prev": show(section - 1); break
         case "next": show(section + 1); break
         case "accept": if (inRows) { if (option) press(option) } else enter(); break
-        case "back": if (inRows) inRows = false; else page.closed(); break
+        case "back": if (inRows && !Theme.finger) inRows = false; else page.closed(); break
         case "menu": page.closed(); break
         default: return
         }
@@ -301,15 +310,17 @@ FocusScope {
     Item {
         id: safe
         anchors.fill: parent
-        anchors.margins: AppState.tv ? parent.height * 0.05 : 40
+        anchors.margins: AppState.touch ? 20 : AppState.tv ? parent.height * 0.05 : 40
+        anchors.topMargin: AppState.touch ? 68 : anchors.margins
         readonly property real gap: page.size * 1.2
-        readonly property bool wide: width > page.size * 48  // jest miejsce na wyjaśnienie obok opcji
+        readonly property bool wide: !AppState.touch && width > page.size * 48  // jest miejsce na wyjaśnienie obok opcji
         readonly property bool narrow: AppState.tv && width < page.size * 34  // telefon i mały tablet w pionie: działy nad opcjami
 
         Text {
             id: heading
             x: page.size
             text: "USTAWIENIA"
+            visible: !AppState.touch
             color: Theme.accentPixel
             font.family: Theme.displayFont
             font.pixelSize: page.size * 1.6
@@ -318,9 +329,9 @@ FocusScope {
         Flickable {
             id: tabs
             objectName: "sectionTabs"
-            anchors.top: heading.bottom
-            anchors.topMargin: Math.max(page.size, page.topCard - safe.y - heading.height + page.size * 0.5)
-            height: safe.narrow ? (hints.y - y) * 0.4 : hints.y - y - page.size
+            anchors.top: AppState.touch ? parent.top : heading.bottom
+            anchors.topMargin: AppState.touch ? Math.max(0, page.topCard - safe.y + 8) : Math.max(page.size, page.topCard - safe.y - heading.height + page.size * 0.5)
+            height: safe.narrow ? (hints.y - y) * 0.4 : hints.y - y - (Theme.finger ? 0 : page.size)
             width: safe.narrow ? safe.width : page.size * (safe.wide ? 16 : 12)
             contentHeight: tabColumn.height
             clip: contentHeight > height
@@ -360,6 +371,16 @@ FocusScope {
             width: safe.narrow ? safe.width : 1
             height: safe.narrow ? 1 : tabs.height
             color: Theme.surfaceRaised
+            visible: !AppState.touch
+        }
+        Rectangle {
+            visible: AppState.touch
+            x: list.x - 8
+            y: list.y - 8
+            width: safe.width - x
+            height: safe.height - y
+            radius: 14
+            color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.87)
         }
         MenuList {
             id: list
@@ -420,10 +441,12 @@ FocusScope {
             x: page.size
             anchors.bottom: parent.bottom
             textSize: page.size
-            hints: !AppState.tv ? [] : [{button: "A", label: page.option && page.option.pad ? "Na początek" : page.option && page.option.cycles ? "Zmień" : "Wybierz"},
+            hints: !AppState.tv || Theme.finger ? [] : [{button: "A", label: page.option && page.option.pad ? "Na początek" : page.option && page.option.cycles ? "Zmień" : "Wybierz"},
                                         {button: "LB RB", label: "Dział"}, {button: "B", label: "Wróć"}]
         }
     }
+
+    TouchBar { visible: AppState.touch; width: parent.width; title: "Ustawienia" }
 
     Loader {
         objectName: "valuesLoader"
@@ -449,17 +472,30 @@ FocusScope {
             size: page.size
             title: page.folderKey === "dir.games" ? "GRY KOMPUTEROWE" : "GRY NA KONSOLE"
             note: (place.path || "") + "\n\nZmiana dotyczy nowych gier. Dotychczasowe gry i zapisy zostają tam, gdzie są."
-            items: (AppState.tv ? [] : [{key: "choose", label: "Zmień folder", opens: true}, {key: "show", label: "Otwórz folder"}])
+            items: (page.handheld ? [{key: "choose", label: "Zmień folder", opens: true}] : AppState.tv ? [] : [{key: "choose", label: "Zmień folder", opens: true}, {key: "show", label: "Otwórz folder"}])
                 .concat(place.custom ? [{key: "default", label: "Przywróć domyślny"}] : [])
                 .concat(AppState.tv && !place.custom ? [{key: "", label: "Folder domyślny"}] : [])
             onChosen: (key) => {
                 var folder = page.folderKey
                 page.folderKey = ""
-                if (key === "choose") AppState.chooseFolder(folder)
+                if (key === "choose" && page.handheld) page.browsingKey = folder
+                else if (key === "choose") AppState.chooseFolder(folder)
                 else if (key === "show") AppState.showFolder(folder)
                 else if (key === "default") AppState.setSetting(folder, folder === "dir.games" ? "games" : "roms")
             }
             onClosed: page.folderKey = ""
+        }
+        onLoaded: item.forceActiveFocus()
+    }
+    Loader {
+        objectName: "browseLoader"
+        anchors.fill: parent
+        active: page.browsingKey !== ""
+        sourceComponent: FolderBrowser {
+            size: page.size
+            start: (AppState.folders[page.browsingKey] || ({})).path || ""
+            onPicked: (path) => { var key = page.browsingKey; page.browsingKey = ""; AppState.setSetting(key, path) }
+            onClosed: page.browsingKey = ""
         }
         onLoaded: item.forceActiveFocus()
     }

@@ -175,11 +175,12 @@ ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanIt
             return fail(ClientErrc::storage, "grafiki: brak dostępu do pliku lub katalogu");
         }
         if (!present) {
-            auto img = session_->send(net::Request{
-                http::verb::get,
-                "/api/v1/media/" + item.sha256 + "?v=" + std::string(api::to_string(item.variant)),
-                {},
-                std::nullopt});
+            auto img = session_->send(net::Request{http::verb::get,
+                                                   "/api/v1/media/" + item.sha256 +
+                                                       "?v=" + std::string(api::to_string(item.variant)),
+                                                   {},
+                                                   std::nullopt},
+                                      Session::Busy::yield);
             if (!img) {
                 return std::unexpected(std::move(img.error()));
             }
@@ -230,7 +231,8 @@ ClientResult<MediaSync::Batch> MediaSync::fetch(std::span<const api::MediaPlanIt
         part.items.assign(report.items.begin() + static_cast<std::ptrdiff_t>(at),
                           report.items.begin() + static_cast<std::ptrdiff_t>(end));
         auto put = session_->send(
-            net::Request{http::verb::put, "/api/v1/devices/me/media", api::to_json(part), std::nullopt});
+            net::Request{http::verb::put, "/api/v1/devices/me/media", api::to_json(part), std::nullopt},
+            Session::Busy::yield);
         if (!put) {
             return std::unexpected(std::move(put.error()));
         }

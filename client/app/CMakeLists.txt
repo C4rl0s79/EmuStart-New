@@ -44,6 +44,7 @@ es_add_library(es_cli_app
     src/batocera_export.cpp
     src/package_installer.cpp
     src/rom_prepare.cpp
+    src/device_folders.cpp
     src/runtime_provisioner.cpp
     src/iidb_art.cpp
     src/libretro_art.cpp
@@ -108,6 +109,7 @@ es_add_library(es_cli_app
     tests/test_portability.cpp
     tests/test_batocera_export.cpp
     tests/test_rom_prepare.cpp
+    tests/test_device_folders.cpp
     tests/test_runtime_provisioner.cpp
     tests/test_iidb_art.cpp
     tests/test_libretro_art.cpp

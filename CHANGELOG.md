@@ -5,6 +5,154 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: A2-4 — poprawki po przeglądzie A2
+
+- Pliki BIOS dopisywane do folderu emulatora trafiają na nośnik, zanim dostaną właściwą nazwę, i tylko do tego folderu.
+- Odnowienie sesji przy zajętym serwerze ponawia się raz, a nie pięć razy, więc inne zapytania programu krócej czekają.
+- Powrót programu na ekran: przerwane w tle pobieranie grafik i próba połączenia nie zostawiają po sobie śladu, który ukryłby następny, prawdziwy błąd.
+- Folder kart pamięci PS2 jest szukany z pominięciem folderu gier i tylko do pierwszego znalezienia.
+- Gdy system odmówi pobierania w tle, program działa dalej, a pobieranie trwa, dopóki jest na ekranie.
+
+Zakres systemowy: wszystkie miejsca wskazane w przeglądzie kroków A2, A2-1, A2-2 i A2-3, bez jednego, które czeka na decyzję użytkownika.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/config.py`.
+- przeniesione: nic, to poprawki nowego kodu.
+- pominięte: nic.
+U innych użytkowników: nic nie zależy od konkretnego urządzenia ani folderu.
+
+### Plan: U4 — tablet: widok TV, telefon i tablet w pionie
+
+Decyzja użytkownika 2026-12-30, według zaakceptowanych makiet. Ostatni krok układu pod palec.
+
+- Widok TV na tablecie: pod tytułem dwie linie opisu zaznaczonej gry. Opis dochodzi chwilę po zatrzymaniu listy; miejsce na niego jest stałe, więc okładki nie skaczą.
+- Pion: strona gry pokazuje okładkę nad tytułem, a GRAJ albo ZAINSTALUJ ma całą szerokość ekranu.
+- Pion: loga działów i platform są większe.
+- Bez zmian: telefon w poziomie, komputer, telewizor, Deck.
+
+Zakres systemowy: opis pobiera to samo zapytanie, które otwiera stronę gry, więc strona otwiera się potem od razu z danymi.
+Poprzednie wersje: EmustartNXT: `lumen/src/renderer/src/tv/TvGames.tsx`.
+- przeniesione: opis pod tytułem zaznaczonej gry.
+- pominięte: opis na telefonie, bo zabrałby miejsce okładkom.
+U innych użytkowników: układ wynika z rozmiaru i położenia ekranu.
+
+### Plan: U3 — tablet: widok jak na komputerze, od nowa pod palec
+
+Decyzja użytkownika 2026-12-30, według zaakceptowanych makiet. Telefon zostaje tylko z widokiem TV.
+
+- Tablet startuje w nowym widoku: działy z liczbą gier po lewej, u góry szukanie z klawiaturą systemową, filtry i sortowanie, pod nimi platformy działu, niżej siatka okładek.
+- Dotknięcie otwiera grę. Przytrzymanie gry otwiera jej menu, przytrzymanie platformy opcje platformy.
+- Po lewej na dole: pobieranie, widok TV i ustawienia, a nad nimi postęp zadania albo brak połączenia.
+- Zmiana widoku jednym przyciskiem w obu widokach i w Ustawieniach. Wybór zostaje na tym urządzeniu, nie przechodzi na komputer gracza.
+- Strona gry, ustawienia i okna są wspólne z krokiem U2.
+- Bez zmian: komputer, telewizor, Deck, telefon.
+
+Zakres systemowy: lista działów i platform, filtry, okna i strona gry to te same części co w pozostałych widokach; nowy jest tylko układ biblioteki.
+Poprzednie wersje: EmustartNXT: `lumen/src/renderer/src/components/Poster.tsx`.
+- przeniesione: nic, tamta wersja nie miała widoku na tablet.
+- pominięte: pasek zadań na dole z widoku komputerowego, postęp jest po lewej.
+U innych użytkowników: tablet rozpoznaje krótszy bok ekranu, od 600 punktów.
+
+### Plan: U2 — strona gry, ustawienia i okna pod palec
+
+Decyzja użytkownika 2026-12-30, według zaakceptowanych makiet. Dotyczy tylko ekranu dotykowego.
+
+- Strona gry w poziomie: po lewej duża okładka i pod nią GRAJ albo ZAINSTALUJ, po prawej tytuł, wszystkie czynności jako kafelki z ikoną i nazwą, pod nimi opis. Żadna czynność nie trafia pod „Więcej”; gdy jest ich dużo, schodzą do drugiego rzędu.
+- Szczegóły gry (wydanie, wydawca, gatunki…) z ramki po prawej przechodzą do jednego przesuwanego rzędu na dole. Dotknięcie wydania otwiera wybór wydania.
+- Zamiast logo gry jest tytuł, bo okładka jest obok. W pionie strona nie ma okładki; układ pionowy to krok U4.
+- Ustawienia: ten sam górny pasek, działy po lewej, opcje w ramce po prawej, bez przycisków „Dział”. „Wstecz” zamyka od razu.
+- Okna: zamknięcie w nagłówku zamiast rzędu przycisków na dole.
+- Pisanie: klawiatura systemowa zamiast własnej, z polem u góry ekranu, żeby klawiatura go nie zasłaniała.
+- Bez zmian: komputer, telewizor, Deck, panel serwera.
+
+Zakres systemowy: przycisk z ikoną, zamykanie okien i pole tekstowe zmieniają się we wspólnych częściach, więc dotyczą wszystkich okien.
+Poprzednie wersje: EmustartNXT: `lumen/src/renderer/src/components/TextField.tsx`.
+- przeniesione: nic, tamta wersja nie miała układu pod palec.
+- pominięte: własna klawiatura ekranowa na telefonie i tablecie.
+U innych użytkowników: układ wynika z rozmiaru ekranu i dostępnych czynności.
+
+### Plan: U1 — biblioteka na telefonie i tablecie, zaprojektowana pod palec
+
+Decyzja użytkownika 2026-12-30, według zaakceptowanych makiet. Dotyczy tylko ekranu dotykowego (`AppState.touch`).
+
+- Górny pasek zamiast przycisków udających pada: wstecz i miejsce po lewej, szukanie, filtry, pobieranie i ustawienia zawsze po prawej.
+- Biblioteka: okładki płasko, bez obrotu i odbicia, wybrana na prawie całą wysokość między paskami. Dotknięcie dowolnej okładki otwiera grę.
+- Na dole pasek liter (przy sortowaniu po roku: lat) do dotknięcia i przesuwania. Znika, gdy lista nie jest ułożona po literze ani roku.
+- Logo gry w rogu nie pokazuje się na ekranie dotykowym: to miejsce zajmuje pasek. Przyciski „Dział” znikają, bo dział zmienia się przez „wstecz”.
+- Wybór działu i platformy: ten sam pasek i większe logo.
+- Tekst główny: 16 na telefonie, 18 na tablecie zamiast 14. Postęp zadań stoi w górnym pasku, w pionie pod nim.
+- Po użyciu pada wracają podpowiedzi jego przycisków zamiast paska liter; po dotknięciu ekranu znikają.
+- Bez zmian: komputer, telewizor, Deck. Strona gry, ustawienia, okna i klawiatura: następny krok.
+
+Zakres systemowy: jedna biblioteka TV z dwoma sposobami obsługi; pasek, ikony i pasek liter jako wspólne części dla kolejnych ekranów; grupy liter liczy ta sama reguła, co skok LT/RT.
+Poprzednie wersje: EmustartNXT: `lumen/src/renderer/src/tv/letters.ts`, `lumen/src/renderer/src/tv/TvGames.tsx`.
+- przeniesione: litera z klucza sortowania, znaki spoza alfabetu pod „#”.
+- pominięte: nic; paska liter pod palec poprzednie wersje nie miały.
+U innych użytkowników: układ wynika z rozmiaru ekranu i zawartości biblioteki.
+
+### Plan: A2-3 — foldery gier i emulatorów na Androidzie
+
+- Przed pierwszą instalacją program pokazuje foldery i podpowiada znalezione na urządzeniu: gry, RetroArch, ArmSX2. Każdy można zmienić, także na kartę pamięci.
+- Te same foldery są w Ustawieniach, w dziale „Miejsce na gry”. Wybór działa palcem i padem.
+- Pliki BIOS trafiały tylko do prywatnego folderu programu, którego emulatory nie widzą. Teraz brakujące dopisują się do folderu `system` RetroArcha. Pliki, które już tam są, zostają bez zmian.
+- Okno folderów zaczyna od wiersza „Gdzie instalować gry”. Okna na środku ekranu liczyły wysokość dla niskich wierszy, więc przy dotyku ucinały listę; teraz liczą ją z rzeczywistej wysokości wiersza.
+- Folder ArmSX2 program na razie tylko zapamiętuje, dla przyszłej synchronizacji zapisów.
+- „Przywróć domyślny” dla gier na konsole wracało na Androidzie do prywatnego folderu programu; teraz do wspólnego.
+- Bez zmian: Windows.
+
+Zakres systemowy: jedna przeglądarka folderów dla pierwszej instalacji i Ustawień; dopisywanie plików BIOS w jednym miejscu instalacji gry.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/bios.py`.
+- przeniesione: dopisywanie tylko brakujących plików, szukanie folderu kart pamięci po nazwie emulatora, przeglądarka folderów dla pada, karty SD.
+- pominięte: foldery innych emulatorów i uczenie się folderu zapisów po grze, bo należą do synchronizacji zapisów.
+U innych użytkowników: podpowiedzi powstają z zawartości danego urządzenia; bez RetroArcha pliki BIOS nigdzie się nie dopisują.
+
+### Plan: A2-2 — „Serwer nie odpowiada” po powrocie do programu
+
+- Objaw: na telefonie, po kilku minutach poza ekranem, program pokazywał brak serwera i pomagało dopiero uruchomienie go od nowa.
+- W tle i w uśpieniu system odcina programowi sieć. Program liczył to jako nieudane próby i wydłużał przerwę między nimi do pięciu minut, także po powrocie.
+- Powrót programu na ekran łączy z serwerem od razu. Tak samo działa wybudzenie komputera z uśpienia.
+- Na telefonie program poza ekranem nie próbuje się łączyć i odkłada grafiki do powrotu. Błąd próby zaczętej w tle nie oznacza już braku serwera. Pobieranie gry działa dalej.
+- Kanał zdarzeń zaczynał zawsze od pierwszego adresu i czekał na nim 10 s. Teraz zaczyna od adresu, który działa, a na pozostałe czeka 3 s, jak zwykłe zapytania.
+- Gdy serwer zniknął, każde zapytanie z kolejki próbowało po trzy razy, więc program zauważał to dopiero po kilkudziesięciu sekundach. Po pierwszym nieudanym następne próbują raz.
+- Po jednym nieudanym zapytaniu część funkcji uznawała serwer za niedostępny przez 5 minut, także po odzyskaniu połączenia.
+- Pobieranie grafik przerwane brakiem sieci rusza dalej po odzyskaniu połączenia.
+- Instalacja gry na Androidzie kończyła się błędem „niedozwolona ścieżka”, bo sprawdzanie folderu wymagało litery dysku. Poza Windows folder bezwzględny nie ma litery.
+- Przy instalacji gry pasek mówi, co się pobiera: pliki BIOS konsol, emulator czy sama gra. Dotąd rozmiar plików BIOS wyglądał jak rozmiar gry.
+- Bez zmian: przerwy między próbami, gdy serwer naprawdę jest wyłączony.
+
+Zakres systemowy: jedno miejsce w rdzeniu klienta dla telefonu, tabletu i komputera; przycisk „Połącz teraz” używa tego samego.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/remote.py`.
+- przeniesione: nic, starszy program łączył się przy każdym zapytaniu osobno.
+- pominięte: nic.
+U innych użytkowników: nie zależy od adresu serwera ani od sposobu połączenia.
+
+### Plan: A2-1 — „Serwer odpowiedział 429” przy instalacji i innych zapytaniach gracza
+
+- Objaw: na telefonie „ZAINSTALUJ” kończył się odpowiedzią 429, bo grafiki pobierane w tle zużywały limit zapytań serwera na sekundę.
+- Czekać po takiej odmowie umiały tylko grafiki. Teraz robi to wspólne wysyłanie: zapytanie odczekuje chwilę i idzie ponownie, najwyżej pięć razy. Obejmuje to otwarcie gry, instalację, części plików, zapisy i ustawienia.
+- Grafiki gier i serii dalej ustępują od razu, więc nie zabierają miejsca zapytaniom gracza.
+- Bez zmian: limity serwera.
+
+Zakres systemowy: jedna reguła w sesji klienta dla wszystkich zapytań do serwera, zamiast obsługi w każdym miejscu; także w Windows poza domem.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/remote.py`.
+- przeniesione: nic, starszy serwer ograniczał tylko próby logowania.
+- pominięte: nic.
+U innych użytkowników: dotyczy każdego urządzenia, które łączy się z serwerem spoza sieci domowej.
+
+### Plan: A2 — Pobieranie gier z konsol na telefon i tablet
+
+- Przycisk „ZAINSTALUJ” na Androidzie pobiera grę z serwera, wznawia przerwane pobieranie i pokazuje kolejkę tak samo jak w Windows. Pobieranie jest wspólne, dochodzą tylko części systemowe.
+- **Miejsce na gry.** Gry trafiają do wspólnej pamięci urządzenia, do folderu `EmuStartNew/roms`, bo prywatnego katalogu programu emulatory nie widzą. Przed pierwszą grą program wyjaśnia, po co jest zgoda systemu, i otwiera właściwe ustawienia. Po powrocie gra instaluje się sama; bez zgody nic się nie pobiera.
+- **Zgaszony ekran.** Na czas pobierania gry program pokazuje powiadomienie z tytułem i postępem i działa dalej w tle. Gdy system przerwie pracę, pobieranie wznowi się po otwarciu programu.
+- Gry komputerowe (GOG, Steam) mówią na Androidzie, że działają tylko w Windows, i nie mają przycisku instalacji.
+- Komunikaty o braku miejsca nie wspominają o literze dysku tam, gdzie jej nie ma.
+- Bez serwera widać zainstalowane gry, tak jak w Windows.
+- Bez zmian: Windows i serwer. Poza krokiem: uruchamianie gier i emulatory dla Androida (A3), zapisy (A4).
+
+Zakres systemowy: jeden domyślny folder gier z konsol dla wszystkich miejsc, które o niego pytają (instalacja, wolne miejsce, ustawienia); reguła gier tylko dla Windows w jednym miejscu, a nie w ekranach.
+Poprzednie wersje: EmustartNXT: `emustart/tests/test_android_api.py` oraz kod Androida (`Downloader.kt`, `Prefs.kt`, `MainActivity.kt`).
+- przeniesione: gry we wspólnej pamięci i zgoda na dostęp do plików.
+- pominięte: prośba o zgodę przy każdym starcie, bo wystarczy przed pierwszą grą; ekran stale włączony, bo zastępuje go praca w tle.
+U innych użytkowników: folder wynika z urządzenia, a nie z ustawień jednej osoby; Android 12 lub nowszy.
+
 ### Plan: A1-5 — Telefon i tablet nie pobierają emulatorów dla Windows
 
 - Serwer ma jedną listę emulatorów, rdzeni i BIOS-ów, a klient po zalogowaniu pobierał ją całą. Na Androidzie były to programy dla Windows, których nie da się tam uruchomić.

@@ -10,7 +10,7 @@ Flow {
     property real textSize: 26
 
     readonly property real s: textSize * 0.88  // podpowiedzi ciszej niż treść
-    readonly property bool touch: AppState.touch
+    readonly property bool touch: AppState.touch && !AppState.padActive
     // Dotyk: para (LB RB) to dwa przyciski, „‹ Dział” i „Dział ›”.
     readonly property var buttons: {
         var out = []

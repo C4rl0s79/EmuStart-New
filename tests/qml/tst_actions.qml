@@ -594,6 +594,50 @@ Item {
             Samples.showGroups(false)
         }
 
+        // U2: strona gry pod palec, w najgorszym razie: administrator, wszystkie czynności i długie teksty.
+        function test_touch_page_data() {
+            return [{tag: "telefon_poziom", w: 913, h: 420}, {tag: "telefon_pion", w: 420, h: 913},
+                    {tag: "tablet_poziom", w: 1100, h: 720}, {tag: "tablet_pion", w: 720, h: 1100}]
+        }
+        function test_touch_page(row) {
+            AppState.touch = true; AppState.tv = true
+            host.width = row.w; host.height = row.h
+            var v = {gameId: "emu:5", package: "rom:7", state: "installed", description: "Opis gry pobrany z serwera, w kilku zdaniach. ".repeat(20),
+                     developer: "Studio o długiej nazwie", publisher: "Wydawca", releaseDate: "1995-02-09", genres: ["Akcja", "Przygodowa"], emulated: true,
+                     emulator: "RetroArch", savesPlace: "synced", version: "(USA)", versionChoice: "7", hasUpdate: true,
+                     versions: [{key: "7", label: "(USA)"}, {key: "8", label: "(Europe)"}]}
+            for (const state of ["installed", "none"]) {
+                v.state = state
+                var page = details(v, false)
+                page.game = {gameId: "emu:5", title: "Przykładowa gra z długim tytułem", system: "SNES", year: 1995}
+                wait(50)
+                if (Samples.shotDir() !== "") { wait(500); grabImage(host).save(Samples.shotDir() + "/" + row.tag + "_strona_" + state + ".png") }
+                var all = page.buttons()
+                verify(all.length >= 7)
+                if (row.tag !== "telefon_pion" && Qt.fontFamilies().indexOf("Segoe UI") >= 0) {  // typowa gra: siedem czynności w jednym rzędzie; czcionka zastępcza jest szersza
+                    var width = 6 * 8
+                    for (const k of ["favorite", "option_collections", "option_series", "option_art", "option_saves", "option_emulator"]) width += findChild(page, k).width
+                    if (state === "installed") verify(width + findChild(page, "option_uninstall").width <= findChild(page, "options").width, "czynności nie mieszczą się w rzędzie: " + width + " z " + findChild(page, "options").width)
+                }
+                for (const b of all.concat([findChild(page, "factChips")])) {
+                    var p = b.mapToItem(host, 0, 0)
+                    verify(p.x >= 0 && p.x + b.width <= row.w + 1 && p.y >= 0 && p.y + b.height <= row.h + 1, b.objectName + " poza ekranem")
+                    verify(b.height >= 42, b.objectName + " za niski")
+                }
+                var tile = findChild(page, "detailsCover"), corner = tile.mapToItem(host, 0, 0)
+                verify(tile.visible && corner.x >= 60 && corner.y >= 0, "okładka zasłania „Wstecz”")
+                var desc = findChild(page, "descriptionPanel"), chips = findChild(page, "factChips")
+                verify(desc.height >= 60, "brak miejsca na opis: " + desc.height)
+                verify(desc.mapToItem(host, 0, desc.height).y <= chips.mapToItem(host, 0, 0).y, "opis zachodzi na szczegóły")
+                mouseClick(findChild(page, "chip_Wydanie"))
+                compare(page.picking, "version")
+                page.destroy()
+                wait(0)
+            }
+            AppState.touch = false; AppState.tv = false
+            host.width = 1280; host.height = 720
+        }
+
         function test_shots() {
             if (Samples.shotDir() === "") skip("bez ES_QML_SHOTS")
             AppState.tv = true

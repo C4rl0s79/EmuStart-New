@@ -1,5 +1,6 @@
 #include "es/cli/app/runtime_provisioner.hpp"
 
+#include "es/cli/app/device_folders.hpp"
 #include "es/cli/infra/package_files.hpp"
 #include "es/common/path.hpp"
 
@@ -168,7 +169,7 @@ ClientResult<api::RuntimeResolution> RuntimeProvisioner::resolve(const std::stri
         // Starsze instalacje: wariant potwierdzony przez serwer, lokalny wpis i komplet plików. Brak pliku
         // albo gra z innego serwera nie zasłania ekranu gry: powiązanie po prostu się nie zapisuje.
         if (whole_install(*rt)) {
-            const auto dir = rom_dir(installer_->base_dir(kRomsDirKey, "roms"), *rt);
+            const auto dir = rom_dir(installer_->base_dir(kRomsDirKey, default_roms_dir()), *rt);
             if (auto saved = remember_intent(*rt, dir); !saved) {
                 return std::unexpected(saved.error());
             }
@@ -200,7 +201,7 @@ bool RuntimeProvisioner::whole_install(const api::RuntimeResolution& runtime) {
     }
     const auto pkg = installer_->installed(runtime.rom);
     if (!pkg || pkg->second.files.empty() ||
-        pkg->first.rel_dir != rom_dir(installer_->base_dir(kRomsDirKey, "roms"), runtime)) {
+        pkg->first.rel_dir != rom_dir(installer_->base_dir(kRomsDirKey, default_roms_dir()), runtime)) {
         return false;
     }
     const auto root = installer_->dir_of(pkg->first);
@@ -301,15 +302,33 @@ ClientResult<void> RuntimeProvisioner::install_game(const api::RuntimeResolution
         parts.push_back(*runtime.core);
     }
     for (const std::string& id : parts) {
-        if (auto r = install(id, options); !r) {
+        // Bez nazwy części pasek wyglądałby jak postęp samej gry, tylko z cudzym rozmiarem.
+        InstallOptions part = options;
+        if (options.stage) {
+            part.stage = [&options, what = id.starts_with("bios:") ? "Pliki BIOS konsol" : "Emulator"](
+                             const std::string& name) { options.stage(std::string(what) + " • " + name); };
+        }
+        if (auto r = install(id, part); !r) {
             return r;
+        }
+    }
+    // Prywatnego folderu programu RetroArch nie widzi (Android); na Windows ustawienia nie ma.
+    if (const std::string own = installer_->base_dir(kRetroArchDirKey, ""); !own.empty()) {
+        if (options.stage) {
+            options.stage("Pliki BIOS dla RetroArch");
+        }
+        if (auto added = add_missing_files(installer_->root_dir() / "bios" / "all",
+                                           common::path_of(own) / "system", options.cancel);
+            !added) {
+            return std::unexpected(std::move(added.error()));
         }
     }
     const auto started = installer_->started_dir(runtime.rom);
     if (!started) {
         return std::unexpected(started.error());
     }
-    const auto dir = started->value_or(rom_dir(installer_->base_dir(kRomsDirKey, "roms"), runtime));
+    const auto dir =
+        started->value_or(rom_dir(installer_->base_dir(kRomsDirKey, default_roms_dir()), runtime));
     if (auto saved = remember_intent(runtime, dir); !saved) {
         return saved;
     }

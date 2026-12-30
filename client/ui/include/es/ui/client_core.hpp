@@ -164,7 +164,10 @@ public slots:
     void checkUpdatesNow();
     void findSeries();  // serie od nowa z serwera i z Wikidaty (8-84)
     void publishFolders(const QString& message = {}, bool failed = false);
-    void connectNow();  // nie czeka na termin następnej próby
+    void confirmFolders();  // foldery pokazane graczowi przed pierwszą instalacją (A2-3)
+    void connectNow();      // nie czeka na termin następnej próby
+    void wake();            // to samo bez komunikatu: program wrócił na ekran
+    void sleep();           // telefon: program zszedł z ekranu, a system odcina mu sieć
     void installProgram(const QStringList& args);
     void decideDevice(qint64 requestId, bool allow);
     // 8-70: tylko administrator; `query` pusta = obecna nazwa, `title` pusty = automatycznie.
@@ -535,6 +538,13 @@ private:
     QHash<QString, int> key_try_;  // dostawca → ostatnia zmiana klucza: sprawdzanie starszej nie zapisze
     bool online_ = false;          // bez serwera biblioteka to tylko zainstalowane gry
     std::chrono::steady_clock::time_point next_connect_{};
+    std::filesystem::path ps2_found_;  // raz znaleziony, bo szukanie przegląda pamięć urządzenia
+    QVariantMap folders_shown_;        // foldery emulatorów, które widzi gracz
+    bool asleep_ = false;
+    bool stale_pump_ = false;   // próba zaczęta przed powrotem na ekran: jej błąd nic nie mówi o serwerze
+    bool stale_media_ = false;  // to samo dla porcji grafik
+    std::vector<void (ClientCore::*)()> asleep_slices_;  // praca w tle odłożona do powrotu
+    std::chrono::steady_clock::time_point pumped_at_{};  // długa przerwa = komputer albo program był uśpiony
     std::chrono::milliseconds reconnect_base_;
     std::chrono::milliseconds reconnect_;  // rośnie po nieudanych próbach
     bool catch_up_ = false;                // była przerwa: zaległości po połączeniu

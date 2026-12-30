@@ -7,9 +7,10 @@ MoreMenu {
     id: filter
 
     property string facet: ""  // otwarty filtr; pusty = lista filtrów
+    property bool searching: false  // otwarte lupą: po szukaniu od razu z powrotem do gier
     signal dismissed()
     readonly property bool narrowed: library.activeFilters > 0 || library.search !== "" || (AppState.settings.show || "all") !== "all"
-    property bool typing: false  // klawiatura ekranowa nad listą (TV; na pulpicie jest pole szukania)
+    property bool typing: searching  // klawiatura ekranowa nad listą (TV; na pulpicie jest pole szukania)
     readonly property bool searchable: AppState.tv
 
     readonly property var library: AppState.library
@@ -78,8 +79,8 @@ MoreMenu {
             title: "Szukaj tytułu"
             text: filter.library.search
             size: filter.size
-            onDone: (text) => { filter.library.search = text.trim(); filter.typing = false; filter.current = 1 }  // nowy wiersz „Resetuj widok” zeruje podświetlenie
-            onCanceled: filter.typing = false
+            onDone: (text) => { filter.library.search = text.trim(); filter.typing = false; filter.current = 1; if (filter.searching) filter.dismissed() }  // nowy wiersz „Resetuj widok” zeruje podświetlenie
+            onCanceled: { filter.typing = false; if (filter.searching) filter.dismissed() }
         }
         onLoaded: item.forceActiveFocus()
         onActiveChanged: if (!active) filter.forceActiveFocus()

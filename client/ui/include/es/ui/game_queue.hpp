@@ -4,12 +4,40 @@
 // ma `ClientCore`.
 
 #include <QString>
+#include <QVariant>
 
 #include <algorithm>
 #include <functional>
 #include <vector>
 
 namespace es::ui {
+
+// Powiadomienie systemu telefonu: trwające albo czekające zadanie gry; pusty tytuł = nic nie pracuje.
+struct DownloadNotice {
+    QString title;
+    int percent = -1;
+    friend bool operator==(const DownloadNotice&, const DownloadNotice&) = default;
+};
+[[nodiscard]] inline DownloadNotice download_notice(const QVariantList& queue, double done, double total) {
+    DownloadNotice out;
+    for (const QVariant& v : queue) {
+        const QVariantMap job = v.toMap();
+        const QString state = job.value(QStringLiteral("state")).toString();
+        if (state == QStringLiteral("paused")) {
+            continue;
+        }
+        const bool waiting = state == QStringLiteral("waiting");
+        if (!waiting || out.title.isEmpty()) {
+            const QString name = job.value(QStringLiteral("gameTitle")).toString();
+            out.title = name.isEmpty() ? job.value(QStringLiteral("title")).toString() : name;
+            out.percent = !waiting && total > 0 ? static_cast<int>(done * 100.0 / total) : -1;
+        }
+        if (!waiting) {
+            break;
+        }
+    }
+    return out;
+}
 
 struct GameJob {
     QString game;

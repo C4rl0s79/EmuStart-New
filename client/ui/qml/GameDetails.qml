@@ -34,6 +34,8 @@ FocusScope {
 
     readonly property real u: AppState.tv ? Theme.tvScale(width, height) : 1
     readonly property real bodySize: AppState.tv ? Theme.tvText * u : 18
+    readonly property bool touch: AppState.touch
+    readonly property bool side: touch && width > height  // okładka i główna akcja po lewej
     readonly property bool loaded: view !== undefined && view.gameId !== undefined
     readonly property string pkgState: loaded ? view.state : ""
     readonly property bool hasPackage: loaded && view.package.length > 0
@@ -158,8 +160,8 @@ FocusScope {
         function gb(b) { return b < 1e9 ? Math.max(1, Math.round(b / 1e6)) + " MB" : (b / 1e9).toLocaleString(Qt.locale("pl_PL"), "f", 1) + " GB" }
         return "Pobieranie: ok. " + gb(c.download) + " · na dysku: ok. " + gb(c.disk)
                + (c.free < 0 ? "" : c.free < c.disk
-                  ? "\nNa dysku " + c.drive + " brakuje " + gb(c.disk - c.free) + ". Zwolnij miejsce albo wybierz inny folder w Ustawieniach, w dziale „Miejsce na gry”."
-                  : " · wolne na " + c.drive + " " + gb(c.free))
+                  ? "\n" + (c.drive ? "Na dysku " + c.drive : "Na urządzeniu") + " brakuje " + gb(c.disk - c.free) + (c.drive ? ". Zwolnij miejsce albo wybierz inny folder w Ustawieniach, w dziale „Miejsce na gry”." : ". Zwolnij miejsce.")
+                  : " · wolne " + (c.drive ? "na " + c.drive + " " : "") + gb(c.free))
     }
     function openDialog(kind) {
         dialogKind = kind
@@ -239,6 +241,8 @@ FocusScope {
             add("remove_extras", "Usuń materiały dodatkowe")
         return out
     }
+    readonly property var icons: ({collections: "collections", series: "series", art: "art", saves: "saves", saves_folder: "saves", emulator: "emulator",
+                                   version: "version", uninstall: "uninstall", remove_extras: "uninstall", update: "update"})
     function runOption(key) {
         if (key === "repair") repair()
         else if (key === "update") update()
@@ -342,8 +346,31 @@ FocusScope {
 
     Item {
         anchors.fill: parent
-        anchors.margins: AppState.tv ? parent.height * 0.05 : 40
-        anchors.topMargin: 24 * page.u  // treść zaraz przy górnej krawędzi
+        id: body
+        anchors.margins: page.touch ? 12 : AppState.tv ? parent.height * 0.05 : 40
+        anchors.leftMargin: page.touch ? 20 : anchors.margins
+        anchors.rightMargin: page.touch ? 20 : anchors.margins
+        anchors.topMargin: page.touch ? 12 : 24 * page.u  // treść zaraz przy górnej krawędzi
+
+        TouchBar.IconButton { visible: page.touch; button: "B"; icon: "back"; label: "Wstecz" }
+        Column {
+            id: sidePanel
+            visible: page.touch
+            x: page.side ? 64 : (body.width - width) / 2
+            width: page.side ? Math.min((body.height - 80) * 0.75, body.width * 0.3) : page.touch ? Math.min(body.height * 0.22, body.width - 136) : 0
+            spacing: 12
+            CoverTile {
+                objectName: "detailsCover"
+                visible: page.touch
+                width: parent.width
+                height: width / 0.75
+                title: page.game ? page.game.title : ""
+                system: page.game ? page.game.system : ""
+                cover: page.game && page.game.cover ? page.game.cover : ""
+                gameId: page.game ? page.game.gameId : ""
+                textSize: 18
+            }
+        }
 
         // Przyciemnione tło pod tekstem: szczegóły i opis czytelne na każdym obrazie.
         component Panel: Rectangle {
@@ -356,7 +383,7 @@ FocusScope {
         Panel {
             id: factsPanel
             objectName: "facts"
-            visible: factsColumn.rows.length > 0
+            visible: !page.touch && factsColumn.rows.length > 0
             anchors.right: parent.right
             anchors.top: parent.top
             width: Math.min(400 * page.u, parent.width * 0.32)
@@ -420,20 +447,22 @@ FocusScope {
 
         Column {
             id: infoColumn
-            anchors.left: parent.left
+            anchors.left: page.side ? sidePanel.right : parent.left
+            anchors.leftMargin: page.side ? 20 : 0
             anchors.right: factsPanel.visible ? factsPanel.left : parent.right
             anchors.rightMargin: factsPanel.visible ? 40 * page.u : 0
             anchors.top: parent.top
+            anchors.topMargin: page.touch && !page.side ? sidePanel.height + 12 : 0
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: AppState.tv ? 70 * page.u : 40  // podpowiedzi na dole
-            spacing: 16 * page.u
+            anchors.bottomMargin: page.touch ? 52 : AppState.tv ? 70 * page.u : 40  // podpowiedzi na dole
+            spacing: page.touch ? 10 : 16 * page.u
             Image {
                 id: logo
                 objectName: "detailsLogo"
                 width: Math.min(parent.width, 620 * page.u)
                 height: status === Image.Ready ? Math.min(150 * page.u, width * implicitHeight / implicitWidth) : 150 * page.u
                 source: page.game && page.game.logo ? page.game.logo : ""
-                visible: source.toString() !== "" && status !== Image.Error
+                visible: !page.touch && source.toString() !== "" && status !== Image.Error
                 fillMode: Image.PreserveAspectFit
                 horizontalAlignment: Image.AlignLeft
                 verticalAlignment: Image.AlignTop
@@ -461,15 +490,18 @@ FocusScope {
             }
             ButtonRow {
                 objectName: "actions"
+                parent: page.side ? sidePanel : infoColumn
                 visible: page.actions.length > 0
                 spacing: page.bodySize * 0.7
                 component Main: ActionButton {
-                    size: page.bodySize * 1.4
+                    size: page.side && text.length > 10 ? page.bodySize : page.bodySize * 1.4
+                    width: page.side ? sidePanel.width : page.touch && page.actions.length === 1 ? infoColumn.width : implicitWidth
+                    height: page.touch ? 68 : implicitHeight
                     visible: page.actions.indexOf(objectName) >= 0
                     onActiveFocusChanged: if (activeFocus) page.focusKey = objectName
                 }
                 Main { id: installButton; objectName: "install"; text: "ZAINSTALUJ"; onActivated: page.startMain() }
-                Main { id: adoptButton; objectName: "adopt"; text: "WYKORZYSTAJ GRĘ Z DYSKU"; onActivated: page.startMain() }
+                Main { id: adoptButton; objectName: "adopt"; text: page.touch ? "UŻYJ GRY Z DYSKU" : "WYKORZYSTAJ GRĘ Z DYSKU"; onActivated: page.startMain() }
                 Main { id: retryButton; objectName: "retry"; text: "SPRÓBUJ PONOWNIE"; onActivated: page.startMain() }
                 Main { id: resumeButton; objectName: "resume"; text: "WZNÓW INSTALACJĘ"; onActivated: page.startMain() }
                 Main { id: playButton; objectName: "play"; text: "GRAJ"; onActivated: page.startMain() }
@@ -478,9 +510,9 @@ FocusScope {
             }
             ButtonRow {
                 objectName: "options"
-                spacing: page.bodySize * 0.5
+                spacing: page.touch ? 8 : page.bodySize * 0.5
                 component Option: ActionButton {
-                    size: page.bodySize * 1.05
+                    size: page.bodySize * (page.touch ? 0.88 : 1.05)
                     primary: false
                     quiet: true
                     onActiveFocusChanged: if (activeFocus) page.focusKey = objectName
@@ -488,7 +520,9 @@ FocusScope {
                 Option {
                     id: favoriteButton
                     objectName: "favorite"
-                    text: page.favorite ? "★" : "☆"
+                    text: page.touch ? "Ulubiona" : page.favorite ? "★" : "☆"
+                    icon: page.touch ? "favorite" : ""
+                    iconFilled: page.favorite
                     Accessible.role: Accessible.Button
                     Accessible.name: page.favorite ? "Usuń z ulubionych" : "Dodaj do ulubionych"
                     onActivated: page.toggleFavorite()
@@ -500,6 +534,7 @@ FocusScope {
                         required property var modelData
                         objectName: "option_" + modelData.key
                         text: modelData.label
+                        icon: page.touch ? page.icons[modelData.key] || "more" : ""
                         onActivated: page.runOption(modelData.key)
                     }
                 }
@@ -557,7 +592,7 @@ FocusScope {
                     Text {
                         id: descText
                         objectName: "description"
-                        width: descFlick.width - (descFlick.scrollable ? page.bodySize : 0)
+                        width: descFlick.width - (page.touch || descFlick.scrollable ? page.bodySize : 0)
                         text: page.loaded ? page.view.description : ""
                         color: Theme.text
                         font.family: Theme.bodyFont
@@ -579,8 +614,42 @@ FocusScope {
             }
         }
 
+        // Dotyk: szczegóły gry w jednym przesuwanym rzędzie.
+        ListView {
+            objectName: "factChips"
+            visible: page.touch && !AppState.padActive
+            anchors.left: infoColumn.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 42
+            orientation: ListView.Horizontal
+            spacing: 8
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: page.touch ? factsColumn.rows.filter(function (f) { return f.k !== "System" }) : []
+            delegate: Rectangle {
+                id: chip
+                required property var modelData
+                readonly property bool opens: modelData.k === "Wydanie" && page.options.some(function (o) { return o.key === "version" })
+                objectName: "chip_" + modelData.k
+                width: chipText.width + 28
+                height: 42
+                radius: 21
+                color: Theme.surfaceRaised
+                Row {
+                    id: chipText
+                    x: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+                    Text { text: chip.modelData.k; color: Theme.textMuted; font.family: Theme.bodyFont; font.pixelSize: 15; textFormat: Text.PlainText }
+                    Text { text: chip.modelData.v + (chip.opens ? "  ›" : ""); color: Theme.text; font.family: Theme.bodyFont; font.pixelSize: 15; textFormat: Text.PlainText }
+                }
+                MouseArea { anchors.fill: parent; enabled: chip.opens; onClicked: page.runOption("version") }
+            }
+        }
+
         HintsBar {
-            visible: AppState.tv
+            visible: AppState.tv && (!page.touch || AppState.padActive)
             anchors.bottom: parent.bottom
             textSize: page.bodySize
             hints: descFlick.scrollable

@@ -134,6 +134,14 @@ TEST_CASE("7-26: skok do litery i do roku", "[fast][client]") {
         g.year = items.size() <= 3 ? 1990 : 1995;
     }
     es::ui::LibraryModel m;
+    const auto groups = [&m] {
+        QStringList out;
+        for (const QVariant& g : m.groups()) {
+            out << g.toMap()["label"].toString() + g.toMap()["row"].toString();
+        }
+        return out.join(' ');
+    };
+    CHECK(groups().isEmpty());
     CHECK(m.jump(-1, true) == -1);  // pusta lista
     CHECK(m.jump(0, true) == 0);
     m.setItems(items);
@@ -144,7 +152,9 @@ TEST_CASE("7-26: skok do litery i do roku", "[fast][client]") {
     CHECK(m.jump(7, false) == 5);
     CHECK(m.jump(5, false) == 2);  // początek litery, nie jej koniec
     CHECK(m.jump(1, false) == 6);
+    CHECK(groups() == "#0 A2 B5 D6");
     m.setSort("old");
+    CHECK(groups() == "19900 19953");
     CHECK(m.jump(0, true) == 3);
     CHECK(m.jump(7, false) == 0);
 }
@@ -244,6 +254,57 @@ TEST_CASE("6b-14: bez serwera tylko zainstalowane gry, po powrocie cala bibliote
     REQUIRE(wait_for([&] { return phase == QStringLiteral("ready"); }));
     CHECK(games == all);
     CHECK(wait_for([&] { return waiting() == std::optional<std::string>("0"); }));
+}
+
+TEST_CASE("A2-2: powrot programu na ekran laczy od razu, bez czekania na termin proby", "[client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+    Fixture f;
+    const std::uint16_t port = f.port();
+    const auto root = f.dir.path / "klient";
+    REQUIRE(infra::save_device(infra::ClientRoot::open(root).value().device_file(), enrolled(f)).has_value());
+    {
+        es::ui::ClientCore seen(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
+        QStringList phases;
+        QObject::connect(&seen, &es::ui::ClientCore::phaseChanged,
+                         [&](const QString& p, const QString&) { phases.append(p); });
+        seen.start(QString::fromStdWString(root.wstring()));
+        REQUIRE(pump([&] { return phases.contains(QStringLiteral("ready")); }));
+        seen.sleep();
+        f.admin.reset();
+        f.server.reset();
+        pump([] { return false; }, std::chrono::seconds(4));
+        CHECK_FALSE(phases.contains(QStringLiteral("offline")));  // brak sieci w tle to nie awaria serwera
+        seen.wake();
+        CHECK(pump([&] { return phases.contains(QStringLiteral("offline")); }));
+    }
+
+    // Nastepna proba dopiero za godzine, jak po wielu nieudanych w tle.
+    es::ui::ClientCore core(nullptr, std::chrono::hours(1), std::nullopt, no_uac);
+    QString phase;
+    QObject::connect(&core, &es::ui::ClientCore::phaseChanged,
+                     [&](const QString& p, const QString&) { phase = p; });
+    core.start(QString::fromStdWString(root.wstring()));
+    REQUIRE(pump([&] { return phase == QStringLiteral("offline"); }));
+    pump([] { return false; }, std::chrono::seconds(8));  // pierwsza proba kanalu zdarzen tez za nami
+
+    es::srv::main::ServerConfig cfg;
+    cfg.data_dir = f.dir.path / "server";
+    cfg.hosts = {"127.0.0.1"};
+    cfg.private_listeners = {{"127.0.0.1", port}};
+    es::srv::main::ServerOptions o;
+    o.test_hashing = true;
+    o.internet = false;
+    o.schedule_maintenance = false;
+    o.admin_pipe = f.pipe;
+    auto again = es::srv::main::Server::start(cfg, o);
+    INFO((again ? std::string("ok") : again.error()));
+    REQUIRE(again.has_value());
+    CHECK_FALSE(pump([&] { return phase == QStringLiteral("ready"); }, std::chrono::seconds(3)));
+    core.wake();
+    CHECK(pump([&] { return phase == QStringLiteral("ready"); }, std::chrono::seconds(20)));
 }
 
 TEST_CASE("8-104: program w niedozwolonym folderze mowi dlaczego", "[fast][client]") {
@@ -1197,4 +1258,21 @@ TEST_CASE("8-65: klucze przechodza na nowy komputer przez ekran ustawien", "[fas
     a.core.deleteVault("cokolwiek-dluzszego");
     CHECK(a.vault["failed"].toBool());
     CHECK_FALSE(a.vault["message"].toString().isEmpty());
+}
+
+TEST_CASE("A2: powiadomienie telefonu pokazuje trwajace pobieranie, a wstrzymane go nie trzyma", "[client]") {
+    const auto job = [](const char* title, const char* state) {
+        return QVariantMap{{QStringLiteral("gameTitle"), QString::fromUtf8(title)},
+                           {QStringLiteral("title"), QStringLiteral("Instalacja")},
+                           {QStringLiteral("state"), QString::fromUtf8(state)}};
+    };
+    using es::ui::download_notice;
+    CHECK(download_notice({}, 1, 2).title.isEmpty());
+    CHECK(download_notice({job("A", "paused")}, 1, 2).title.isEmpty());
+    const auto running = download_notice({job("A", "waiting"), job("B", "running")}, 1, 4);
+    CHECK(running.title == QStringLiteral("B"));
+    CHECK(running.percent == 25);
+    const auto waiting = download_notice({job("", "waiting")}, 1, 4);
+    CHECK(waiting.title == QStringLiteral("Instalacja"));
+    CHECK(waiting.percent == -1);
 }

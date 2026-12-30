@@ -6,6 +6,7 @@
 #include "es/ui/pad_mapping.hpp"
 
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 
 #include <cstdint>
@@ -27,6 +28,18 @@ void connect_vault();
 
 // Podłącza proces izolowany do `imgdec::ImageDecoder`; przed pierwszą grafiką.
 void connect_decoder();
+
+// Folder gier we wspólnej pamięci, widoczny dla emulatorów; pusty poza Androidem (tam jest obok programu).
+[[nodiscard]] QString shared_games_dir();
+// Zgoda systemu na ten folder; poza Androidem niepotrzebna. `ask_storage` otwiera ustawienia systemu.
+[[nodiscard]] bool storage_allowed();
+// Pamięć urządzenia (pierwsza) i karty SD; na Windows pusta lista.
+[[nodiscard]] QStringList storage_roots();
+void ask_storage();
+
+// Powiadomienie i praca w tle na czas pobierania gier; pusty tytuł = koniec, `percent` < 0 = jeszcze
+// nieznany.
+void show_download(const QString& title, int percent);
 
 struct PadAxes {
     std::int16_t x = 0;

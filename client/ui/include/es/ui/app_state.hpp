@@ -10,6 +10,7 @@
 #include "es/ui/art_motion.hpp"
 #include "es/ui/autostart.hpp"
 #include "es/ui/client_core.hpp"
+#include "es/ui/game_queue.hpp"
 #include "es/ui/library_model.hpp"
 
 #include <QDeadlineTimer>
@@ -25,6 +26,7 @@
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <functional>
 #include <optional>
 #include <utility>
 
@@ -47,6 +49,8 @@ class AppState : public QObject {
     Q_PROPERTY(es::ui::ArtMotion* motion READ motion CONSTANT)
     Q_PROPERTY(bool tv READ tv WRITE setTv NOTIFY tvChanged)
     // Telefon i tablet: widok TV obsługiwany palcem. Zapisywalne dla testów.
+    Q_PROPERTY(
+        bool board READ board WRITE setBoard NOTIFY boardChanged)  // tablet: lista i siatka zamiast widoku TV
     Q_PROPERTY(bool touch READ touch WRITE setTouch NOTIFY tvChanged)
     // Czy klikanie działa: na pulpicie mysz, na telefonie palec; w TV steruje tylko pad.
     Q_PROPERTY(bool pointer READ pointer NOTIFY tvChanged)
@@ -55,7 +59,9 @@ class AppState : public QObject {
     // "loading", "enroll", "ready", "offline"; bez rdzenia (testy QML) od razu "ready".
     Q_PROPERTY(QString phase READ phase NOTIFY phaseChanged)
     Q_PROPERTY(QString enrollError READ enrollError NOTIFY enrollErrorChanged)
-    Q_PROPERTY(bool handheld READ onHandheld CONSTANT)  // telefon albo tablet
+    Q_PROPERTY(bool handheld READ onHandheld CONSTANT)                        // telefon albo tablet
+    Q_PROPERTY(bool foldersAsk MEMBER folders_ask_ NOTIFY foldersAskChanged)  // gra czeka na wybór folderów
+    Q_PROPERTY(bool storageAsk READ storageAsk NOTIFY storageAskChanged)      // gra czeka na zgodę na pliki
     Q_PROPERTY(bool enrolling READ enrolling NOTIFY enrollingChanged)
     Q_PROPERTY(bool enrollWaiting READ enrollWaiting NOTIFY enrollingChanged)  // na zgodę administratora
     Q_PROPERTY(QVariantMap installCost READ installCost WRITE setInstallCost NOTIFY installCostChanged)
@@ -96,6 +102,7 @@ class AppState : public QObject {
     Q_PROPERTY(QVariantList pads READ pads NOTIFY padsChanged)
     // Rodzaj ostatnio używanego pada: `xbox`, `ps`, `nintendo`.
     Q_PROPERTY(QString padKind MEMBER pad_kind_ NOTIFY padKindChanged)
+    Q_PROPERTY(bool padActive MEMBER pad_active_ NOTIFY padKindChanged)  // ostatnio użyto pada, nie palca
     // Wszystkie systemy i sklepy biblioteki do wyboru widocznych (6b-18): key, label, games, shown.
     Q_PROPERTY(QVariantList artSources READ artSources NOTIFY artSourcesChanged)
     // Klucze na innych komputerach (8-65): pola jak w `ClientCore::vaultLoaded`.
@@ -151,6 +158,8 @@ public:
     void setTv(bool tv);
     [[nodiscard]] bool touch() const noexcept { return touch_; }
     void setTouch(bool touch);
+    [[nodiscard]] bool board() const noexcept { return board_; }
+    void setBoard(bool board);
     [[nodiscard]] bool pointer() const noexcept { return !tv_ || touch_; }
     // Przycisk na ekranie zamiast przycisku pada (`Input.press`).
     Q_INVOKABLE void pressKey(int key);
@@ -268,6 +277,12 @@ public:
     // Wybór DLC z ekranu jako zwykła lista; brak (undefined) = wszystkie. Tylko w wątku ekranu.
     [[nodiscard]] static std::optional<QStringList> chosenDlcs(const QVariant& dlcs);
     [[nodiscard]] bool enrollWaiting() const noexcept { return enroll_waiting_; }
+    [[nodiscard]] bool storageAsk() const { return storage_ask_; }
+    // Zgoda systemu na folder gier: `true` otwiera ustawienia, a gra zainstaluje się po powrocie.
+    Q_INVOKABLE void answerStorage(bool open);
+    Q_INVOKABLE void answerFolders(bool install);
+    // Podfoldery `path` na telefonie: `path`, `parent`, `folders`, `roots`.
+    Q_INVOKABLE [[nodiscard]] QVariantMap browseFolders(const QString& path) const;
     [[nodiscard]] QVariantMap installCost() const { return install_cost_; }
     void setInstallCost(const QVariantMap& cost);
     Q_INVOKABLE void openGame(const QString& gameId);
@@ -351,11 +366,14 @@ public:
 
 signals:
     void tvChanged();
+    void boardChanged();
     void noticeChanged();
     void phaseChanged();
     void enrollErrorChanged();
     void codeScanned(const QString& text, bool failed);  // pusty tekst bez `failed` = rezygnacja
     void enrollingChanged();
+    void storageAskChanged();
+    void foldersAskChanged();
     void installCostChanged();
     void gameChanged();
     void gameMenuChanged();
@@ -424,6 +442,7 @@ private:
     ArtBrowser art_;
     ArtMotion motion_;
     bool tv_ = false;
+    bool board_ = false;
     bool touch_ = onHandheld();
     QTimer pointer_time_;   // TV: kursor widać, dopóki mysz się rusza i chwilę potem
     QPointF pointer_at_{};  // system zgłasza ruch także bez zmiany miejsca
@@ -433,6 +452,14 @@ private:
     QString enroll_error_;
     bool enrolling_ = false;
     bool enroll_waiting_ = false;
+    void storageAnswered(Qt::ApplicationState state);
+    void showDownload();
+    bool storage_ask_ = false;
+    bool folders_ask_ = false;
+    bool folders_ok_ = false;              // zatwierdzone, bez pytania bazy przy każdej grze
+    std::function<void()> after_folders_;  // jak `after_storage_`
+    std::function<void()> after_storage_;  // instalacja, o którą gracz prosił przed zgodą
+    DownloadNotice download_;
     QVariantMap install_cost_;
     bool enroll_optional_ = false;
     QVariantMap game_;
@@ -469,6 +496,7 @@ private:
     QVariantList pads_;
     QVariantList connected_pads_;
     QString pad_kind_ = QStringLiteral("xbox");
+    bool pad_active_ = false;
     QString updates_summary_;
     QVariantMap folders_;
     QVariantList problems_;

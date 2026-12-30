@@ -626,3 +626,12 @@ TEST_CASE("Events 8-24: wysylka po limicie czasu konczy zapis i zamyka polaczeni
     server.join();
     REQUIRE(connected.has_value());
 }
+
+TEST_CASE("A2-2: martwy pierwszy adres nie wstrzymuje kanalu zdarzen na caly limit", "[net]") {
+    // 192.0.2.1 (RFC 5737) nie istnieje; drugi adres odmawia od razu.
+    es::net::EventsClient client({{"192.0.2.1", 8443}, {"127.0.0.1", 1}}, std::string(64, 'a'),
+                                 "api.test.example");
+    const auto start = std::chrono::steady_clock::now();
+    CHECK_FALSE(client.connect("token").has_value());
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(8));
+}

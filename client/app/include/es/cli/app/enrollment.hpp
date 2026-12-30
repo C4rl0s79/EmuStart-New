@@ -85,8 +85,10 @@ public:
     // Ważny `access_token` (odnawiany na minutę przed końcem godziny).
     [[nodiscard]] ClientResult<std::string> access_token();
     // Żądanie z `Authorization`; po 401 jedno odnowienie tokenu i ponowienie. Bezpieczne z wielu wątków
-    // (pula pobierania): token pod muteksem, żądania równolegle.
-    [[nodiscard]] ClientResult<net::Response> send(net::Request request);
+    // (pula pobierania): token pod muteksem, żądania równolegle. Po 429 czeka chwilę i ponawia; praca w tle
+    // z `Busy::yield` dostaje 429 od razu i sama ustępuje.
+    enum class Busy { wait, yield };
+    [[nodiscard]] ClientResult<net::Response> send(net::Request request, Busy busy = Busy::wait);
 
     [[nodiscard]] const infra::DeviceIdentity& identity() const noexcept { return identity_; }
     // Konto z ostatniego tokenu; puste przed pierwszym połączeniem.
@@ -98,6 +100,10 @@ public:
     // Ostatnie żądanie nie dotarło do serwera, a od tego czasu nie minęło 5 minut. Pytanie wyłączonego
     // serwera trwa dziesiątki sekund, więc z tym stanem gra startuje z zapamiętanych danych bez czekania.
     [[nodiscard]] bool offline() const;
+    // Serwer znów odpowiada albo program był uśpiony: następne żądanie idzie do sieci.
+    void recheck() { unreachable_at_ = std::chrono::steady_clock::time_point{}; }
+    // Adresy serwera, na początku ten, który odpowiedział ostatnio.
+    [[nodiscard]] std::vector<net::Endpoint> endpoints() const;
 
     // Odnowienie tokenu; `seen` = token, który serwer odrzucił (inny wątek mógł go już odnowić). Bez `seen`:
     // zawsze nowy (kanał zdarzeń zamknięty kodem 4001). 401 → `rejected` (urządzenie nieważne).
@@ -105,10 +111,11 @@ public:
 
 private:
     [[nodiscard]] ClientResult<std::string> refresh_locked();
-    net::NetResult<net::Response> ask(const net::Request& request);
+    net::NetResult<net::Response> ask(const net::Request& request, int busy_retries);
 
     infra::DeviceIdentity identity_;
     net::HttpsClient http_;
+    std::function<void(std::chrono::milliseconds)> sleep_;
     Clock clock_;
     std::atomic<std::chrono::steady_clock::time_point> unreachable_at_{};  // zero = serwer odpowiada
     std::atomic<bool> held_{false};

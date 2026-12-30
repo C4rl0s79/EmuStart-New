@@ -40,8 +40,11 @@ TestCase {
         if (win) win.destroy()
         win = null
         AppState.setSetting("profile", "desktop")
+        AppState.setSetting("look.touch_view", "board")
         AppState.touch = false
         AppState.tv = false
+        AppState.foldersAsk = false
+        AppState.folders = {}
     }
 
     function screen() { return findChild(win.contentItem, "screen") }
@@ -57,6 +60,98 @@ TestCase {
         wait(700)
         grabImage(win.contentItem).save(Samples.shotDir() + "/" + name + ".png")
     }
+    // U3: tablet z listą i siatką, samym palcem.
+    function test_tablet_data() { return [{tag: "tablet_poziom", w: 1100, h: 720}, {tag: "tablet_pion", w: 720, h: 1100}] }
+    function test_tablet(row) {
+        function tap(name) { var i = findChild(win.contentItem, name); verify(i && i.visible, "nie ma czego dotknąć: " + name); mouseClick(i); wait(0) }
+        function pic(name) {
+            if (Samples.shotDir() === "") return
+            wait(700)
+            grabImage(win.contentItem).save(Samples.shotDir() + "/" + row.tag + "_siatka_" + name + ".png")
+        }
+        Samples.showGroups(true, true)
+        AppState.touch = true; AppState.tv = true
+        win.width = row.w; win.height = row.h
+        tryVerify(function () { return AppState.board && screen().item.grid !== undefined })
+        AppState.navigation.showAll()
+        var grid = screen().item.grid
+        tryVerify(function () { return grid.activeFocus && grid.count > 0 })
+        wait(50)
+        verify(grid.columns >= 3, "kolumn: " + grid.columns)
+        for (const n of ["searchField", "filterButton", "sortButton", "railQueue", "railTv", "railSettings", "rail_Serie"]) {
+            var i = findChild(win.contentItem, n), p = i.mapToItem(win.contentItem, 0, 0)
+            verify(p.x >= 0 && p.x + i.width <= row.w && p.y >= 0 && p.y + i.height <= row.h && i.height >= 48, n + " poza ekranem albo za mały")
+        }
+        pic("wszystkie")
+        // Dział z platformami.
+        tap("rail_PC")
+        compare(AppState.library.filter, "fam:pc")
+        tap("platform_src:gog")
+        compare(AppState.library.filter, "src:gog")
+        verify(findChild(win.contentItem, "rail_PC").current)
+        pic("gog")
+        var strip = findChild(win.contentItem, "platformChips")
+        win.width = 620; win.height = 1100  // wąsko: wybrana platforma nie może zostać poza paskiem
+        strip.width = 200
+        tryVerify(function () { var c = findChild(win.contentItem, "platform_src:gog"); return c.x >= strip.contentX && c.x + c.width <= strip.contentX + strip.width + 1 }, 3000, "wybrana platforma poza paskiem")
+        strip.width = Qt.binding(function () { return strip.parent.width })
+        win.width = row.w; win.height = row.h
+        mousePress(findChild(win.contentItem, "platform_src:gog"))
+        tryVerify(function () { return findChild(win.contentItem, "platformMenu") !== null }, 3000, "przytrzymanie platformy")
+        mouseRelease(findChild(win.contentItem, "platform_src:gog"))
+        compare(AppState.library.filter, "src:gog")
+        tap("bar_close")
+        tryVerify(function () { return grid.activeFocus })
+        // Szukanie w polu, bez osobnego okna.
+        tap("searchField")
+        verify(findChild(win.contentItem, "searchField").activeFocus)
+        keyClick("0"); keyClick("1"); keyClick(Qt.Key_Return)
+        compare(AppState.library.search, "01")
+        verify(grid.activeFocus)
+        tap("searchClear")
+        compare(AppState.library.search, "")
+        tap("sortButton")
+        tryVerify(function () { return findChild(win.contentItem, "row_new") !== null })
+        tap("bar_close"); tap("bar_close")
+        tryVerify(function () { return grid.activeFocus })
+        // Przytrzymanie gry: menu, a wybór otwiera od razu właściwe okno.
+        mousePress(grid, 60, 80)
+        tryVerify(function () { return findChild(win.contentItem, "heldMenu") !== null }, 3000, "przytrzymanie gry")
+        mouseRelease(grid, 60, 80)
+        verify(win.details === null, "przytrzymanie nie otwiera gry")
+        pic("menu")
+        tap("row_collections")
+        tryVerify(function () { return win.details !== null && screen().item.grouping === "collections" })
+        win.details = null
+        tryVerify(function () { return screen().item.grid !== undefined })
+        grid = screen().item.grid
+        // Seria: wejście i powrót palcem.
+        tap("rail_Serie")
+        tryVerify(function () { return grid.count > 0 })
+        pic("serie")
+        mouseClick(grid, 60, 60)
+        tryVerify(function () { return AppState.library.crumbs !== "" })
+        pic("seria")
+        tap("groupBack")
+        compare(AppState.library.crumbs, "")
+        // Jeden przycisk w obie strony.
+        tap("railTv")
+        tryVerify(function () { return !AppState.board && findChild(win.contentItem, "bar_grid") !== null })
+        tap("bar_grid")
+        tryVerify(function () { return AppState.board && screen().item.grid !== undefined })
+        AppState.navigation.showAll()
+        tap("railSettings")
+        tryVerify(function () { return findChild(win.contentItem, "sectionTabs") !== null })
+        tap("bar_back")
+        tryVerify(function () { return screen().item.grid !== undefined })
+        keyClick(Qt.Key_Back)
+        tryVerify(function () { return win.exitOpen }, 3000, "„wstecz” na początku pyta o wyjście")
+        win.exitOpen = false
+        // Telefon nie ma tego widoku.
+        win.width = 913; win.height = 420
+        tryVerify(function () { return !AppState.board })
+    }
+
     // A1-3: telefon i tablet w obu położeniach, samym palcem.
     function test_touch_data() {
         return [{tag: "telefon_poziom", w: 913, h: 420}, {tag: "telefon_pion", w: 420, h: 913},
@@ -71,8 +166,8 @@ TestCase {
         }
         // Każdy przycisk ekranowy mieści się na ekranie i ma wysokość pod palec.
         function fits() {
-            for (const b of ["B", "X", "Y", "START", "LB", "RB", "LT", "RT"]) {
-                var i = findChild(win.contentItem, "touch_" + b)
+            for (const b of ["touch_B", "touch_X", "touch_Y", "touch_START", "bar_back", "bar_exit", "bar_search", "bar_filter", "bar_queue", "bar_settings", "bar_close"]) {
+                var i = findChild(win.contentItem, b)
                 if (!i || !i.visible) continue
                 var p = i.mapToItem(win.contentItem, 0, 0)
                 verify(p.x >= 0 && p.x + i.width <= row.w + 1 && p.y >= 0 && p.y + i.height <= row.h + 1, b + " poza ekranem: " + p.x + "," + p.y)
@@ -80,6 +175,7 @@ TestCase {
             }
         }
         Samples.showGroups(true, true)
+        AppState.setSetting("look.touch_view", "tv")
         AppState.touch = true
         AppState.tv = true
         AppState.navigation.reset()
@@ -87,7 +183,7 @@ TestCase {
         tryVerify(function () { return screen().item.systems && screen().item.systems.activeFocus })
         wait(50)
         pic("menu"); fits()
-        tap(findChild(win.contentItem, "touch_START"))
+        tap(findChild(win.contentItem, "bar_settings"))
         tryVerify(function () { return findChild(win.contentItem, "sectionTabs") !== null })
         AppState.setJobProgress("Pobieranie grafik", 1300, 5000, "items")
         var card = findChild(win.contentItem, "tvJob"), tabs = findChild(win.contentItem, "sectionTabs")
@@ -96,7 +192,7 @@ TestCase {
         verify(tabs.mapToItem(null, 0, 0).y >= card.y + card.height, "postęp zasłania ustawienia")
         pic("ustawienia"); fits()
         AppState.setJobFinished(true, "")
-        tap(findChild(win.contentItem, "touch_B"))
+        tap(findChild(win.contentItem, "bar_back"))
         tryVerify(function () { return screen().item.systems && screen().item.systems.activeFocus })
         var at = AppState.navigation.position
         mouseClick(screen().item.systems)  // środek karuzeli: otwiera
@@ -105,25 +201,50 @@ TestCase {
         var flow = screen().item.flow
         tryVerify(function () { return flow.count > 0 })
         wait(300)
+        // U4: opis zaznaczonej gry tylko na tablecie, bez ruszania okładek.
+        var about = findChild(win.contentItem, "focusedAbout"), tall = flow.height
+        compare(about.visible, row.tag.startsWith("tablet"))
+        if (about.visible) {
+            wait(500)
+            var shown = AppState.library.get(flow.currentIndex).gameId
+            Samples.takeGame({asked: shown, gameId: shown, description: "Opis gry z serwera.\n\nDrugi akapit. ".repeat(20)})
+            tryVerify(function () { return about.text.startsWith("Opis gry z serwera. Drugi") }, 3000, "brak opisu")
+            compare(flow.height, tall)
+        }
         pic("gry"); fits()
         var first = flow.currentIndex
-        mouseDrag(flow, flow.width * 0.7, flow.height * 0.4, -flow.width * 0.35, 0, Qt.LeftButton, Qt.NoModifier, 200)
+        mouseDrag(flow, flow.width * 0.85, flow.height * 0.4, -flow.width * 0.7, 0, Qt.LeftButton, Qt.NoModifier, 200)
         tryVerify(function () { return flow.currentIndex !== first && !flow.moving }, 3000, "przesunięcie palcem nie działa")
-        tap(findChild(win.contentItem, "touch_X"))
+        AppState.setSetting("library.sort", "old")  // przykładowe gry mają jedną literę, ale różne lata
+        wait(0)
+        var letters = findChild(win.contentItem, "letters")
+        verify(letters.groups.length > 1 && letters.visible, "brak paska liter")
+        mouseClick(letters, letters.width - 3, letters.height / 2)
+        compare(flow.currentIndex, letters.groups[letters.groups.length - 1].row)
+        mouseDrag(letters, letters.width - 3, letters.height / 2, 6 - letters.width, 0)
+        compare(flow.currentIndex, 0)
+        pic("lata")
+        AppState.padActive = true  // pad: wracają jego podpowiedzi, a pasek zostaje
+        wait(0)
+        verify(!letters.visible && findChild(win.contentItem, "touch_B") === null)
+        AppState.padActive = false
+        AppState.setSetting("library.sort", "title")
+        tap(findChild(win.contentItem, "bar_search"))
+        tryVerify(function () { return findChild(win.contentItem, "screenKeyboard") !== null })
+        tap(findChild(findChild(win.contentItem, "screenKeyboard"), "bar_close"))
+        tryVerify(function () { return flow.activeFocus }, 3000, "po szukaniu wraca lista gier")
+        tap(findChild(win.contentItem, "bar_filter"))
         wait(200)
         pic("filtry")
         tap(findChild(win.contentItem, "row_search"))
         tryVerify(function () { return findChild(win.contentItem, "screenKeyboard") !== null })
         wait(0)
         pic("klawiatura")
-        for (const k of ["1", "p", "q", "ą", "cancel", "done"]) {
-            var i = findChild(win.contentItem, "key_" + k), p = i.mapToItem(win.contentItem, 0, 0)
-            verify(p.x >= 0 && p.x + i.width <= row.w && p.y >= 0 && p.y + i.height <= row.h, k + " poza ekranem")
-            verify(i.height >= 34 && i.width >= 38, k + " za mały: " + i.width + "×" + i.height)
-        }
-        tap(findChild(win.contentItem, "key_p"))
+        fits()
+        verify(findChild(win.contentItem, "typedText").activeFocus, "systemowa klawiatura nie ma gdzie pisać")
+        keyClick("p")
         compare(findChild(win.contentItem, "screenKeyboard").text, "p")
-        tap(findChild(win.contentItem, "key_cancel"))
+        tap(findChild(findChild(win.contentItem, "screenKeyboard"), "bar_close"))
         tryVerify(function () { return findChild(win.contentItem, "screenKeyboard") === null })
         keyClick(Qt.Key_Back)  // „wstecz” systemu
         tryVerify(function () { return flow.activeFocus })
@@ -131,6 +252,43 @@ TestCase {
         tryVerify(function () { return win.details !== null }, 3000, "dotknięcie gry jej nie otwiera")
         pic("gra"); fits()
         AppState.touch = false
+    }
+
+    // A2-3: na niskim ekranie telefonu wiersz „Gdzie instalować gry” był przewinięty poza okno.
+    function test_folders_touch_data() { return test_touch_data() }
+    function test_folders_touch(row) {
+        var root = "/storage/emulated/0"
+        AppState.touch = true
+        AppState.tv = true
+        win.width = row.w; win.height = row.h
+        AppState.folders = {"dir.roms": {path: root + "/EmuStartNew/roms"}, "dir.retroarch": {path: root + "/RetroArch"}, "dir.ps2": {path: root + "/Emu/Armsx2"}}
+        AppState.foldersAsk = true
+        var setup = findChild(win.contentItem, "folderSetup").item
+        setup.read = function (p) { return {path: p || root, parent: root, folders: [root + "/Emu", root + "/RetroArch"], roots: [root]} }
+        tryVerify(function () { return setup.activeFocus && !screen().enabled })
+        var menuList = findChild(findChild(setup, "folderSetupMenu"), "moreList")
+        tryVerify(function () { return findChild(setup, "row_go") !== null && menuList.contentHeight <= menuList.height + 1 }, 3000, "lista nie mieści się w oknie")
+        if (Samples.shotDir() !== "") { wait(600); grabImage(win.contentItem).save(Samples.shotDir() + "/" + row.tag + "_foldery.png") }
+        function whole(name, listOwner) {
+            var i = findChild(setup, name), list = findChild(listOwner, "moreList")
+            verify(i !== null, "nie ma wiersza " + name)
+            var y = i.mapToItem(list, 0, 0).y
+            verify(y >= -1 && y + i.height <= list.height + 1, name + " poza oknem: " + y + "+" + i.height + " z " + list.height)
+            return i
+        }
+        for (const k of ["dir.roms", "dir.retroarch", "dir.ps2", "go"]) whole("row_" + k, findChild(setup, "folderSetupMenu"))
+        mouseClick(findChild(setup, "row_dir.roms"))
+        compare(setup.picking, "dir.roms")
+        var browser = findChild(setup, "folderBrowserLoader").item
+        wait(100)
+        if (Samples.shotDir() !== "") { wait(600); grabImage(win.contentItem).save(Samples.shotDir() + "/" + row.tag + "_wybor.png") }
+        whole("row_^", browser)
+        mouseClick(whole("row_" + root + "/Emu", browser))
+        mouseClick(whole("row_=", browser))
+        compare(AppState.settings["dir.roms"], root + "/Emu")
+        AppState.foldersAsk = false
+        AppState.folders = {}
+        tryVerify(function () { return screen().enabled })
     }
 
     function test_tv_menu_levels() {

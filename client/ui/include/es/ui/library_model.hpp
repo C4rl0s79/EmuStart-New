@@ -178,6 +178,8 @@ public:
     Q_INVOKABLE [[nodiscard]] QString keyAt(int row) const;
     // Pierwszy wiersz następnej albo poprzedniej litery (7-26), a w liście po roku: roku. Zawija się.
     Q_INVOKABLE [[nodiscard]] int jump(int row, bool forward) const;
+    // Grupy z `jump` po kolei: [{label, row}]. Pusta lista = kolejność nie idzie po literze ani roku.
+    Q_INVOKABLE [[nodiscard]] QVariantList groups() const;
     // Dane wiersza jako mapa (szczegóły gry).
     Q_INVOKABLE [[nodiscard]] QVariantMap get(int row) const;
 
