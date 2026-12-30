@@ -51,6 +51,7 @@ qt_add_qml_module(es_ui
     qml/DeviceApproval.qml
     qml/EmptyLibrary.qml
     qml/EnrollScreen.qml
+    qml/FlatPath.qml
     qml/FlowPath.qml
     qml/FlowSlot.qml
     qml/FormField.qml
@@ -60,13 +61,17 @@ qt_add_qml_module(es_ui
     qml/HeroImage.qml
     qml/HintsBar.qml
     qml/Input.qml
+    qml/LetterStrip.qml
     qml/LibraryDesktop.qml
+    qml/LibraryTablet.qml
     qml/LibraryTv.qml
     qml/Main.qml
     qml/MenuList.qml
     qml/MenuRow.qml
     qml/LibraryFilter.qml
     qml/QueueMenu.qml
+    qml/FolderBrowser.qml
+    qml/FolderSetup.qml
     qml/MoreMenu.qml
     qml/MotionImage.qml
     qml/PinDialog.qml
@@ -80,6 +85,8 @@ qt_add_qml_module(es_ui
     qml/SettingsScreen.qml
     qml/SmoothWheel.qml
     qml/Theme.qml
+    qml/TouchBar.qml
+    qml/TouchIcon.qml
     qml/ViewChips.qml)
 # Tło ekranów bez własnej grafiki i czcionki marki (licencje OFL leżą obok i idą do dystrybucji razem z nimi).
 qt_add_resources(es_ui "es_ui_fonts"

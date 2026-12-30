@@ -1,3 +1,4 @@
+#include "es/cli/app/package_installer.hpp"
 #include "es/common/diag.hpp"
 #include "es/common/version.hpp"
 #include "es/ui/android_bridge.hpp"
@@ -84,6 +85,7 @@ int main(int argc, char* argv[]) {
     if (auto real = std::filesystem::canonical(root, path_error); !path_error) {
         root = std::move(real);
     }
+    es::cli::app::default_roms_dir() = es::ui::shared_games_dir().toStdString() + "/roms";
 #endif
     es::ui::connect_vault();
     es::ui::connect_decoder();
@@ -137,8 +139,10 @@ int main(int argc, char* argv[]) {
     es::ui::GamepadInput pad;
     QObject::connect(&pad, &es::ui::GamepadInput::padsChanged, state, &es::ui::AppState::setPads);
     QObject::connect(&pad, &es::ui::GamepadInput::scrolled, state, &es::ui::AppState::scrolled);
-    QObject::connect(&pad, &es::ui::GamepadInput::padUsed, state,
-                     [state](const QString& kind) { state->setProperty("padKind", kind); });
+    QObject::connect(&pad, &es::ui::GamepadInput::padUsed, state, [state](const QString& kind) {
+        state->setProperty("padKind", kind);
+        state->setProperty("padActive", true);
+    });
     QQmlApplicationEngine engine;
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },

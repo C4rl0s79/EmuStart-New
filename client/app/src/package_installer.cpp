@@ -85,12 +85,17 @@ std::span<const std::uint8_t> as_u8(const std::string& s) {
     return {reinterpret_cast<const std::uint8_t*>(s.data()), s.size()};  // NOLINT: bajty odpowiedzi
 }
 
-// Katalog pakietu względem <root>: tylko względny, bez `..` (ADR 0014).
+#ifdef _WIN32
+constexpr std::size_t kDriveLetter = 2;  // „D:”; dłuższa nazwa to udział sieciowy
+#else
+constexpr std::size_t kDriveLetter = 0;
+#endif
+
 // Względem <root> albo bezwzględny na dysku lokalnym (folder z ustawień, 6b-18), zawsze bez `..`.
 bool safe_dir(const std::string& dir) {
     const fs::path p = common::path_of(dir);
     if (dir.empty() || (!p.is_absolute() && (p.has_root_name() || p.has_root_directory())) ||
-        (p.is_absolute() && (p.root_name().native().size() != 2 || !p.has_relative_path()))) {
+        (p.is_absolute() && (p.root_name().native().size() != kDriveLetter || !p.has_relative_path()))) {
         return false;
     }
     return std::ranges::none_of(p, [](const fs::path& seg) { return seg == ".." || seg == "."; });
@@ -776,10 +781,14 @@ ClientResult<void> check_space(const fs::path& dir, std::uint64_t needed) {
     if (place.free && *place.free < needed) {
         return fail(
             ClientErrc::no_space,
-            std::format("Na dysku {} brakuje {:.1f} GB (potrzeba {:.1f} GB, wolne {:.1f} GB). Zwolnij "
-                        "miejsce albo wybierz inny folder w Ustawieniach, w dziale „Miejsce na gry”.",
-                        place.drive, static_cast<double>(needed - *place.free) / 1e9,
-                        static_cast<double>(needed) / 1e9, static_cast<double>(*place.free) / 1e9));
+            std::format(
+                "{} brakuje {:.1f} GB (potrzeba {:.1f} GB, wolne {:.1f} GB). {}",
+                place.drive.empty() ? "Na urządzeniu" : "Na dysku " + place.drive,
+                static_cast<double>(needed - *place.free) / 1e9, static_cast<double>(needed) / 1e9,
+                static_cast<double>(*place.free) / 1e9,
+                place.drive.empty()
+                    ? "Zwolnij miejsce."
+                    : "Zwolnij miejsce albo wybierz inny folder w Ustawieniach, w dziale „Miejsce na gry”."));
     }
     return {};
 }
@@ -1233,6 +1242,11 @@ ClientResult<std::optional<std::string>> PackageInstaller::state_of(const std::s
 
 fs::path PackageInstaller::dir_of(const infra::InstalledPackage& package) const {
     return root_.root / common::path_of(package.rel_dir).make_preferred();
+}
+
+std::string& default_roms_dir() {
+    static std::string dir = "roms";
+    return dir;
 }
 
 fs::path under(const fs::path& root, const std::string& dir) {

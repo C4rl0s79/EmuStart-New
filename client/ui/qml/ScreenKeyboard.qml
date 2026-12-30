@@ -1,7 +1,7 @@
 import QtQuick
 
 // Klawiatura ekranowa dla pada w TV (7-34). A wpisuje, X usuwa, Y spacja, LT wielkie litery, START gotowe, B zamyka bez
-// zmian. Na telefonie i tablecie klawisze wypełniają ekran pod palec, a „Anuluj” jest jednym z nich. Prawdziwa klawiatura pisze tu bezpośrednio: jej klawisze mają kod sprzętowy, a te z pada nie.
+// zmian. Na telefonie i tablecie pisze klawiatura systemowa, a tu jest tylko pole u góry. Prawdziwa klawiatura pisze tu bezpośrednio: jej klawisze mają kod sprzętowy, a te z pada nie.
 FocusScope {
     id: board
 
@@ -16,11 +16,9 @@ FocusScope {
     signal canceled()
 
     readonly property var rows: [Array.from("1234567890"), Array.from("qwertyuiop"), Array.from("asdfghjkl"), Array.from("zxcvbnm"),
-                                 Array.from("ąćęłńóśźż"), Array.from("-_.,:/@!?"), Array.from("#&+='()%*"), AppState.touch ? ["shift", "space", "delete", "cancel", "done"] : ["shift", "space", "delete", "done"]]
-    readonly property var names: ({shift: "ABC", space: "Spacja", "delete": "Usuń", cancel: "Anuluj", done: "Gotowe"})
-    // Dotyk: osiem rzędów, tytuł i pole na całą wysokość, dziesięć klawiszy na całą szerokość.
-    readonly property real keySize: AppState.touch ? Math.min(64, (height * 0.95 - size * 5) / 9.1) : Math.min(size * 1.9, height * 0.066)
-    readonly property real keyWidth: AppState.touch ? Math.min(width * 0.097, keySize * 1.6) : keySize
+                                 Array.from("ąćęłńóśźż"), Array.from("-_.,:/@!?"), Array.from("#&+='()%*"), ["shift", "space", "delete", "done"]]
+    readonly property var names: ({shift: "ABC", space: "Spacja", "delete": "Usuń", done: "Gotowe"})
+    readonly property real keySize: Math.min(size * 1.9, height * 0.066)
 
     function widthOf(r) { return r === rows.length - 1 ? 10 / rows[r].length : 1 }  // w szerokościach klawisza
     function center(r, c) { return (c + 0.5 - rows[r].length / 2) * widthOf(r) }
@@ -34,7 +32,6 @@ FocusScope {
         if (key === "shift") shift = !shift
         else if (key === "space") text += " "
         else if (key === "delete") text = text.slice(0, -1)
-        else if (key === "cancel") canceled()
         else if (key === "done") done(text)
         else text += shift ? key.toUpperCase() : key
     }
@@ -43,6 +40,7 @@ FocusScope {
     Component.onDestruction: --Input.keyboards
     Keys.onPressed: (event) => {
         event.accepted = true  // nic nie wychodzi pod klawiaturę
+        if (AppState.touch) { if (Input.action(event) === "back") canceled(); return }
         if (event.nativeScanCode !== 0) {
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { done(text); return }
             if (event.key === Qt.Key_Backspace) { press("delete"); return }
@@ -64,7 +62,61 @@ FocusScope {
 
     Rectangle { anchors.fill: parent; color: Theme.background; opacity: 0.6 }
     MouseArea { anchors.fill: parent }
+    Loader {
+        focus: active
+        active: AppState.touch
+        width: parent.width
+        sourceComponent: Rectangle {
+            height: 80
+            color: Theme.surface
+            TouchBar.IconButton { id: close; x: 20; y: 16; icon: "close"; label: "Anuluj"; onPressed: board.canceled() }
+            Rectangle {
+                anchors.left: close.right
+                anchors.right: ok.left
+                anchors.margins: 12
+                y: 14
+                height: 52
+                radius: 8
+                color: Theme.background
+                border.color: Theme.focusRing
+                border.width: 2
+                TextInput {
+                    id: line
+                    objectName: "typedText"
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
+                    focus: true
+                    verticalAlignment: TextInput.AlignVCenter
+                    clip: true
+                    text: board.text
+                    onTextEdited: board.text = text
+                    onAccepted: board.done(text)
+                    echoMode: board.password ? TextInput.Password : TextInput.Normal
+                    inputMethodHints: Qt.ImhNoPredictiveText | (board.password ? Qt.ImhSensitiveData : 0)
+                    EnterKey.type: Qt.EnterKeyDone
+                    color: Theme.text
+                    font.family: Theme.bodyFont
+                    font.pixelSize: 20
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: board.title
+                }
+                Text {
+                    anchors.fill: line
+                    visible: line.text === "" && line.preeditText === ""
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    text: board.title
+                    color: Theme.textMuted
+                    font: line.font
+                    textFormat: Text.PlainText
+                }
+            }
+            ActionButton { id: ok; objectName: "typedDone"; anchors.right: parent.right; anchors.rightMargin: 20; y: 16; height: 48; size: 18; text: "GOTOWE"; onActivated: board.done(line.text) }
+        }
+    }
     Rectangle {
+        visible: !AppState.touch
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -74,7 +126,7 @@ FocusScope {
             id: panel
             anchors.horizontalCenter: parent.horizontalCenter
             y: board.size
-            width: AppState.touch ? board.keyWidth * 10 : board.keySize * 13
+            width: board.keySize * 13
             spacing: board.keySize * 0.12
             Text {
                 visible: text !== ""
@@ -120,7 +172,7 @@ FocusScope {
                             required property string modelData
                             readonly property bool focused: board.row === line.index && board.col === index
                             objectName: "key_" + modelData
-                            width: board.keyWidth * board.widthOf(line.index)
+                            width: board.keySize * board.widthOf(line.index)
                             height: board.keySize
                             Rectangle {
                                 anchors.fill: parent
@@ -147,7 +199,6 @@ FocusScope {
                 }
             }
             HintsBar {
-                visible: !AppState.touch
                 anchors.horizontalCenter: parent.horizontalCenter
                 textSize: board.size
                 hints: [{button: "A", label: "Wpisz"}, {button: "X", label: "Usuń"}, {button: "Y", label: "Spacja"}, {button: "LT", label: "Wielkie litery"},

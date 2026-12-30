@@ -4,6 +4,7 @@
 #include "es/cli/app/account_settings.hpp"
 #include "es/cli/app/achievements.hpp"
 #include "es/cli/app/collections.hpp"
+#include "es/cli/app/device_folders.hpp"
 #include "es/cli/app/enrollment.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/cli/infra/device_file.hpp"
@@ -13,6 +14,7 @@
 #include "es/crypto/hash.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/storage/system_cipher.hpp"
+#include "es/ui/android_bridge.hpp"
 #include "es/ui/library_model.hpp"
 #include "es/ui/problem_log.hpp"
 #include "es/update/self_update.hpp"
@@ -236,6 +238,7 @@ void ClientCore::closeLink() {
     art_busy_ = art_due_ = false;
     art_pauses_.clear();
     connected_ = pump_busy_ = poll_busy_ = false;
+    stale_pump_ = stale_media_ = false;
     steam_store_busy_ = false;
     prefs_next_.reset();
     vault_busy_ = false;
@@ -1011,6 +1014,7 @@ void ClientCore::publishSettings() {
     m.insert(QStringLiteral("seriesDesktop"), get("look.series_desktop", "picture"));
     m.insert(QStringLiteral("seriesTv"), get("look.series_tv", "picture"));
     m.insert(QStringLiteral("scrollSpeed"), get("look.scroll_speed", "normal"));
+    m.insert(QStringLiteral("touchView"), get("look.touch_view", "board"));
     m.insert(QStringLiteral("deck"), get("deck.enabled", "0"));
     m.insert(QStringLiteral("deckTold"), get("deck.told", "0"));
     m.insert(QStringLiteral("deckLayout"), get("deck.layout", ""));
@@ -1591,7 +1595,7 @@ bool valid_json_setting(const std::string& k, const std::string& v) {
 }
 
 bool valid_setting(const std::string& k, const std::string& v) {
-    static const std::array<std::pair<const char*, std::array<std::string_view, 6>>, 14> kAllowed{{
+    static const std::array<std::pair<const char*, std::array<std::string_view, 6>>, 15> kAllowed{{
         {"profile", {"desktop", "tv", "desktop"}},
         {"updates.check_interval", {"daily", "weekly", "daily"}},
         {"updates.apply_policy", {"ask", "auto", "ask"}},
@@ -1602,6 +1606,7 @@ bool valid_setting(const std::string& k, const std::string& v) {
         {"look.series_desktop", {"picture", "logo", "picture"}},
         {"look.series_tv", {"picture", "logo", "picture"}},
         {"look.scroll_speed", {"slow", "normal", "fast"}},
+        {"look.touch_view", {"board", "tv", "board"}},  // tylko na tym urządzeniu
         {"library.show", {"all", "installed", "missing", "played", "unplayed"}},
         {"library.sort", {"title", "new", "old", "recent", "time", "size"}},
         {"achievements.hardcore", {"0", "1", "0"}},
@@ -1655,8 +1660,14 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
         return;
     }
     std::string v = utf8(value);
-    const bool folder = k == app::kGamesDirKey || k == app::kRomsDirKey;
-    if (folder && v != (k == app::kGamesDirKey ? "games" : "roms")) {  // domyślny leży w folderze programu
+    if (k == app::kRomsDirKey && v == "roms") {
+        v = app::default_roms_dir();
+    }
+    const bool emulator = k == app::kRetroArchDirKey || k == app::kPs2DirKey;
+    const bool folder = emulator || k == app::kGamesDirKey || k == app::kRomsDirKey;
+    if (folder &&
+        v != (k == app::kGamesDirKey ? "games"
+                                     : app::default_roms_dir())) {  // domyślny leży w folderze programu
         const auto dir = infra::ClientRoot::check(common::path_of(v));
         if (!dir) {
             publishFolders(QStringLiteral("Tego folderu nie da się użyć: ") + qs(dir.error().message), true);
@@ -1683,8 +1694,9 @@ void ClientCore::setSetting(const QString& key, const QString& value) {
         publishSettings();
         if (folder) {
             publishInstalled();
-            publishFolders(QStringLiteral(
-                "Zapisane. Nowe gry trafią tutaj. Dotychczasowe gry i zapisy zostają tam, gdzie były."));
+            publishFolders(emulator ? QStringLiteral("Zapisane.")
+                                    : QStringLiteral("Zapisane. Nowe gry trafią tutaj. Dotychczasowe gry i "
+                                                     "zapisy zostają tam, gdzie były."));
         }
         if (k == "deck.enabled" && !online_) {
             publishLibrary(true);  // Deck potrzebuje całej biblioteki
@@ -1767,7 +1779,8 @@ void ClientCore::publishFolders(const QString& message, bool failed) {
         return;
     }
     QVariantMap m{{QStringLiteral("message"), message}, {QStringLiteral("failed"), failed}};
-    for (const auto& [key, fallback] : {std::pair{app::kGamesDirKey, "games"}, {app::kRomsDirKey, "roms"}}) {
+    for (const auto& [key, fallback] : {std::pair<const char*, std::string>{app::kGamesDirKey, "games"},
+                                        {app::kRomsDirKey, app::default_roms_dir()}}) {
         const std::string set = installer_->base_dir(key, fallback);
         const fs::path dir = app::under(client_root_->root, set).lexically_normal().make_preferred();
         const app::DiskPlace place = app::disk_place(dir);
@@ -1776,16 +1789,79 @@ void ClientCore::publishFolders(const QString& message, bool failed) {
                              {QStringLiteral("custom"), set != fallback},
                              {QStringLiteral("free"), place.free ? static_cast<double>(*place.free) : -1.0}});
     }
+    if (const QStringList roots = storage_roots(); !roots.isEmpty()) {
+        const fs::path storage = common::path_of(utf8(roots.front()));
+        std::error_code ec;
+        const fs::path retro = storage / "RetroArch";
+        const auto own = [&](const char* key, const std::function<fs::path()>& found) {
+            const std::string set = installer_->base_dir(key, "");
+            m.insert(QString::fromLatin1(key),
+                     QVariantMap{{QStringLiteral("path"), qs(set.empty() ? common::utf8_of(found()) : set)},
+                                 {QStringLiteral("custom"), false},
+                                 {QStringLiteral("free"), -1.0}});
+        };
+        own(app::kRetroArchDirKey, [&] { return fs::is_directory(retro, ec) ? retro : fs::path(); });
+        own(app::kPs2DirKey, [&] {
+            if (ps2_found_.empty() || !fs::is_directory(ps2_found_, ec)) {
+                const auto roms = installer_->base_dir(app::kRomsDirKey, app::default_roms_dir());
+                ps2_found_ =
+                    app::find_ps2_dir(storage, app::under(client_root_->root, roms).lexically_normal());
+            }
+            return ps2_found_;
+        });
+        m.insert(QStringLiteral("asked"), !installer_->base_dir(app::kFoldersAskedKey, "").empty());
+        folders_shown_ = m;
+    }
     emit foldersLoaded(m);
 }
 
+void ClientCore::confirmFolders() {
+    if (!db_) {
+        return;
+    }
+    bool saved = true;
+    for (const char* key : {app::kRetroArchDirKey, app::kPs2DirKey}) {
+        const std::string path =
+            utf8(folders_shown_.value(QString::fromLatin1(key)).toMap()["path"].toString());
+        saved = saved && (path.empty() || app::save_setting(*db_, key, path));
+    }
+    if (!saved || !app::save_setting(*db_, app::kFoldersAskedKey, "1")) {
+        emit jobFinished(false, QStringLiteral("Nie udało się zapisać folderów. Spróbuj jeszcze raz."));
+        return;
+    }
+    publishFolders();
+}
+
 void ClientCore::connectNow() {
-    reconnect_ = reconnect_base_;
-    next_connect_ = {};
     if (session_) {
         emit jobFinished(true, QStringLiteral("Łączę się z serwerem…"));
     }
-    pumpEvents();
+    wake();
+}
+
+void ClientCore::wake() {
+    // W tle i w uśpieniu system odcina sieć: tamte nieudane próby nie mogą opóźniać następnej.
+    reconnect_ = reconnect_base_;
+    next_connect_ = {};
+    if (std::exchange(asleep_, false)) {
+        stale_pump_ = pump_busy_;
+        stale_media_ = media_busy_;
+    }
+    if (session_) {
+        session_->recheck();
+    }
+    if (connected_ && online_ && catch_up_) {
+        catchUp();
+    } else {
+        pumpEvents();
+    }
+    for (const auto slice : std::exchange(asleep_slices_, {})) {
+        (this->*slice)();
+    }
+}
+
+void ClientCore::sleep() {
+    asleep_ = true;
 }
 
 void ClientCore::checkProgram(bool force) {
@@ -2351,6 +2427,9 @@ void ClientCore::planMedia(bool first) {
         },
         [this, first](Plan plan) {
             media_busy_ = false;
+            if (plan.items) {
+                stale_media_ = false;  // następne porcje zaczynają się już po powrocie na ekran
+            }
             media_resynced_ = media_resynced_ || plan.forgot;
             if (!plan.items) {
                 mediaOver(false, describe(plan.items.error()));
@@ -2424,9 +2503,15 @@ void ClientCore::mediaSlice() {
 void ClientCore::mediaStep(const app::ClientResult<app::MediaSync::Batch>& batch) {
     constexpr int kMaxRounds = 100;
     media_busy_ = false;
+    const bool stale = std::exchange(stale_media_, false) || asleep_;
     if (!batch) {
         media_changed_ = true;  // błąd raportu mógł nastąpić już po zatwierdzeniu powiązań
-        mediaOver(false, describe(batch.error()));
+        catch_up_ = catch_up_ || batch.error().code == app::ClientErrc::network;
+        const bool cut = stale && batch.error().code == app::ClientErrc::network;
+        mediaOver(false, describe(batch.error()), cut);
+        if (cut && !asleep_ && online_ && connected_) {
+            syncMedia();  // sieć wróciła wcześniej niż błąd z czasu uśpienia
+        }
         return;
     }
     media_pos_ += batch->done;
@@ -2931,7 +3016,12 @@ void ClientCore::setOnline(bool online) {
 }
 
 void ClientCore::pumpEvents() {
-    if (!link_ || playing_ || pump_busy_ ||
+    const auto now = std::chrono::steady_clock::now();
+    if (std::exchange(pumped_at_, now) + std::chrono::seconds(30) < now) {
+        reconnect_ = reconnect_base_;
+        next_connect_ = {};
+    }
+    if (!link_ || playing_ || pump_busy_ || (asleep_ && !playerJob()) ||
         (!connected_ && std::chrono::steady_clock::now() < next_connect_)) {
         return;
     }
@@ -2943,12 +3033,8 @@ ClientCore::Pumped ClientCore::pump(Link& l) {
     Pumped p;
     if (!l.events) {
         const auto& id = l.session->identity();
-        std::vector<net::Endpoint> eps;
-        for (const auto& e : id.endpoints) {
-            eps.push_back({e.host, e.port, e.ca});
-        }
         const auto token = l.session->access_token();
-        auto ev = std::make_unique<net::EventsClient>(std::move(eps), id.spki_sha256, id.host);
+        auto ev = std::make_unique<net::EventsClient>(l.session->endpoints(), id.spki_sha256, id.host);
         p.failed = true;
         p.unreachable = !token && token.error().code == app::ClientErrc::network;
         if (token) {
@@ -2988,12 +3074,19 @@ ClientCore::Pumped ClientCore::pump(Link& l) {
 
 void ClientCore::pumped(const Pumped& p) {
     pump_busy_ = false;
+    if (std::exchange(stale_pump_, false) && p.failed) {
+        catch_up_ = true;
+        pumpEvents();
+        return;
+    }
     if (p.failed) {
         next_connect_ = std::chrono::steady_clock::now() + reconnect_;
         reconnect_ = std::min<std::chrono::milliseconds>(reconnect_ * 2, kReconnectMax);
         if (p.unreachable) {
             catch_up_ = true;
-            setOnline(false);
+            if (!asleep_) {
+                setOnline(false);
+            }
         }
         return;
     }
@@ -3001,6 +3094,9 @@ void ClientCore::pumped(const Pumped& p) {
         connected_ = true;
         reconnect_ = reconnect_base_;
         next_connect_ = std::chrono::steady_clock::now() + reconnect_base_;
+        if (session_) {
+            session_->recheck();
+        }
         setOnline(true);
         if (catch_up_ && online_) {
             catchUp();
@@ -3573,6 +3669,12 @@ void ClientCore::startJob(Job job) {
 }
 
 bool ClientCore::resting(void (ClientCore::*slice)()) {
+    if (asleep_) {
+        if (std::ranges::find(asleep_slices_, slice) == asleep_slices_.end()) {
+            asleep_slices_.push_back(slice);
+        }
+        return true;
+    }
     if (playing_) {
         job_queue_.emplace_back([this, slice] { (this->*slice)(); });
     }

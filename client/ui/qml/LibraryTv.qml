@@ -17,6 +17,9 @@ FocusScope {
     readonly property alias flow: flow
     property int systemIndex: 0
     property bool filterOpen: false
+    property bool searchOpen: false  // lupa na pasku: od razu klawiatura
+    readonly property bool touch: AppState.touch  // telefon i tablet: pasek u góry, płaskie okładki, litery pod palcem
+    readonly property bool strip: touch && !AppState.padActive
     property string place: ""  // zaznaczona gra sprzed przeładowania listy
     property string filterFrom: ""  // zaznaczenie sprzed otwarcia filtrów
 
@@ -79,15 +82,19 @@ FocusScope {
         var row = AppState.library.rowOf(restoreKey)
         if (row >= 0)
             page.jumpTo(row)
+        regroup()
         ready = true
         flow.forceActiveFocus()
     }
 
     // Bieżąca gra (wiersz chwilowo pusty przy zmianie filtra = null).
+    property var groups: []
+    function regroup() { groups = strip ? AppState.library.groups() : [] }
+    onStripChanged: regroup()
     property int revision: 0  // nowa lista o tej samej liczbie pozycji: indeks i `count` się nie zmieniają
     Connections {
         target: AppState.library
-        function onModelReset() { ++page.revision }
+        function onModelReset() { ++page.revision; page.regroup() }
         function onDataChanged() { ++page.revision }
         // Lista zmieniona w tle (8-25): zaznaczona zostaje ta sama gra.
         function onModelAboutToBeReset() { page.place = AppState.library.keyAt(flow.currentIndex) }
@@ -112,6 +119,12 @@ FocusScope {
             settled = current
         settle.restart()
     }
+    // Tablet: dwie linie opisu pod tytułem. Dane daje to samo zapytanie, co strona gry.
+    readonly property bool described: touch && Math.min(width, height) >= 600 && !wide
+    readonly property string about: described && settled && AppState.game.gameId === settled.gameId && AppState.game.description ? AppState.game.description.replace(/\s+/g, " ") : ""
+    onSettledChanged: if (described) ask.restart()
+    Timer { id: ask; interval: 400; onTriggered: if (page.settled && !page.settled.group && AppState.game.gameId !== page.settled.gameId
+                                                      && (AppState.phase === "ready" || page.settled.status === "ready")) AppState.openGame(page.settled.gameId) }
     Timer { id: settle; interval: 350; onTriggered: page.settled = page.current }
     readonly property string heroUrl: settled && settled.hero ? settled.hero : ""
 
@@ -161,8 +174,8 @@ FocusScope {
         anchors.fill: parent
         anchors.leftMargin: parent.width * 0.05
         anchors.rightMargin: parent.width * 0.05
-        anchors.topMargin: parent.height * 0.05
-        anchors.bottomMargin: parent.height * 0.05
+        anchors.topMargin: page.touch ? 0 : parent.height * 0.05
+        anchors.bottomMargin: page.touch ? 6 : parent.height * 0.05
 
         Image {
             id: logo
@@ -175,7 +188,7 @@ FocusScope {
             width: parent.width * 0.26 * factor
             height: parent.height * 0.2 * factor
             source: page.settled && !page.settled.group && page.settled.logo ? page.settled.logo : ""  // logo serii jest na kafelku
-            visible: status === Image.Ready
+            visible: status === Image.Ready && !page.touch
             fillMode: Image.PreserveAspectFit
             horizontalAlignment: Image.AlignLeft
             verticalAlignment: Image.AlignTop
@@ -189,7 +202,12 @@ FocusScope {
             style: Text.Outline
             styleColor: Theme.background
             anchors.top: parent.top
+            anchors.topMargin: page.touch ? bar.height : 0
             anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(implicitWidth, parent.width)
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
+            z: 200
             visible: AppState.phase === "offline"
             text: "Brak połączenia z serwerem. Widać tylko zainstalowane gry." + (AppState.notice.length > 0 ? " " + AppState.notice : "")
             color: Theme.text
@@ -204,10 +222,15 @@ FocusScope {
             // Cover flow nisko, tuż nad tytułem i podpowiedziami (5c-19); góra ekranu dla tła i logo.
             anchors.bottom: info.top
             anchors.bottomMargin: 8 * page.u
-            width: parent.width
-            height: parent.height * 0.56
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: page.touch ? page.width : parent.width
+            height: page.touch ? Math.max(80, info.y - bar.height - anchors.bottomMargin) : parent.height * 0.56
             model: AppState.library
-            pathItemCount: page.wide ? 5 : 7
+            // Dotyk: tyle okładek, żeby rząd sięgał poza oba brzegi.
+            readonly property real tile: coverHeight * (page.wide ? 20 / 9 : 0.75)
+            readonly property real coverHeight: page.touch ? Math.min(height * 0.92, width * (page.wide ? 0.32 : 0.86))
+                                                           : height * (page.wide ? 0.62 : 0.68)
+            pathItemCount: page.touch ? 2 * Math.ceil(width / 2 / (tile * 0.83 + 12)) + 3 : page.wide ? 5 : 7
             preferredHighlightBegin: 0.5
             preferredHighlightEnd: 0.5
             highlightRangeMode: PathView.StrictlyEnforceRange
@@ -215,7 +238,10 @@ FocusScope {
             interactive: AppState.pointer
             dragMargin: height  // przesuwanie działa też w przerwach między okładkami
 
-            path: FlowPath {
+            path: page.touch ? flat : deep
+            FlatPath { id: flat; w: flow.width; h: flow.height; item: flow.tile; space: 12 + flow.tile * 0.03; count: Math.max(3, Math.min(flow.pathItemCount, flow.count)) }
+            FlowPath {
+                id: deep
                 w: flow.width; h: flow.height
                 gap: page.wide ? 0.31 : 0.08
                 before: page.wide ? 0.3 : 0.42
@@ -235,16 +261,17 @@ FocusScope {
                 required property string logo
                 required property string status
                 required property string platformLogo
-                height: flow.height
-                coverHeight: flow.height * (page.wide ? 0.62 : 0.68)
+                flat: page.touch
+                height: page.touch ? coverHeight : flow.height
+                coverHeight: flow.coverHeight
                 width: coverHeight * (wide ? 20 / 9 : 0.75)
                 moving: flow.moving
-                mirrored: cover !== ""
+                mirrored: cover !== "" && !page.touch
                 gap: 6 * page.u
-                // Sąsiad najpierw wchodzi na środek, środkowy się otwiera.
+                // Każda widoczna okładka otwiera się od pierwszego dotknięcia.
                 TapHandler {
                     enabled: AppState.pointer
-                    onTapped: { flow.forceActiveFocus(); if (slot.PathView.isCurrentItem) page.open(); else flow.currentIndex = slot.index }
+                    onTapped: { flow.forceActiveFocus(); page.jumpTo(slot.index); page.open() }
                 }
                 SeriesTile {
                     visible: slot.wide
@@ -275,10 +302,10 @@ FocusScope {
 
         Column {
             id: info
-            anchors.bottom: hints.top
-            anchors.bottomMargin: 28 * page.u
+            anchors.bottom: page.strip ? letters.top : hints.top
+            anchors.bottomMargin: page.touch ? 4 : 28 * page.u
             anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 10 * page.u
+            spacing: (page.touch ? 2 : 10) * page.u
             readonly property var game: page.current
             Text {
                 objectName: "crumbs"
@@ -286,7 +313,7 @@ FocusScope {
                 width: safe.width
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideLeft
-                visible: text !== ""
+                visible: text !== "" && (!page.touch || bar.cramped)  // tytuł nie mieści się na pasku telefonu w pionie
                 text: AppState.navigation.place + (AppState.library.crumbs !== "" ? " › " + AppState.library.crumbs : "")
                 color: Theme.accentPixel
                 font.family: Theme.bodyFont
@@ -319,6 +346,23 @@ FocusScope {
                 font.pixelSize: page.bodySize
                 textFormat: Text.PlainText
             }
+            Text {
+                objectName: "focusedAbout"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: page.described && parent.game !== null
+                width: Math.min(safe.width, 760)
+                height: aboutLine.height * 2 + 4  // stałe miejsce: okładki nie skaczą, gdy opis dojdzie
+                text: page.about
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
+                color: Theme.text
+                font.family: Theme.bodyFont
+                font.pixelSize: 16
+                textFormat: Text.PlainText
+                FontMetrics { id: aboutLine; font.family: Theme.bodyFont; font.pixelSize: 16 }
+            }
         }
 
         EmptyLibrary {
@@ -331,6 +375,7 @@ FocusScope {
 
         HintsBar {
             id: hints
+            visible: !page.strip
             anchors.bottom: parent.bottom
             anchors.horizontalCenter: parent.horizontalCenter
             textSize: page.bodySize
@@ -340,6 +385,32 @@ FocusScope {
                     Input.queueHint, {button: "START", label: "Ustawienia"},
                     {button: "B", label: AppState.library.crumbs !== "" ? "Poziom wyżej" : "Menu"}]
         }
+        LetterStrip {
+            id: letters
+            objectName: "letters"
+            anchors.bottom: parent.bottom
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(parent.width, groups.length * 56)
+            groups: page.groups
+            row: flow.currentIndex
+            onPicked: (row) => page.jumpTo(row)
+        }
+    }
+
+    TouchBar {
+        id: bar
+        objectName: "touchBar"
+        elsewhere: true
+        visible: page.touch
+        width: parent.width
+        title: AppState.library.crumbs !== "" ? AppState.library.crumbs : AppState.navigation.place
+        note: AppState.library.count > 0 ? "" + AppState.library.count : ""
+        buttons: (Math.min(page.width, page.height) < 600 ? [] : [{button: "", icon: "grid", label: "Lista i siatka"}]).concat([{button: "", icon: "search", label: "Szukaj"}, {button: "X", icon: "filter", label: "Filtry", badge: AppState.library.activeFilters},
+                  {button: "Y", icon: "queue", label: "Pobieranie", badge: AppState.queue.length}, {button: "START", icon: "settings", label: "Ustawienia"}])
+        onPressed: (icon) => {
+            if (icon === "grid") { AppState.setSetting("look.touch_view", "board"); return }
+            page.filterFrom = page.currentKey; page.searchOpen = true; page.filterOpen = true
+        }
     }
 
     Loader {
@@ -348,7 +419,8 @@ FocusScope {
         focus: active
         sourceComponent: LibraryFilter {
             size: page.bodySize * 1.25
-            onDismissed: page.filterOpen = false
+            searching: page.searchOpen
+            onDismissed: { page.filterOpen = false; page.searchOpen = false }
         }
         onLoaded: item.forceActiveFocus()
         onActiveChanged: if (!active) { page.jumpTo(Math.max(0, AppState.library.rowOf(page.filterFrom))); flow.forceActiveFocus() }

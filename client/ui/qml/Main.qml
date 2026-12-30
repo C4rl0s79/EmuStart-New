@@ -13,6 +13,9 @@ Window {
     property bool exitOpen: false
     property bool queueOpen: false  // kolejka pobierania w TV (Y); na pulpicie otwiera ją LibraryDesktop
     property bool updateOpen: false
+    property string detailsOption: ""  // okno strony gry otwarte od razu (menu przytrzymanej gry)
+    readonly property bool tablet: AppState.touch && Math.min(width, height) >= 600  // jak w ustawieniach Androida: krótszy bok
+    Binding { target: AppState; property: "board"; value: root.tablet && AppState.settings.touchView !== "tv" }
     property string offeredVersion  // propozycja nowej wersji programu raz na uruchomienie, tylko w bibliotece
     readonly property bool offerUpdate: AppState.newVersion !== "" && AppState.newVersion !== offeredVersion && active
                                         && AppState.phase === "ready" && details === null && !settingsOpen && !exitOpen && !queueOpen
@@ -117,7 +120,7 @@ Window {
         if (gameMenu.active && gameMenu.item) gameMenu.item.forceActiveFocus()
         else if (approval.visible) approval.forceActiveFocus()
         else {
-            var open = [saveConflictDialog, updateDialog, exitDialog, queueDialog].filter(function (d) { return d.active && d.item })
+            var open = [saveConflictDialog, storageDialog, folderSetup, updateDialog, exitDialog, queueDialog].filter(function (d) { return d.active && d.item })
             if (open.length > 0) open[0].item.forceActiveFocus()
             else screen.forceActiveFocus()
         }
@@ -129,7 +132,7 @@ Window {
         objectName: "screen"
         anchors.fill: parent
         focus: true
-        enabled: !approval.visible && !root.exitOpen && !root.updateOpen && !root.queueOpen && AppState.gameMenu === ""
+        enabled: !approval.visible && !root.exitOpen && !root.updateOpen && !AppState.storageAsk && !AppState.foldersAsk && !root.queueOpen && AppState.gameMenu === ""
                  && !AppState.saveConflict.gameId
         sourceComponent: AppState.phase === "loading" ? loadingPage
                        : AppState.phase === "failed" ? failedPage
@@ -138,6 +141,7 @@ Window {
                        : root.settingsOpen ? settingsPage
                        : root.details !== null ? detailsPage
                        : !AppState.tv ? desktopPage
+                       : AppState.board ? tabletPage
                        : AppState.navigation.depth < 2 ? platformsPage : tvPage
         // Start / F10 z biblioteki otwiera ustawienia (klawisz, którego ekran nie obsłużył).
         Keys.onPressed: (event) => {
@@ -157,11 +161,13 @@ Window {
         objectName: "tvJob"
         readonly property real u: Theme.tvScale(root.width, root.height)
         readonly property bool onScreen: AppState.tv && (AppState.phase === "ready" || AppState.phase === "offline")
-                                         && (root.settingsOpen || root.details === null)
+                                         && (root.settingsOpen || root.details === null && !AppState.board)  // tablet ma postęp w panelu
         visible: onScreen && (AppState.jobActive || tvJobBar.animating || (AppState.jobMessage.length > 0 && messageTime.running))
         anchors.right: parent.right
-        anchors.rightMargin: root.width * 0.05
-        y: root.height * 0.05 + (AppState.phase === "offline" ? 48 * u : 0)  // pod informacją o braku połączenia
+        // Dotyk: w górnym pasku obok przycisków, a na wąskim ekranie pod nim.
+        readonly property bool inBar: AppState.touch && root.width >= 600
+        anchors.rightMargin: inBar && !root.settingsOpen ? (root.tablet ? 312 : 256) : AppState.touch ? 20 : root.width * 0.05
+        y: inBar ? 8 : AppState.touch ? 68 : root.height * 0.05 + (AppState.phase === "offline" ? 48 * u : 0)  // pod informacją o braku połączenia
         width: root.width * 0.33
         height: tvJobBar.implicitHeight + 28 * u
         radius: 12 * u
@@ -232,6 +238,40 @@ Window {
             onCanceled: root.updateOpen = false
         }
         onLoaded: { root.offeredVersion = AppState.newVersion; Qt.callLater(function () { root.focusDialog(item) }) }
+        onActiveChanged: if (!active) root.focusTop()
+    }
+
+    // Telefon i tablet: pierwsza gra potrzebuje zgody systemu na wspólny folder.
+    Loader {
+        id: storageDialog
+        objectName: "storageDialog"
+        anchors.fill: parent
+        active: AppState.storageAsk
+        sourceComponent: OptionsDialog {
+            size: AppState.tv ? Theme.tvText * Theme.tvScale(root.width, root.height) : 18
+            title: "Zgoda na zapisywanie gier"
+            note: "EmuStart zapisuje gry w folderze, z którego czytają je emulatory. System wymaga na to Twojej zgody. "
+                  + "Na następnym ekranie włącz dostęp do plików dla EmuStart New i wróć tutaj. Gra zainstaluje się sama."
+            allowEmpty: true
+            confirmText: "PRZEJDŹ DO USTAWIEŃ"
+            onConfirmed: AppState.answerStorage(true)
+            onCanceled: AppState.answerStorage(false)
+        }
+        onLoaded: Qt.callLater(function () { root.focusDialog(item) })
+        onActiveChanged: if (!active) root.focusTop()
+    }
+
+    Loader {
+        id: folderSetup
+        objectName: "folderSetup"
+        anchors.fill: parent
+        active: AppState.foldersAsk
+        sourceComponent: FolderSetup {
+            size: AppState.tv ? Theme.tvText * Theme.tvScale(root.width, root.height) : 18
+            onConfirmed: AppState.answerFolders(true)
+            onCanceled: AppState.answerFolders(false)
+        }
+        onLoaded: root.focusTop()
         onActiveChanged: if (!active) root.focusTop()
     }
 
@@ -320,6 +360,13 @@ Window {
                 textFormat: Text.PlainText
             }
         }
+    }
+
+    // Dotknięcie ekranu chowa podpowiedzi pada; samo zdarzenie idzie dalej.
+    Item {
+        anchors.fill: parent
+        z: 100
+        PointHandler { enabled: AppState.touch; onActiveChanged: if (active) AppState.padActive = false }
     }
 
     // Nad wszystkim: zgłoszenia nowych urządzeń dla konta admin.
@@ -423,6 +470,17 @@ Window {
         }
     }
     Component {
+        id: tabletPage
+        LibraryTablet {
+            restoreKey: root.lastKey
+            onCurrentKeyChanged: if (ready && currentKey !== "") root.lastKey = currentKey
+            onSettingsRequested: { root.settingsSection = ""; root.settingsOpen = true }
+            onQueueRequested: root.queueOpen = true
+            onExitRequested: root.exitOpen = true
+            onOpened: (game, option) => { root.detailsOption = option; root.details = game; AppState.openGame(game.gameId) }
+        }
+    }
+    Component {
         id: tvPage
         LibraryTv {
             restoreKey: root.lastKey
@@ -448,6 +506,7 @@ Window {
         GameDetails {
             game: root.details
             view: AppState.game
+            Component.onCompleted: if (root.detailsOption !== "") { var o = root.detailsOption; root.detailsOption = ""; Qt.callLater(runOption, o) }
             jobActive: AppState.jobActive && !AppState.jobBackground
                        && (AppState.jobGame === "" || AppState.jobGame === root.details.gameId)
             onClosed: root.details = null

@@ -36,6 +36,8 @@ constexpr const char* kScanner = "io/github/c4rl0s79/emustartnew/Scanner";
 constexpr const char* kDecoder = "io/github/c4rl0s79/emustartnew/Decoder";
 constexpr const char* kVault = "io/github/c4rl0s79/emustartnew/Vault";
 
+constexpr const char* kStorage = "io/github/c4rl0s79/emustartnew/Storage";
+constexpr const char* kDownload = "io/github/c4rl0s79/emustartnew/DownloadService";
 constexpr const char* kActivity = "io/github/c4rl0s79/emustartnew/MainActivity";
 
 std::mutex g_mutex;
@@ -201,6 +203,36 @@ void scan_code(std::function<void(const QString& text, bool failed)> done) {
     }
 }
 
+QString shared_games_dir() {
+    const QString root = QJniObject::callStaticObjectMethod<jstring>(kStorage, "folder").toString();
+    return root.isEmpty() ? QString() : root + QStringLiteral("/EmuStartNew");
+}
+
+bool storage_allowed() {
+    return QJniObject::callStaticMethod<jboolean>(kStorage, "allowed") == JNI_TRUE;
+}
+
+QStringList storage_roots() {
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    return QJniObject::callStaticObjectMethod(
+               kStorage, "roots", "(Landroid/content/Context;)Ljava/lang/String;", context.object<jobject>())
+        .toString()
+        .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+}
+
+void ask_storage() {
+    const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+    QJniObject::callStaticMethod<void>(kStorage, "ask", "(Landroid/app/Activity;)V",
+                                       activity.object<jobject>());
+}
+
+void show_download(const QString& title, int percent) {
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    QJniObject::callStaticMethod<void>(kDownload, "show", "(Landroid/content/Context;Ljava/lang/String;I)V",
+                                       context.object<jobject>(),
+                                       QJniObject::fromString(title).object<jstring>(), jint{percent});
+}
+
 void connect_vault() {
     storage::set_system_cipher(
         [](std::span<const std::uint8_t> b,
@@ -267,6 +299,22 @@ bool handheld() noexcept {
 QString device_model() {
     return {};
 }
+
+QString shared_games_dir() {
+    return {};
+}
+
+bool storage_allowed() {
+    return true;
+}
+
+QStringList storage_roots() {
+    return {};
+}
+
+void ask_storage() {}
+
+void show_download(const QString& /*title*/, int /*percent*/) {}
 
 // NOLINTNEXTLINE(performance-unnecessary-value-param): wersja dla Androida przejmuje `done`
 void scan_code(std::function<void(const QString& text, bool failed)> done) {

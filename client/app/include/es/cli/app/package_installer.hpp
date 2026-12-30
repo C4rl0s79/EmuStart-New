@@ -42,10 +42,13 @@ struct InstallOptions {
 // <root>.
 inline constexpr const char* kGamesDirKey = "dir.games";
 inline constexpr const char* kRomsDirKey = "dir.roms";
+// Folder gier z konsol bez ustawienia: `roms` obok programu, na Androidzie wspólna pamięć (przed startem
+// rdzenia).
+[[nodiscard]] std::string& default_roms_dir();
 
 // Dysk katalogu, który może jeszcze nie istnieć: wolne miejsce ma najbliższy istniejący katalog wyżej.
 struct DiskPlace {
-    std::string drive;  // np. "D:"
+    std::string drive;  // np. "D:"; pusty na Androidzie
     std::optional<std::uint64_t> free;
 };
 [[nodiscard]] DiskPlace disk_place(std::filesystem::path dir);

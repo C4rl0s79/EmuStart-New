@@ -18,9 +18,12 @@ QtObject {
     readonly property color focusRing: "#F98F06"
 
     readonly property real tvText: 18  // tekst w trybie TV przy 1080p (brand-guidelines §3), dalej razy `tvScale`
+    readonly property bool finger: AppState.touch && !AppState.padActive  // wybiera palec, nie pad: bez ramki zaznaczenia
+    // Najniższy wiersz listy opcji; przy dotyku i myszy w widoku TV ma wysokość pod palec.
+    function rowHeight(size) { return Math.max(size * 2.5, AppState.tv && AppState.pointer ? 48 : 0) }
     // Z mniejszego wymiaru: na ekranie 16:10 albo 3:2 sama wysokość dawała za duże litery (7-24).
-    // Ekran w ręku: litery od 14 jednostek w górę, bo sama wysokość telefonu dawałaby 7.
-    function tvScale(width, height) { return Math.max(AppState.touch ? 14 / tvText : 0, Math.min(width / 1920, height / 1080)) }
+    // Ekran w ręku: tekst 16 na telefonie i 18 na tablecie (krótszy bok od 600), bo sama wysokość telefonu dawałaby 7.
+    function tvScale(width, height) { return Math.max(!AppState.touch ? 0 : Math.min(width, height) >= 600 ? 1 : 16 / tvText, Math.min(width / 1920, height / 1080)) }
 
     readonly property string displayFont: bungee.status === FontLoader.Ready ? bungee.name : bodyFont
     readonly property string pixelFont: pixel.status === FontLoader.Ready ? pixel.name : bodyFont

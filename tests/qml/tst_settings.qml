@@ -542,6 +542,44 @@ Item {
             AppState.folders = {}
         }
 
+        // A2-3: foldery na telefonie; wybór zostaje w pamięci urządzenia.
+        Component { id: setupMaker; FolderSetup { width: 1280; height: 591; size: 22 } }
+        function test_device_folders() {
+            var root = "/storage/emulated/0"
+            var tree = {"": {path: "", parent: "", folders: [root, "/storage/AB12"]}}
+            tree[root] = {path: root, parent: "", folders: [root + "/Emu", root + "/RetroArch"]}
+            tree[root + "/Emu"] = {path: root + "/Emu", parent: root, folders: []}
+            var read = function (p) { var r = tree[p] || tree[""]; r.roots = [root, "/storage/AB12"]; return r }
+            AppState.folders = {asked: false, "dir.roms": {path: root + "/EmuStartNew/roms", custom: false, free: -1},
+                                "dir.retroarch": {path: root + "/RetroArch", custom: false, free: -1}, "dir.ps2": {path: "", custom: false, free: -1}}
+            var setup = createTemporaryObject(setupMaker, host, {read: read})
+            setup.forceActiveFocus()
+            var menu = findChild(setup, "folderSetupMenu")
+            compare(menu.items.map(function (i) { return i.value }), ["EmuStartNew/roms", "RetroArch", "nie znaleziono", undefined])
+            if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/foldery_telefon.png") }
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            var browser = findChild(setup, "folderBrowserLoader").item
+            verify(browser)
+            compare(browser.items.map(function (i) { return i.label }), ["Pamięć urządzenia", "Karta pamięci"])
+            keyClick(Qt.Key_Return)
+            compare(browser.items.map(function (i) { return i.label }), ["Użyj tego folderu", "Folder wyżej", "Emu", "RetroArch"])
+            if (Samples.shotDir() !== "") { wait(300); grabImage(host).save(Samples.shotDir() + "/foldery_wybor.png") }
+            browser.chosen(root + "/Emu")
+            compare(browser.note, "Pamięć urządzenia/Emu")
+            browser.chosen("^")
+            compare(browser.note, "Pamięć urządzenia")
+            browser.chosen(root + "/Emu")
+            keyClick(Qt.Key_Return)
+            compare(AppState.settings["dir.ps2"], root + "/Emu")
+            tryVerify(function () { return menu.activeFocus })
+            spy.target = setup; spy.signalName = "confirmed"; spy.clear()
+            menu.chosen("go")
+            compare(spy.count, 1)
+            AppState.folders = {}
+        }
+
         // Mysz nad wierszem zmienia tylko opis, Enter nadal działa na zaznaczony wiersz.
         function test_hover_describes_only() {
             var page = open("look")

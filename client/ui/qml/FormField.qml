@@ -82,6 +82,8 @@ FocusScope {
             echoMode: field.password ? TextInput.Password : TextInput.Normal
             selectByMouse: AppState.pointer
             clip: true
+            readOnly: AppState.touch  // pisze się w polu u góry ekranu, nad klawiaturą systemową
+            MouseArea { anchors.fill: parent; enabled: AppState.touch; onClicked: { input.forceActiveFocus(); field.openKeyboard() } }
         }
         Text {
             anchors.fill: input

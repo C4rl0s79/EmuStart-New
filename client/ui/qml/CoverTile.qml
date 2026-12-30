@@ -24,7 +24,7 @@ Rectangle {
     border.width: shown.visible ? 0 : frame
     readonly property Item shown: motion.ready ? motion : art
     readonly property bool logoShown: !named && platformArt.status === Image.Ready
-    readonly property real frame: focused ? Math.max(3, width * 0.025) : 1
+    readonly property real frame: focused ? Math.max(3, Math.min(width * 0.025, AppState.tv && AppState.touch ? 4 : width)) : 1
     scale: focused ? 1.06 : 1.0
     Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
 

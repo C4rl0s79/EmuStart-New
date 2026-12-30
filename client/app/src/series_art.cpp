@@ -77,7 +77,8 @@ ClientResult<void> SeriesArt::refresh(Session& session) {
 
 ClientResult<SeriesArt::Got> SeriesArt::fetch(Session& session, const api::SeriesArtItem& item,
                                               const Decode& decode) {
-    auto res = session.send(net::Request{http::verb::get, "/api/v1/series-art/" + item.id, {}, std::nullopt});
+    auto res = session.send(net::Request{http::verb::get, "/api/v1/series-art/" + item.id, {}, std::nullopt},
+                            Session::Busy::yield);
     if (!res) {
         return std::unexpected(std::move(res.error()));
     }

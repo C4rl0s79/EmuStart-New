@@ -1,8 +1,10 @@
 #include "es/ui/app_state.hpp"
 
+#include "es/cli/app/device_folders.hpp"
 #include "es/cli/app/enrollment.hpp"
 #include "es/cli/infra/pads.hpp"
 #include "es/common/diag.hpp"
+#include "es/common/path.hpp"
 #include "es/ui/android_bridge.hpp"
 #include "es/ui/problem_log.hpp"
 
@@ -115,6 +117,14 @@ AppState* AppState::create(QQmlEngine* /*qml*/, QJSEngine* /*js*/) {
     return s;
 }
 
+void AppState::setBoard(bool board) {
+    if (board != board_) {
+        board_ = board;
+        navigation_.setTree(!tv_ || board_);
+        emit boardChanged();
+    }
+}
+
 void AppState::setTouch(bool touch) {
     touch_ = touch;
     emit tvChanged();
@@ -134,7 +144,7 @@ void AppState::setTv(bool tv) {
         return;
     }
     tv_ = tv;
-    navigation_.setTree(!tv);
+    navigation_.setTree(!tv || board_);
     // TV: kursor ukryty, chyba że mysz się rusza; kliknięcie pada działa tylko na element z fokusem
     // (SPECIFICATION §11).
     if (QGuiApplication::instance() != nullptr) {
@@ -464,6 +474,7 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
         enroll_waiting_ = true;
         emit enrollingChanged();
     });
+    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &AppState::storageAnswered);
     connect(core_, &ClientCore::installMeasured, this, &AppState::setInstallCost);
     connect(core_, &ClientCore::gameLoaded, this, &AppState::takeGame);
     connect(core_, &ClientCore::gameFailed, this, &AppState::failGame);
@@ -563,6 +574,13 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
         traceUi();
     }
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &AppState::updateMotion);
+    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive) {
+            post([c = core_] { c->wake(); });
+        } else if (state == Qt::ApplicationSuspended && handheld()) {
+            post([c = core_] { c->sleep(); });
+        }
+    });
     autostart_.emplace(QCoreApplication::applicationFilePath().toStdWString());
     worker_.start();
     const QString r = QString::fromStdWString(root.wstring());
@@ -702,14 +720,99 @@ void AppState::openGame(const QString& gameId) {
 
 void AppState::install(const QString& gameId, const QStringList& languages, bool withExtras,
                        const QStringList& extrasSkipped, const QVariant& dlcs) {
+    if (!storage_allowed()) {
+        after_storage_ = [this, gameId, languages, withExtras, extrasSkipped, dlcs] {
+            install(gameId, languages, withExtras, extrasSkipped, dlcs);
+        };
+        storage_ask_ = true;
+        emit storageAskChanged();
+        return;
+    }
+    if (handheld() && !folders_ok_) {
+        after_folders_ = [this, gameId, languages, withExtras, extrasSkipped, dlcs] {
+            install(gameId, languages, withExtras, extrasSkipped, dlcs);
+        };
+        post([c = core_] { c->publishFolders(); });  // dalej w `setFolders`
+        return;
+    }
     post([c = core_, gameId, languages, withExtras, extrasSkipped, chosen = chosenDlcs(dlcs)] {
         c->install(gameId, languages, withExtras, extrasSkipped, chosen);
     });
 }
 
+void AppState::answerStorage(bool open) {
+    storage_ask_ = false;
+    emit storageAskChanged();
+    if (!open) {
+        after_storage_ = nullptr;
+        return;
+    }
+    ask_storage();
+}
+
+// Ustawienia systemu zasłaniają program; powrót do niego = gracz już zdecydował.
+void AppState::storageAnswered(Qt::ApplicationState state) {
+    if (state != Qt::ApplicationActive || storage_ask_ || !after_storage_) {
+        return;
+    }
+    const auto go = std::exchange(after_storage_, nullptr);
+    if (storage_allowed()) {
+        go();
+    } else {
+        setJobFinished(false, QStringLiteral("Bez zgody na dostęp do plików gra się nie zainstaluje."));
+    }
+}
+
+void AppState::showDownload() {
+    DownloadNotice now =
+        job_background_ ? download_notice(queue_, 0, 0) : download_notice(queue_, job_done_, job_total_);
+    if (now != download_) {
+        download_ = std::move(now);
+        show_download(download_.title, download_.percent);
+    }
+}
+
 void AppState::setFolders(const QVariantMap& folders) {
     folders_ = folders;
     emit foldersChanged();
+    if (!after_folders_ || folders_ask_) {
+        return;
+    }
+    if (folders_.value(QStringLiteral("asked")).toBool()) {
+        folders_ok_ = true;
+        std::exchange(after_folders_, nullptr)();
+    } else {
+        folders_ask_ = true;
+        emit foldersAskChanged();
+    }
+}
+
+void AppState::answerFolders(bool install) {
+    folders_ask_ = false;
+    emit foldersAskChanged();
+    if (install) {
+        post([c = core_] { c->confirmFolders(); });  // zapisane foldery wracają przez `setFolders`
+    } else {
+        after_folders_ = nullptr;
+    }
+}
+
+QVariantMap AppState::browseFolders(const QString& path) const {
+    const QStringList names = storage_roots();
+    std::vector<std::filesystem::path> roots;
+    roots.reserve(static_cast<std::size_t>(names.size()));
+    for (const QString& root : names) {
+        roots.push_back(common::path_of(root.toStdString()));
+    }
+    const auto list = cli::app::list_folders(roots, common::path_of(path.toStdString()));
+    QStringList folders;
+    for (const std::string& f : list.folders) {
+        folders.append(QString::fromStdString(f));
+    }
+    return {{QStringLiteral("path"), QString::fromStdString(list.path)},
+            {QStringLiteral("parent"), QString::fromStdString(list.parent)},
+            {QStringLiteral("folders"), folders},
+            {QStringLiteral("roots"), names}};
 }
 
 void AppState::openFolders() {
@@ -984,6 +1087,7 @@ void AppState::changeQueue(const QString& gameId, const QString& action) {
 
 void AppState::setQueue(const QVariantList& jobs) {
     queue_ = jobs;
+    showDownload();
     emit queueChanged();
 }
 
@@ -1115,6 +1219,7 @@ void AppState::setJobProgress(const QString& title, double done, double total, c
     job_done_ = done;
     job_total_ = total;
     job_unit_ = unit;
+    showDownload();
     if (!job_running_ || !message_clock_.isValid() || message_clock_.elapsed() >= 10'000) {
         job_message_.clear();  // w trakcie zadania: wynik krótkiego polecenia widać przez chwilę nad postępem
     }
@@ -1168,6 +1273,7 @@ void AppState::setSetting(const QString& key, const QString& value) {
             {QStringLiteral("look.series_tv"), QStringLiteral("seriesTv")},
             {QStringLiteral("look.art_size"), QStringLiteral("artSize")},
             {QStringLiteral("look.scroll_speed"), QStringLiteral("scrollSpeed")},
+            {QStringLiteral("look.touch_view"), QStringLiteral("touchView")},
             {QStringLiteral("deck.enabled"), QStringLiteral("deck")},
             {QStringLiteral("deck.layout"), QStringLiteral("deckLayout")},
             {QStringLiteral("deck.told"), QStringLiteral("deckTold")},

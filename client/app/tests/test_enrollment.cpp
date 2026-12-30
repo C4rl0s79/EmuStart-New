@@ -1,6 +1,11 @@
 // Rejestracja urządzenia i sesja klienta przeciw prawdziwemu es-server w procesie testu (ADR 0006, ADR 0014).
 #include "server_fixture.hpp"
 
+#include <algorithm>
+#include <atomic>
+#include <thread>
+#include <vector>
+
 using namespace es::cli;
 using namespace es_cli_test;
 
@@ -141,4 +146,60 @@ TEST_CASE("Klient: sesja odnawia token przed koncem godziny i po uniewaznieniu u
     const auto after = session.send({bhttp::verb::get, "/api/v1/library", {}, std::nullopt});
     REQUIRE_FALSE(after.has_value());
     CHECK(after.error().code == app::ClientErrc::rejected);
+}
+
+TEST_CASE("A2-4: odnowienie sesji przy zajetym serwerze powtarza sie najwyzej raz", "[client]") {
+    Fixture f({}, 600, true);
+    auto id = enrolled(f);
+    id.endpoints.front().port = f.server->bound().back().port();
+    app::Session busy(id);
+    const net::Request library{bhttp::verb::get, "/api/v1/library", {}, std::nullopt};
+    std::atomic<bool> full{false};
+    int most = 0;
+    {
+        std::vector<std::jthread>
+            crowd;  // licznik serwera żyje tyle, co otwarte połączenia, więc tłok jest równoległy
+        for (int t = 0; t < 3; ++t) {
+            crowd.emplace_back([&](const std::stop_token& stop) {
+                while (!stop.stop_requested()) {
+                    const auto res = busy.send(library, app::Session::Busy::yield);
+                    full = full || (res && res->result_int() == 429);
+                }
+            });
+        }
+        for (int i = 0; i < 40; ++i) {
+            int pauses = 0;
+            net::HttpsOptions http;
+            http.sleep = [&](std::chrono::milliseconds) { ++pauses; };
+            app::Session session(id, http);
+            static_cast<void>(session.access_token());
+            most = std::max(most, pauses);
+        }
+    }
+    CHECK(full);
+    CHECK(most == 1);
+}
+
+TEST_CASE("A2-1: zapytanie gracza czeka na wolne miejsce, gdy serwer ogranicza liczbe zapytan", "[client]") {
+    Fixture f({}, 600, true);
+    auto id = enrolled(f);
+    id.endpoints.front().port = f.server->bound().back().port();
+    app::Session session(id);  // prawdziwe czekanie: okno serwera trwa sekunde
+    const net::Request library{bhttp::verb::get, "/api/v1/library", {}, std::nullopt};
+
+    // Trzy polaczenia naraz, wiecej zapytan niz serwer przyjmuje na sekunde: jak czesci pliku gry.
+    std::atomic<int> refused{0};
+    {
+        std::vector<std::jthread> threads;
+        for (int t = 0; t < 3; ++t) {
+            threads.emplace_back([&] {
+                for (int i = 0; i < 20; ++i) {
+                    if (const auto res = session.send(library); !res || res->result_int() != 200) {
+                        ++refused;
+                    }
+                }
+            });
+        }
+    }
+    CHECK(refused == 0);
 }

@@ -8,17 +8,18 @@ Item {
     property real gap: 0           // odstęp odbicia od kafelka
     property bool moving: false    // karuzela się przewija: odbicie stoi
     property bool mirrored: true
+    property bool flat: false      // ekran dotykowy: sąsiedzi w osi środkowej okładki i wyraźniejsi
     default property alias content: holder.data
     readonly property real itemAngle: PathView.itemAngle ?? 0  // delegat usuwany: bez atrybutów ścieżki
     readonly property real itemScale: PathView.itemScale ?? 0
     z: PathView.itemZ ?? 0
-    opacity: PathView.isCurrentItem ? 1.0 : 0.7
+    opacity: PathView.isCurrentItem ? 1.0 : flat ? 0.85 : 0.7
 
     // Skala od dolnej krawędzi okładki: okładki stoją na jednej „podłodze”, odbicia pod nimi.
     transform: [
         Scale {
             origin.x: slot.width / 2
-            origin.y: slot.coverHeight
+            origin.y: slot.flat ? slot.coverHeight / 2 : slot.coverHeight
             xScale: slot.itemScale
             yScale: slot.itemScale
         },

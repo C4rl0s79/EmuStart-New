@@ -136,13 +136,18 @@ NetResult<void> EventsClient::connect(const std::string& access_token) {
                 result = fail(NetErrc::unreachable, "nie można ustalić adresu " + ep.host);
                 co_return;
             }
-            beast::get_lowest_layer(*s.ws).expires_after(s.options.connect_timeout);
+            // Jak w `HttpsClient`: martwy adres nie wstrzymuje następnego na cały limit.
+            constexpr std::chrono::milliseconds kConnect{3'000};
+            beast::get_lowest_layer(*s.ws).expires_after(s.endpoints.size() > 1
+                                                             ? std::min(s.options.connect_timeout, kConnect)
+                                                             : s.options.connect_timeout);
             auto [cec, conn] = co_await beast::get_lowest_layer(*s.ws).async_connect(results, kTuple);
             if (cec) {
                 result = fail(NetErrc::unreachable,
                               "połączenie z " + ep.host + ": " + es::common::error_text(cec));
                 co_return;
             }
+            beast::get_lowest_layer(*s.ws).expires_after(s.options.connect_timeout);
             auto [hec] = co_await s.ws->next_layer().async_handshake(ssl::stream_base::client, kTuple);
             if (hec) {
                 result = s.pin_failed
