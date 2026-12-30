@@ -3,6 +3,8 @@
 #include <QtGlobal>
 
 #ifdef Q_OS_ANDROID
+#include "es/cli/app/device_launch.hpp"
+#include "es/common/path.hpp"
 #include "es/imgdec/image_decoder.hpp"
 #include "es/storage/system_cipher.hpp"
 
@@ -38,6 +40,7 @@ constexpr const char* kVault = "io/github/c4rl0s79/emustartnew/Vault";
 
 constexpr const char* kStorage = "io/github/c4rl0s79/emustartnew/Storage";
 constexpr const char* kDownload = "io/github/c4rl0s79/emustartnew/DownloadService";
+constexpr const char* kEmulators = "io/github/c4rl0s79/emustartnew/Emulators";
 constexpr const char* kActivity = "io/github/c4rl0s79/emustartnew/MainActivity";
 
 std::mutex g_mutex;
@@ -243,6 +246,43 @@ void connect_vault() {
         [](std::span<const std::uint8_t> b, std::string_view context) { return vault("open", b, context); });
 }
 
+void connect_emulators() {
+    auto& system = cli::app::device_emulators();
+    system.find = [](const std::string& family) {
+        QJniEnvironment env;
+        const QJniObject context = QNativeInterface::QAndroidApplication::context();
+        const QJniObject name = QJniObject::callStaticObjectMethod(
+            kEmulators, "find", "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+            context.object<jobject>(),
+            QJniObject::fromString(QString::fromStdString(family)).object<jstring>());
+        return env.checkAndClearExceptions() ? std::string() : name.toString().toStdString();
+    };
+    system.play = [](const cli::app::DeviceGame& game) -> std::expected<void, std::string> {
+        QJniEnvironment env;
+        const auto text = [](const std::string& s) {
+            return QJniObject::fromString(QString::fromStdString(s));
+        };
+        const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+        const QJniObject family = text(game.family);
+        const QJniObject core = text(game.core);
+        const QJniObject rom = text(common::utf8_of(game.rom));
+        const QJniObject config = text(common::utf8_of(game.config));
+        const QJniObject problem = QJniObject::callStaticObjectMethod(
+            kEmulators, "play",
+            "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)"
+            "Ljava/lang/String;",
+            activity.object<jobject>(), family.object<jstring>(), core.object<jstring>(),
+            rom.object<jstring>(), config.object<jstring>());
+        if (env.checkAndClearExceptions() || !problem.isValid()) {
+            return std::unexpected("system nie otworzył emulatora");
+        }
+        if (const std::string why = problem.toString().toStdString(); !why.empty()) {
+            return std::unexpected(why);
+        }
+        return {};
+    };
+}
+
 void connect_decoder() {
     imgdec::set_isolated_process([](int input, int output, const std::vector<std::string>& args,
                                     std::chrono::milliseconds timeout) -> std::function<void()> {
@@ -322,6 +362,8 @@ void scan_code(std::function<void(const QString& text, bool failed)> done) {
 }
 
 void connect_vault() {}
+
+void connect_emulators() {}
 
 void connect_decoder() {}
 

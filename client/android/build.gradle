@@ -43,8 +43,9 @@ android {
      *******************************************************/
 
     namespace androidPackageName
-    compileSdkVersion androidCompileSdkVersion
-    buildToolsVersion androidBuildToolsVersion
+    // Na stałe: Qt wpisuje tu najnowszą platformę z komputera, a nowszych ta wersja Gradle nie rozumie.
+    compileSdkVersion 36
+    buildToolsVersion "36.0.0"
     ndkVersion androidNdkVersion
 
     // Extract native libraries from the APK

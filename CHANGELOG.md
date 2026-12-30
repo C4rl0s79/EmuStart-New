@@ -5,6 +5,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: A3-1 — uruchamianie gier na Androidzie
+
+- „GRAJ” otwiera pobraną grę w emulatorze zainstalowanym w systemie: gry z PS2 w ArmSX2, pozostałe w RetroArch z rdzeniem podanym przez serwer. Gdy na komputerze gra ma osobny emulator, telefon bierze pierwszy rdzeń RetroArch z listy tej gry.
+- RetroArch dostaje plik ustawień gracza z EmuStart, który dołącza jego własny plik. Własny plik RetroArch zostaje bez zmian, a po zamknięciu gry wraca EmuStart.
+- Plik ustawień gracza, którego nie da się odczytać, zostaje bez zmian, a program podaje błąd.
+- Czas gry liczy się do powrotu do programu. Gdy RetroArch wraca od razu, program podaje nazwę rdzenia do pobrania w RetroArch.
+- Brak emulatora albo system bez emulatora na Androidzie daje komunikat, co zrobić.
+- Później: wspólne zapisy z komputerem, osiągnięcia, archiwa z kilkoma plikami, pozostałe emulatory. Zapisy zostają na razie w folderach emulatora.
+
+Zakres systemowy: jedno miejsce startu gry z konsoli (`Launcher::play_rom`); Windows bez zmian.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/launcher.py`, `emustart/emustart/config.py`.
+- przeniesione: sposób otwierania RetroArch i ArmSX2, plik gracza z dołączonym plikiem RetroArch, zamykanie RetroArch po grze, wykrywanie braku rdzenia, nazwa rdzenia N64.
+- pominięte: ustawienia pada i zapis stanu przy wyjściu (razem z zapisami), pozostałe emulatory, wymiana ustawień z serwerem.
+U innych użytkowników: emulator i foldery są szukane na danym urządzeniu, bez stałych ścieżek jednego telefonu.
+
+### Plan: A2-5 — stała wersja platformy Androida przy budowaniu
+
+- Budowanie używa platformy i narzędzi w wersji 36, zamiast najnowszych znalezionych na komputerze, więc doinstalowanie nowszych nie psuje budowania.
+
+Zakres systemowy: jedyne miejsce, w którym wersja platformy zależała od komputera; wersja docelowa i najniższa były już stałe.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/config.py`.
+- przeniesione: nic.
+- pominięte: nic.
+U innych użytkowników: ta sama wersja na każdym komputerze; brak platformy 36 daje błąd z jej nazwą.
+
 ### Plan: A2-4 — poprawki po przeglądzie A2
 
 - Pliki BIOS dopisywane do folderu emulatora trafiają na nośnik, zanim dostaną właściwą nazwę, i tylko do tego folderu.

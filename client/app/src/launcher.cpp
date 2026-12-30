@@ -1,11 +1,13 @@
 #include "es/cli/app/launcher.hpp"
 
 #include "es/cli/app/console_files.hpp"
+#include "es/cli/app/device_launch.hpp"
 #include "es/cli/app/emu_launcher.hpp"
 #include "es/cli/app/emu_session.hpp"
 #include "es/cli/app/gog_finalizer.hpp"
 #include "es/cli/app/gog_inno.hpp"
 #include "es/cli/app/rom_prepare.hpp"
+#include "es/cli/app/runtime_provisioner.hpp"
 #include "es/cli/app/save_owner.hpp"
 #include "es/cli/app/save_swap.hpp"
 #include "es/cli/infra/process.hpp"
@@ -834,10 +836,90 @@ ClientResult<void> Launcher::open_emulator(const std::string& package_id,
     return {};
 }
 
+ClientResult<PlayResult> Launcher::play_on_device(const api::RuntimeResolution& runtime,
+                                                  const std::function<void(const std::string&)>& stage) {
+    auto rom = installer_->installed(runtime.rom);
+    if (!rom) {
+        return std::unexpected(std::move(rom.error()));
+    }
+    const auto files = names(rom->second);
+    const fs::path dir = installer_->dir_of(rom->first);
+    const auto entry = checked(dir, files, runtime.launch_profile.entry);
+    if (!entry) {
+        return fail(ClientErrc::protocol, "nie ma pliku gry: " + runtime.launch_profile.entry);
+    }
+    auto game = device_game(runtime);
+    if (!game) {
+        return std::unexpected(std::move(game.error()));
+    }
+    game->rom = *entry;
+    const bool retroarch = game->family == "retroarch";
+    const std::string kind = lower(common::utf8_of(entry->extension()));
+    if (runtime.system_id == "snesmsu1" || (!retroarch && (kind == ".zip" || kind == ".7z"))) {
+        return fail(ClientErrc::protocol,
+                    "tej gry nie da się jeszcze uruchomić na tym urządzeniu, bo jest w archiwum");
+    }
+    const auto& system = device_emulators();
+    const std::string found = system.find ? system.find(game->family) : std::string();
+    if (found.empty()) {
+        return fail(ClientErrc::protocol, std::string("zainstaluj ") + (retroarch ? "RetroArch" : "ArmSX2") +
+                                              " i spróbuj ponownie");
+    }
+    std::string original;  // plik ustawień samego RetroArcha
+    if (retroarch) {
+        const fs::path shared = common::path_of(default_roms_dir()).parent_path();
+        const auto account = save_account();
+        if (!account) {
+            return std::unexpected(account.error());
+        }
+        game->config = shared / "profiles" / common::path_of(*account) / "retroarch.cfg";
+        original = common::utf8_of(shared.parent_path()) + "/Android/data/" + found + "/files/retroarch.cfg";
+        if (auto r = write_player_config(game->config, original); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+        if (runtime.launch_profile.disc_count > 1 && kind != ".m3u") {
+            const fs::path list = game->config.parent_path() / "plyty.m3u";
+            std::vector<fs::path> discs;
+            for (const std::string& f : disc_entries(files)) {
+                discs.push_back(dir / common::path_of(f));
+            }
+            if (auto r = write_m3u_playlist(list, discs); !r) {
+                return fail(ClientErrc::disk, r.error());
+            }
+            game->rom = list;
+        }
+    }
+    if (stage) {
+        stage("Gra uruchomiona");
+    }
+    const std::int64_t started = now_ms();
+    const auto played = system.play(*game);
+    if (retroarch) {
+        [[maybe_unused]] const auto tidied =
+            write_player_config(game->config, original);  // zapisany w trakcie gry; następny start powtórzy
+    }
+    if (!played) {
+        return fail(ClientErrc::protocol, played.error());
+    }
+    const std::int64_t ended = now_ms();
+    if (retroarch && ended - started < 8000) {
+        return fail(ClientErrc::protocol, "gra zamknęła się od razu. Jeśli w RetroArch nie ma rdzenia " +
+                                              game->core + ", pobierz go tam: Load Core → Download a Core");
+    }
+    auto id = log_.add(runtime.game_id, started, ended);
+    if (!id) {
+        return fail(ClientErrc::storage, "zapis sesji gry: " + id.error().message);
+    }
+    return PlayResult{*id, started, ended, std::nullopt};
+}
+
 ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtime,
                                             const std::function<void(const std::string&)>& stage,
                                             const std::function<void(const std::string&)>& notice,
                                             SaveChoice choice, const std::string& state) {
+    if (!kWindows) {
+        return play_on_device(runtime, stage);
+    }
     const auto package = [&](const std::string& id) { return installer_->installed(id); };
 
     EmuLaunchRequest req;
