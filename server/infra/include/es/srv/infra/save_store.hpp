@@ -35,6 +35,7 @@ public:
     SaveStore(Database& db, std::filesystem::path dir, std::int64_t max_user_bytes = kMaxUserBytes)
         : db_(&db), dir_(std::move(dir)), max_user_bytes_(max_user_bytes) {}
 
+    [[nodiscard]] SaveResult<api::SaveChanges> changes(std::int64_t user, std::int64_t since);
     [[nodiscard]] SaveResult<api::SaveList> list(std::int64_t user, std::string_view game);
     // Spis plików wersji; nullopt = nie ma jej w tej grze tego konta.
     [[nodiscard]] SaveResult<std::optional<std::string>> files(std::int64_t user, std::string_view game,

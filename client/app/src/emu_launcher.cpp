@@ -80,6 +80,10 @@ std::optional<std::string> ps2_bios(const std::filesystem::path& dir, const std:
 
 }  // namespace
 
+std::string playlist_name(std::string_view game_id, std::int64_t variant_id) {
+    return safe_filename_part(game_id) + "_" + std::to_string(variant_id) + ".m3u";
+}
+
 std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequest& req) {
     if (req.emulator_exe.empty()) {
         return std::unexpected("prepare_emu_launch: missing emulator_exe");
@@ -105,8 +109,7 @@ std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequ
     // Wybór ROM-u lub generowanie .m3u dla gier wielopłytowych.
     std::filesystem::path target_rom = req.rom_path;
     if (req.multi_disc_paths.size() > 1 && emu_supports_m3u(common::utf8_of(req.emulator_exe.filename()))) {
-        const auto m3u_path = req.config_dir / (safe_filename_part(req.game_id) + "_" +
-                                                std::to_string(req.variant_id) + ".m3u");
+        const auto m3u_path = req.config_dir / playlist_name(req.game_id, req.variant_id);
         if (const auto r = write_m3u_playlist(m3u_path, req.multi_disc_paths); !r) {
             return std::unexpected(r.error());
         }

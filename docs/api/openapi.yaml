@@ -1060,6 +1060,35 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/Internal'}
 
+  /me/saves:
+    get:
+      operationId: getSaveChanges
+      tags: [saves]
+      summary: Zmiany w zapisach gracza (A4-3)
+      description: |
+        Bieżące wersje paczek o numerze większym niż `since`, rosnąco po numerze. Pełna strona (500) oznacza, że trzeba
+        zapytać dalej od ostatniego numeru.
+      x-es-requires: {auth: bearer}
+      x-es-rate-limit: 1200 żądań na minutę na urządzenie, wspólnie dla wszystkich tras zapisów
+      x-es-errors: [unauthorized, validation_failed, rate_limited]
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema: {type: integer, format: int64, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControlNoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaveChanges'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Internal'}
+
   /me/saves/{game}:
     get:
       operationId: getSaves
@@ -3223,6 +3252,22 @@ components:
       properties:
         slot: {type: integer, minimum: 1, maximum: 4}
         at: {type: integer, format: int64, minimum: 0, description: 'Chwila wyboru, ms UTC; 0 = nikt nie wybierał.'}
+    SaveChanges:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [game, key, version]
+            additionalProperties: false
+            properties:
+              game: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+              key: {$ref: '#/components/schemas/SaveBundleKey'}
+              version: {type: integer, format: int64, minimum: 1}
     SaveList:
       type: object
       required: [bundles, active]

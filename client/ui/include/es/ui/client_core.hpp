@@ -48,6 +48,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -294,6 +296,10 @@ private:
     void seriesArtSlice();
     void publishSeriesArt();
     void startRuntime();
+    // Emulator wybrany przez gracza: teraz albo gdy serwer go ściągnie.
+    void fetchChosen(const std::string& key);
+    void askChosen();
+    void pullSaves();
     void runtimeSlice();
     void pumpEvents();
     void endSession(const QString& message);
@@ -503,6 +509,9 @@ private:
     QString runtime_error_;
     double runtime_no_space_ = 0;  // bajty pakietów, które się nie zmieściły
     bool runtime_running_ = false;
+    QTimer* chosen_timer_ = nullptr;
+    std::set<std::string> chosen_;  // pakiety, na które czeka wybór
+    int chosen_tries_ = 0;
     cli::app::ExportPlan export_plan_;
     bool exporting_ = false;
     std::atomic<bool> export_stop_{false};
@@ -530,6 +539,8 @@ private:
     bool admin_ = true;  // do pierwszego 403 z /devices/pending
     QTimer* hourly_ = nullptr;
     QTimer* pending_ = nullptr;
+    QTimer* saves_pull_ = nullptr;  // nowsze zapisy z innych urządzeń
+    bool saves_pull_busy_ = false;
     QTimer* steam_ = nullptr;
     std::optional<std::filesystem::path> steam_folder_;
     std::optional<std::int64_t> published_rev_;

@@ -231,9 +231,10 @@ void ClientCore::closeLink() {
     link_.reset();
     link_open_ = false;
     // Wyniki kroków w toku już nie wrócą.
-    media_running_ = media_busy_ = series_art_busy_ = false;
+    media_running_ = media_busy_ = series_art_busy_ = saves_pull_busy_ = false;
     media_queue_.clear();
     runtime_running_ = false;
+    chosen_.clear();
     series_art_total_ = 0;
     art_busy_ = art_due_ = false;
     art_pauses_.clear();
@@ -555,6 +556,12 @@ void ClientCore::openAccount() {
     pending_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     pending_->setInterval(std::chrono::seconds(30));
     connect(pending_, &QTimer::timeout, this, &ClientCore::pollPending);
+    saves_pull_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
+    saves_pull_->setInterval(std::chrono::seconds(15));
+    connect(saves_pull_, &QTimer::timeout, this, &ClientCore::pullSaves);
+    chosen_timer_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
+    chosen_timer_->setInterval(std::chrono::seconds(5));
+    connect(chosen_timer_, &QTimer::timeout, this, &ClientCore::askChosen);
     steam_store_next_ =
         new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     steam_store_next_->setSingleShot(true);
@@ -932,6 +939,7 @@ void ClientCore::opened(const app::ClientResult<std::int64_t>& synced) {
     publishLibrary(true);
     reconnect_ = reconnect_base_;
     pump_->start();
+    saves_pull_->start();
     hourly_->start();
     admin_ = true;  // nowe urządzenie może należeć do administratora
     emit adminKnown(false);
@@ -2880,6 +2888,55 @@ void ClientCore::startRuntime() {
         });
 }
 
+void ClientCore::fetchChosen(const std::string& key) {
+    const QStringList part = qs(key).split(QLatin1Char('|'));
+    if (part.size() != 3) {
+        return;  // powrót do domyślnego
+    }
+    if (part[1].isEmpty()) {
+        chosen_.insert("emu:" + utf8(part[0]) + ":" + utf8(part[2]));
+    } else {
+        chosen_.insert({"emu:retroarch:nightly", "core:" + utf8(part[1]) + ":" + utf8(part[2])});
+    }
+    chosen_tries_ = 0;
+    chosen_timer_->start();
+    askChosen();
+}
+
+void ClientCore::askChosen() {
+    std::erase_if(chosen_, [this](const std::string& id) {
+        const auto found = infra::PackageStore(*db_).find(id);
+        return found && *found && (*found)->state == "installed";
+    });
+    if (chosen_.empty() || !link_ || chosen_tries_ >= 60) {
+        chosen_.clear();
+        chosen_timer_->stop();
+        return;  // czego serwer nie dostał przez 5 minut, przyjdzie z grą albo o pełnej godzinie
+    }
+    if (playing_ || runtime_running_ || media_running_) {
+        return;
+    }
+    ++chosen_tries_;
+    runtime_running_ = true;
+    ask(
+        back_net_, [](Link& l) { return l.back.provisioner->missing(); },
+        [this](app::ClientResult<std::vector<api::RuntimePackage>> items) {
+            // Każdy wybrany pakiet próbowany raz: błąd pokazuje pasek zadania i nie wraca co 5 sekund.
+            std::size_t ready = 0;
+            for (const api::RuntimePackage& p : items ? *items : std::vector<api::RuntimePackage>{}) {
+                ready += chosen_.erase(p.package);
+            }
+            if (ready == 0) {
+                runtime_running_ = false;
+                return;
+            }
+            if (!shown_game_.isEmpty()) {
+                openGame(shown_game_);  // strona mówiła, że serwer nie ma jeszcze emulatora
+            }
+            installRuntime(std::move(*items));
+        });
+}
+
 void ClientCore::installRuntime(std::vector<api::RuntimePackage> items) {
     runtime_queue_ = std::move(items);
     runtime_pos_ = runtime_failed_ = 0;
@@ -3125,6 +3182,7 @@ void ClientCore::endSession(const QString& message) {
     queue_.drop_waiting();
     publishQueue();
     pump_->stop();
+    saves_pull_->stop();
     hourly_->stop();
     pending_->stop();
     emit phaseChanged(QStringLiteral("enroll"), message);
@@ -3920,6 +3978,7 @@ void ClientCore::chooseEmulator(const QString& gameId, const QString& key) {
         const auto v = viewOf(l.player_db, l.player, game);
         return v ? l.player.actions->choose_emulator(*v, key) : std::unexpected(v.error());
     });
+    fetchChosen(utf8(key));
 }
 
 void ClientCore::openEmulator(const QString& key) {
@@ -4175,9 +4234,11 @@ void ClientCore::chooseSystemEmulator(const QString& system, const QString& key)
     ask(
         player_net_,
         [id, choice](Link& l) { return l.player.provisioner->choose_system_emulator(id, choice); },
-        [this](const app::ClientResult<void>& r) {
+        [this, wanted](const app::ClientResult<void>& r) {
             if (!r) {
                 emit jobFinished(false, describe(r.error()));
+            } else {
+                fetchChosen(wanted);
             }
             openSystemEmulators();
         });
@@ -4532,6 +4593,20 @@ void ClientCore::restoreEmuSettings(const QString& family, const QString& versio
                  },
              .background = true});
     });
+}
+
+void ClientCore::pullSaves() {
+    if (!link_ || !online_ || asleep_ || playing_ || saves_pull_busy_) {
+        return;
+    }
+    saves_pull_busy_ = true;
+    // Błąd bez komunikatu: następna próba za 15 s, a uruchomienie gry i tak wymienia zapisy.
+    ask(
+        back_net_,
+        [this](Link& l) {
+            return l.back.launcher->pull_saves([this, &l] { return stopping_ || l.closed; }).has_value();
+        },
+        [this](bool) { saves_pull_busy_ = false; });
 }
 
 // Zapisy z gier bez połączenia i sprzed 6c-2.

@@ -4509,6 +4509,24 @@ json::array save_files_value(const std::vector<SaveFile>& files) {
 
 }  // namespace
 
+ParseResult<SaveChanges> parse_save_changes(std::string_view body) noexcept {
+    return parse_dto<SaveChanges>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        SaveChanges out;
+        out.items = o->array("items", kMaxSaveChanges, [](const json::value& i, const std::string& ptr) {
+            Scope e(i, ptr, {"game", "key", "version"});
+            SaveChange c;
+            c.game = e->str("game", valid_save_game, "game");
+            c.key = read_save_key(e->child("key"), child_pointer(ptr, "key"));
+            c.version = e->id("version");
+            e.done();
+            return c;
+        });
+        o.done();
+        return out;
+    });
+}
+
 ParseResult<SaveList> parse_save_list(std::string_view body) noexcept {
     return parse_dto<SaveList>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "", {"bundles", "active"});
@@ -4580,6 +4598,15 @@ ParseResult<SaveCommitResult> parse_save_commit_result(std::string_view body) no
         o.done();
         return out;
     });
+}
+
+std::string to_json(const SaveChanges& v) {
+    json::array items;
+    for (const SaveChange& c : v.items) {
+        items.emplace_back(
+            json::object{{"game", c.game}, {"key", save_key_value(c.key)}, {"version", c.version}});
+    }
+    return dump(json::object{{"items", std::move(items)}});
 }
 
 std::string to_json(const SaveList& v) {

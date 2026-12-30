@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <string>
 
 namespace app = es::cli::app;
@@ -20,6 +21,7 @@ TEST_CASE("A3: gra dostaje emulator i rdzen z tego urzadzenia", "[fast][client]"
     CHECK(app::device_game(rt).value().core == "snes9x");
     rt.core = "core:mupen64plus_next:nightly";
     CHECK(app::device_game(rt).value().core == "mupen64plus_next_gles3");
+    CHECK(app::device_game(rt).value().save_core == "mupen64plus_next_libretro");
 
     // Na komputerze osobny emulator: pierwszy rdzeń z listy gry.
     rt.core.reset();
@@ -34,6 +36,39 @@ TEST_CASE("A3: gra dostaje emulator i rdzen z tego urzadzenia", "[fast][client]"
 
     rt.launch_profile.family = api::EmulatorFamily::pcsx2;
     CHECK(app::device_game(rt).value().family == "armsx2");
+}
+
+TEST_CASE("A4: zapisy z RetroArcha urzadzenia sa kopiowane do folderu gracza", "[fast][client]") {
+    const fs::path dir = fs::temp_directory_path() / ("es_device_saves_" + std::to_string(_getpid()));
+    const fs::path retro = dir / "RetroArch";
+    const auto put = [&](const char* name, const std::string& text) {
+        fs::create_directories((retro / name).parent_path());
+        std::ofstream(retro / name, std::ios::binary) << text;
+    };
+    put("saves/Beetle PSX HW/Gra (Europe).srm", "karta");
+    put("saves/SwanStation/Gra (Europe).srm", "inny rdzen");
+    put("saves/psx/Gra (Europe).rtc", "system");
+    put("saves/Gra (Europe) 2.srm", "inna gra");
+    put("saves/Gra (Europe).cfg", "nie zapis");
+    put("states/Beetle PSX HW/Gra (Europe).state.auto", "stan");
+    put("states/Beetle PSX HW/Gra (Europe).state.auto.png", "obraz");
+    put("states/psx/Gra (Europe).state1", "nieznany rdzen");
+    const fs::path to = dir / "gracz";
+    CHECK(app::copy_own_saves(retro, "mednafen_psx_hw", "psx", "Gra (Europe)", to, "lista").value() == 4);
+    std::set<std::string> have;
+    for (const auto& f : fs::recursive_directory_iterator(to)) {
+        if (f.is_regular_file()) {
+            have.insert(f.path().lexically_relative(to).generic_string());
+        }
+    }
+    CHECK(have == std::set<std::string>{"lista.rtc", "lista.srm", "states/lista.state.auto",
+                                        "states/lista.state.auto.png"});
+    CHECK(fs::file_size(to / "lista.srm") == 5);
+    CHECK(fs::exists(retro / "saves/Beetle PSX HW/Gra (Europe).srm"));
+    CHECK(app::copy_own_saves(dir / "brak", "snes9x", "snes", "Gra", dir / "nic", "Gra").value() == 0);
+    CHECK_FALSE(fs::exists(dir / "nic"));
+    std::error_code ec;
+    fs::remove_all(dir, ec);
 }
 
 TEST_CASE("A3: plik gracza zachowuje jego zmiany i dolacza plik RetroArcha", "[fast][client]") {
@@ -61,6 +96,13 @@ TEST_CASE("A3: plik gracza zachowuje jego zmiany i dolacza plik RetroArcha", "[f
     REQUIRE(app::write_player_config(file, "/b/retroarch.cfg").has_value());
     CHECK(text() ==
           "video_smooth = \"true\"\nquit_on_close_content = \"2\"\n#include \"/b/retroarch.cfg\"\n");
+
+    // Folder zapisów z tego startu zastępuje poprzedni.
+    REQUIRE(app::write_player_config(file, "/b/retroarch.cfg", {{"savefile_directory", "/s1"}}).has_value());
+    REQUIRE(app::write_player_config(file, "/b/retroarch.cfg", {{"savefile_directory", "/s2"}}).has_value());
+    CHECK(text() ==
+          "video_smooth = \"true\"\nsavefile_directory = \"/s2\"\nquit_on_close_content = \"2\"\n"
+          "#include \"/b/retroarch.cfg\"\n");
 
     // Pliku, którego nie da się bezpiecznie wczytać, nie nadpisujemy.
     std::ofstream(file, std::ios::binary) << std::string(1024 * 1024 + 1, 'a');

@@ -823,6 +823,34 @@ TEST_CASE("8-99: po zamknieciu emulatora bez gry zadanie sie konczy", "[fast][cl
     CHECK(ends.front() == std::pair<bool, std::string>{true, ""});
 }
 
+TEST_CASE("A4: wybrany emulator pobiera sie, gdy tylko serwer go ma", "[client]") {
+    int argc = 1;
+    char name[] = "es_ui_core_tests";
+    char* argv[] = {name, nullptr};
+    const QCoreApplication app(argc, argv);
+    Fixture f;
+    const auto root = f.dir.path / "klient";
+    {
+        const auto client = infra::ClientRoot::open(root).value();
+        REQUIRE(infra::save_device(client.device_file(), enrolled(f)).has_value());
+    }
+    es::ui::ClientCore core(nullptr, std::chrono::milliseconds(200), std::nullopt, no_uac);
+    bool ready = false;
+    QObject::connect(&core, &es::ui::ClientCore::phaseChanged,
+                     [&](const QString& phase) { ready = phase == QStringLiteral("ready"); });
+    core.start(QString::fromStdWString(root.wstring()));
+    REQUIRE(pump([&] { return ready; }));
+    core.chooseEmulator("emu:snes:0000000000000000", "snes9x|snes9x|nightly");
+    const auto asked = std::chrono::steady_clock::now();
+    pump([&] { return std::chrono::steady_clock::now() - asked > std::chrono::seconds(1); });
+    publish(f, {{"snes9x_libretro.dll", {"rdzen"}}}, "c1", 60'000, "core:snes9x:nightly", "snes9x");
+    auto db = infra::open_client_db(root / "data" / "client.sqlite").value();
+    REQUIRE(pump([&] {
+        return db.query_text("SELECT state FROM packages_installed WHERE package_id = 'core:snes9x:nightly'")
+                   .value() == "installed";
+    }));
+}
+
 TEST_CASE("8-66: wstrzymanie, zmiana kolejnosci i anulowanie pobierania", "[fast][client]") {
     int argc = 1;
     char name[] = "es_ui_core_tests";

@@ -1,6 +1,7 @@
 // 6c-2: synchronizacja zapisów gier przeciw prawdziwemu es-server; dwa komputery to dwa foldery i dwie bazy.
 #include "server_fixture.hpp"
 
+#include "es/cli/app/emu_session.hpp"
 #include "es/cli/app/save_sync.hpp"
 #include "es/cli/infra/client_db.hpp"
 #include "es/crypto/hash.hpp"
@@ -12,6 +13,8 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <mutex>
+#include <thread>
 
 using namespace es::cli;
 using namespace es_cli_test;
@@ -84,7 +87,7 @@ TEST_CASE("6c-2: zapis idzie na drugi komputer i wraca, bez zmian nic sie nie dz
     a.put("gra.srm", "poziom 1");
     a.put("karty/Zażółć.ps2", big);
     a.put("states/gra.state", "stan");
-    a.put("states/.przed-gra/gra.state", "straz");  // nie jest zapisem
+    a.put("states/.przed-gra/gra.state", "straz");  // gra przerwana awarią: oba stany zostają
     const fs::path foreign = f.dir.path / "obce";
     fs::create_directories(foreign);
     std::ofstream(foreign / "plik.txt") << "cudzy";
@@ -93,8 +96,10 @@ TEST_CASE("6c-2: zapis idzie na drugi komputer i wraca, bez zmian nic sie nie dz
     REQUIRE(std::system(cmd.c_str()) == 0);  // NOLINT(cert-env33-c): test tworzy junction narzędziem systemu
     CHECK_FALSE(a.run());
     CHECK_FALSE(b.run());
-    CHECK(b.files() == std::map<std::string, std::string>{
-                           {"gra.srm", "poziom 1"}, {"karty/Zażółć.ps2", big}, {"states/gra.state", "stan"}});
+    CHECK(b.files() == std::map<std::string, std::string>{{"gra.srm", "poziom 1"},
+                                                          {"karty/Zażółć.ps2", big},
+                                                          {"states/gra.state", "straz"},
+                                                          {"states/gra.state1", "stan"}});
     CHECK(b.backups() == 0);
 
     b.put("gra.srm", "poziom 2", 5);
@@ -109,7 +114,7 @@ TEST_CASE("6c-2: zapis idzie na drugi komputer i wraca, bez zmian nic sie nie dz
     fs::remove_all(a.dir());
     CHECK_FALSE(a.run());
     CHECK(a.files().at("gra.srm") == "poziom 2");
-    CHECK(a.files().at("states/gra.state") == "stan");
+    CHECK(a.files().at("states/gra.state") == "straz");
 }
 
 TEST_CASE("6c-2: zapisy zmienione w dwoch miejscach - gracz wybiera, druga wersja w kopii",
@@ -405,6 +410,127 @@ TEST_CASE("6c-3: slot wspolny dla urzadzen, kazdy ma osobne zapisy", "[fast][cli
     CHECK(b.files().at("gra.srm") == "slot 1");
     CHECK(fs::file_size(app::SaveSync::dir_of(b.root, second) / "gra.srm") == 6);
     CHECK(a.files() == std::map<std::string, std::string>{{"gra.srm", "slot 1"}});
+}
+
+TEST_CASE("A4: nowsze zapisy przychodza z serwera same, tylko dla gier z tego urzadzenia", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    Computer b(f, session, "b");
+    const auto pull = [](Computer& c, bool idle = true) {
+        return c.sync.pull(c.root, kGame.account, [idle] { return idle; }).value();
+    };
+    a.put("gra.srm", "1");
+    CHECK_FALSE(a.run());
+    CHECK(pull(b) == 0);  // tej gry tu nie ma
+    CHECK_FALSE(fs::exists(b.dir()));
+    CHECK_FALSE(b.run());
+
+    a.put("gra.srm", "nowszy", 5);
+    a.put("states/gra.state.auto", "stan", 5);
+    CHECK_FALSE(a.run());
+    CHECK(pull(b, false) == 0);  // trwa gra
+    CHECK(b.files().at("gra.srm") == "1");
+    CHECK(pull(b) == 1);
+    CHECK(b.files() ==
+          std::map<std::string, std::string>{{"gra.srm", "nowszy"}, {"states/gra.state.auto", "stan"}});
+    CHECK(pull(b) == 0);
+    CHECK(pull(a) == 0);  // własne zmiany
+
+    a.put("gra.srm", "tablet", 6);
+    CHECK_FALSE(a.run());
+    b.put("gra.srm", "komputer", 7);
+    CHECK(pull(b) == 0);
+    CHECK(b.files().at("gra.srm") == "komputer");
+    CHECK(b.run().has_value());  // wybór przy uruchomieniu gry
+}
+
+TEST_CASE("A4: wymiana w tle nie wchodzi w gre", "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    Computer b(f, session, "b");
+    a.put("gra.srm", "1");
+    a.put("states/gra.state.auto", "auto");
+    CHECK_FALSE(a.run());
+    CHECK_FALSE(b.run());
+    a.put("gra.srm", "2", 5);
+    CHECK_FALSE(a.run());
+
+    // Gra nie dostaje blokady między pytaniem, czy coś działa, a końcem wymiany.
+    std::recursive_mutex* const mutex = app::SaveSync::exclusive().mutex();
+    bool taken = false;
+    const auto idle = [&] {
+        std::thread game([&] {
+            if (const std::unique_lock lock(*mutex, std::try_to_lock); lock) {
+                taken = true;
+            }
+        });
+        game.join();
+        return true;
+    };
+    CHECK(b.sync.pull(b.root, kGame.account, idle, kGame.key).value() == 0);  // jej pliki są otwarte
+    CHECK(b.files().at("gra.srm") == "1");
+    Computer c(f, session, "c");
+    c.put("gra.srm", "1");
+    CHECK(c.sync.pull(c.root, kGame.account, idle).has_value());
+    CHECK_FALSE(taken);
+
+    // Zajęty plik: bez powtarzania od razu, a nowsza wersja i tak przychodzi.
+    const auto free = [] { return true; };
+    CHECK_FALSE(b.run());
+    a.put("gra.srm", "3", 6);
+    CHECK_FALSE(a.run());
+    {
+        const std::ifstream busy(b.dir() / "gra.srm", std::ios::binary);
+        CHECK(b.sync.pull(b.root, kGame.account, free).value() == 0);
+    }
+    CHECK(b.sync.pull(b.root, kGame.account, free).value() == 0);
+    CHECK(b.files().at("gra.srm") == "2");
+    a.put("gra.srm", "4", 7);
+    CHECK_FALSE(a.run());
+    CHECK(b.sync.pull(b.root, kGame.account, free).value() == 1);
+    CHECK(b.files().at("gra.srm") == "4");
+
+    // Po przerwanej grze autozapis podmieniony na jej czas nie trafia na serwer.
+    b.put("states/gra.state1", "stary", 1);
+    REQUIRE(app::begin_chosen_state(b.dir() / "states", "gra.state1").has_value());
+    CHECK(b.files().at("states/gra.state.auto") == "stary");
+    CHECK_FALSE(b.run());
+    CHECK(b.files().at("states/gra.state.auto") == "auto");
+    CHECK_FALSE(a.run());
+    CHECK(a.files().at("states/gra.state.auto") == "auto");
+}
+
+TEST_CASE("A4: lista zapisow pobiera wszystkie miejsca z serwera, a konflikt zostawia graczowi",
+          "[fast][client]") {
+    Fixture f;
+    app::Session session{enrolled(f), quick()};
+    Computer a(f, session, "a");
+    Computer b(f, session, "b");
+    a.put("gra.srm", "tablet");
+    a.put("states/gra.state.auto", "stan");
+    CHECK_FALSE(a.run());
+    app::SaveGame third = kGame;
+    third.slot = 3;
+    const auto there = [&](const Computer& c) { return app::SaveSync::dir_of(c.root, third) / "gra.srm"; };
+    fs::create_directories(there(a).parent_path());
+    std::ofstream(there(a), std::ios::binary) << "miejsce 3";
+    REQUIRE(a.sync.sync(a.root, third, SaveChoice::ask, {}).has_value());
+
+    b.sync.refresh(b.root, kGame);
+    CHECK(b.files() ==
+          std::map<std::string, std::string>{{"gra.srm", "tablet"}, {"states/gra.state.auto", "stan"}});
+    CHECK(fs::file_size(there(b)) == 9);
+
+    a.put("gra.srm", "tablet 2", 5);
+    CHECK_FALSE(a.run());
+    b.put("gra.srm", "komputer", 6);
+    b.sync.refresh(b.root, kGame);
+    CHECK(b.files().at("gra.srm") == "komputer");
+    CHECK(b.run().has_value());  // przy grze nadal jest pytanie
+    a.sync.refresh(a.root, kGame);
+    CHECK(a.files().at("gra.srm") == "tablet 2");
 }
 
 TEST_CASE("8-116: odpowiedz na starszy wybor miejsca nie zastepuje nowszego", "[fast][client]") {

@@ -49,6 +49,9 @@ struct EmuLaunchSpec {
     infra::EnvVars env;  // pad gracza dla emulatorów na SDL
 };
 
+// Nazwa listy płyt gry. RetroArch nazywa od niej zapisy, więc na każdym urządzeniu jest taka sama.
+[[nodiscard]] std::string playlist_name(std::string_view game_id, std::int64_t variant_id);
+
 // Przygotowuje tryb przenośny, politykę/przekierowanie zapisów (bez junctionów), opcjonalne .m3u
 // oraz zwraca gotową specyfikację procesu do uruchomienia.
 [[nodiscard]] std::expected<EmuLaunchSpec, std::string> prepare_emu_launch(const EmuLaunchRequest& req);
