@@ -197,7 +197,7 @@ TEST_CASE("MediaSync: plan i fetch porcjami daja to samo co sync", "[fast][clien
 }
 
 TEST_CASE("A1-3: raport zatrzymany limitem zapytan wraca z ta sama porcja", "[fast][client][media]") {
-    Fixture f({}, 600, true);
+    Fixture f({}, 600, true, 3);
     auto id = enrolled(f);
     id.endpoints.front().port = f.server->bound().back().port();
     app::Session session(id, quick());

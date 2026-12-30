@@ -32,6 +32,8 @@ struct ServerOptions {
     std::chrono::milliseconds checkpoint_every{30'000};  // przenoszenie dziennika WAL do pliku bazy w tle
     std::function<std::int64_t()> now;                   // ms UTC; puste = zegar systemowy
     int media_per_minute = 600;  // limit grafik na urządzenie; testy: mniejszy zamiast setek zapytań
+    std::size_t public_requests_per_second =
+        10;  // limit na adres spoza domu; testy: mniejszy, bo CI bywa wolne
     // Harmonogram GC i `gog_verify`. Wyłączany w testach, które piszą do magazynu poza zadaniami (GC nie
     // widzi takiego zapisu i usuwa świeże chunki bez manifestu).
     bool schedule_maintenance = true;

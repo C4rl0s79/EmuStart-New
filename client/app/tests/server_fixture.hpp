@@ -54,7 +54,7 @@ struct Fixture {
 
     // `public_too`: drugi port, z limitami jak dla urządzeń spoza domu.
     explicit Fixture(std::function<std::int64_t()> now = {}, int media_per_minute = 600,
-                     bool public_too = false) {
+                     bool public_too = false, std::size_t public_per_second = 10) {
         es::srv::main::ServerConfig cfg;
         cfg.data_dir = dir.path / "server";
         cfg.hosts = {"127.0.0.1"};
@@ -66,6 +66,7 @@ struct Fixture {
         o.test_hashing = true;
         o.internet = false;
         o.media_per_minute = media_per_minute;
+        o.public_requests_per_second = public_per_second;
         o.schedule_maintenance = false;  // fikstura pisze do magazynu poza zadaniami (5c-31)
         o.now = std::move(now);          // puste = zegar systemowy
         o.admin_pipe = pipe;
