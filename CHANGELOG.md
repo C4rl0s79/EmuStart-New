@@ -5,6 +5,63 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: A4-4 — wybrany emulator pobiera się od razu, a wymiana zapisów nie wchodzi w grę
+
+- Po wybraniu emulatora dla gry albo platformy program od razu pobiera go z serwera. Gdy serwer dopiero go ściąga, program pyta co 5 sekund, do 5 minut. Dotąd emulator przychodził z uruchomieniem gry albo raz na godzinę.
+- Jedna blokada obejmuje sprawdzenie, czy trwa gra, i całą wymianę zapisów. Uruchamiana gra czeka na koniec wymiany, a następna wymiana na koniec gry.
+- Zmiany w oknie „Zapisy” (numer, kopia, usunięcie, przywrócenie) używają tej samej blokady.
+- Po przerwanej grze program najpierw przywraca jej autozapis i numery szybkich zapisów, a dopiero potem wymienia zapisy.
+- Paczka, której nie udało się pobrać, jest ponawiana po 5 minutach i nie wstrzymuje pozostałych. Zamykanie programu nie czeka na pozostałe gry.
+- Na telefonie i tablecie przejęcie zapisów z RetroArch jest w całości albo wcale, a gra na kilku płytach dostaje zapisy pod nazwą swojej listy płyt. Gra uruchomiona ostatnio nie jest podmieniana w tle, bo RetroArch może być nadal otwarty.
+
+Zakres systemowy: wszystkie emulatory i rdzenie z listy serwera; jedna blokada dla gry, okna „Zapisy”, zaległości i pobierania w tle.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/syncclient.py`, `emustart/emustart/installer.py`.
+- przeniesione: gra w toku wstrzymuje wymianę zapisów; brakujący emulator przychodzi z serwera poza kolejką grafik.
+- pominięte: okno „Pobierz emulatory” z postępem, bo postęp pokazuje pasek zadań.
+U innych użytkowników: wybrany emulator zajmuje miejsce na dysku od razu, nie dopiero z pierwszą grą.
+
+### Plan: A4-3 — zapisy z innych urządzeń przychodzą same
+
+- Program co 15 sekund pyta serwer, czy w zapisach gracza coś się zmieniło, i sam pobiera nowsze. Po skończeniu gry na jednym urządzeniu zapis jest na drugim po chwili, bez otwierania gry. Tak samo dzieje się przy starcie i po powrocie połączenia.
+- Dotyczy gier, które są na tym urządzeniu. Zapisy pozostałych gier pobiera okno „Zapisy” albo uruchomienie gry.
+- Zapisy różne na obu urządzeniach zostają bez zmian. Pytanie o wybór jest przy uruchomieniu gry.
+- W trakcie gry program niczego nie podmienia. Gry GOG wymieniają zapisy przy uruchomieniu, bo leżą w folderze gry.
+- Serwer dostaje trasę z listą zmian zapisów od podanego numeru. Starszy serwer jej nie zna, wtedy działa wymiana przy uruchamianiu gry, jak dotąd.
+- Na telefonie i tablecie okno „Zapisy” najpierw przejmuje zapisy leżące w RetroArch, tak jak uruchomienie gry.
+
+Zakres systemowy: jedna wymiana zapisów dla gry, okna „Zapisy” i pracy w tle, na Windows i Androidzie.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/syncclient.py`, `emustart/emustart/api.py`.
+- przeniesione: pobieranie nowszych zapisów wszystkich gier z urządzenia jednym pytaniem (`pull_all`), pominięcie konfliktów i gry w toku, wysłanie zaległości przed pobraniem.
+- pominięte: nic; dodane pytanie co 15 sekund (EmustartNXT pytał przy starcie i logowaniu).
+U innych użytkowników: przez internet to jedno krótkie pytanie na 15 sekund, tylko gdy program działa i ma połączenie.
+
+### Plan: A4-2 — zapisy z innego urządzenia od razu na liście
+
+- Okno „Zapisy” najpierw pobiera zapisy gry z serwera, ze wszystkich miejsc na zapisy, a potem pokazuje listę. Wcześniej pobierało je dopiero uruchomienie gry.
+- Gdy zapisy na urządzeniu i na serwerze się różnią, okno niczego nie zmienia. Wybór jest przy uruchomieniu gry, tak jak dotąd.
+- Lista działa także przed pobraniem wybranego rdzenia RetroArch.
+
+Zakres systemowy: jedno pobieranie zapisów dla okna i uruchamiania, jedna wymiana zapisów naraz w całym programie.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/syncclient.py`, `emustart/emustart/savebundles.py`.
+- przeniesione: pobranie nowszych zapisów z serwera, zanim gracz ich użyje.
+- pominięte: nic z tego zakresu.
+U innych użytkowników: bez połączenia okno pokazuje zapisy z urządzenia, jak dotąd.
+
+### Plan: A4-1 — wspólne zapisy gier z RetroArch na Androidzie
+
+- Gra w RetroArch na Androidzie używa zapisów gracza z EmuStart, tych samych co na komputerze. Wymiana z serwerem jest przed grą i po niej, a przy różnych zapisach na dwóch urządzeniach program pyta, które wybrać.
+- Zapisy leżą w folderze EmuStart we wspólnej pamięci (`saves`), a RetroArch dostaje ten folder w pliku ustawień gracza.
+- Przy pierwszym uruchomieniu gry program kopiuje jej zapisy z folderu RetroArch. Oryginały zostają bez zmian. Gdy na serwerze są inne zapisy, program pyta.
+- Działa wybór szybkiego zapisu, miejsca na zapisy i starszej wersji, tak jak na komputerze. RetroArch zapisuje stan przy wyjściu, a sam go nie wczytuje.
+- Zapisy niewysłane bez połączenia idą na serwer po jego powrocie.
+- Później: karty pamięci PS1 i PS2 oraz szybkie zapisy PS2 wspólne z komputerem.
+
+Zakres systemowy: jeden folder zapisów dla wszystkich funkcji programu (gra, lista zapisów, zaległości, wersje); Windows bez zmian.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/syncclient.py`, `emustart/emustart/savebundles.py`, `emustart/emustart/savesync.py`.
+- przeniesione: wymiana przed grą i po niej, pytanie przy konflikcie, zapisy leżące już w RetroArch jako punkt wyjścia, foldery rdzeni nazwane inaczej niż rdzeń, kolejka bez połączenia.
+- pominięte: podmiana plików w folderze RetroArch między graczami (każdy gracz ma własny folder), wspólne zapisy różnych rdzeni jednej konsoli (na komputerze też są osobne).
+U innych użytkowników: folder RetroArch jest brany z ustawień urządzenia; bez niego gra zaczyna od zapisów z serwera.
+
 ### Plan: A3-1 — uruchamianie gier na Androidzie
 
 - „GRAJ” otwiera pobraną grę w emulatorze zainstalowanym w systemie: gry z PS2 w ArmSX2, pozostałe w RetroArch z rdzeniem podanym przez serwer. Gdy na komputerze gra ma osobny emulator, telefon bierze pierwszy rdzeń RetroArch z listy tej gry.

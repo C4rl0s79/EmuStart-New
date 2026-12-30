@@ -67,6 +67,32 @@ std::filesystem::path SaveStore::path_of(std::int64_t user, const std::string& s
     return dir_ / std::to_string(user) / sha.substr(0, 2) / sha;
 }
 
+SaveResult<api::SaveChanges> SaveStore::changes(std::int64_t user, std::int64_t since) {
+    // `+user_id`: po numerze wersji, więc pytanie bez zmian czyta zero wierszy.
+    auto s = prepared(*db_,
+                      "SELECT game, family, core, slot, kind, MAX(id) FROM save_versions WHERE +user_id = ?1 "
+                      "AND id > ?2 GROUP BY game, family, core, slot, kind ORDER BY 6 LIMIT ?3",
+                      {user, since, static_cast<std::int64_t>(api::kMaxSaveChanges)});
+    api::SaveChanges out;
+    for (;;) {
+        const auto row = detail::first_row(s);
+        if (!row) {
+            return std::unexpected(SaveErrc::internal);
+        }
+        if (!*row) {
+            return out;
+        }
+        const auto kind = api::parse<api::SaveKind>(s->column_text(4));
+        if (!kind) {
+            return std::unexpected(SaveErrc::internal);
+        }
+        out.items.push_back(
+            {s->column_text(0),
+             {s->column_text(1), s->column_text(2), static_cast<int>(s->column_int(3)), *kind},
+             s->column_int(5)});
+    }
+}
+
 SaveResult<api::SaveList> SaveStore::list(std::int64_t user, std::string_view game) {
     auto s =
         prepared(*db_,

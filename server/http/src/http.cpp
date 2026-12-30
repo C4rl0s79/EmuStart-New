@@ -590,6 +590,17 @@ Response Dispatcher::saves_route(const RouteMatch& m, const Request& req, const 
         return Response{bhttp::status::no_content, 11};
     }
 
+    if (m.id == api::RouteId::getSaveChanges) {
+        const std::string_view target = req.target();
+        const std::size_t question = target.find('?');
+        const auto since = api::parse_since_query(
+            question == std::string_view::npos ? std::string_view{} : target.substr(question + 1));
+        if (!since) {
+            return from_parse(since);
+        }
+        const auto changes = saves_->changes(user, *since);
+        return changes ? json(api::to_json(*changes)) : failed(changes.error());
+    }
     const std::string game(m.param("game").value_or(""));
     if (!api::valid_save_game(game)) {
         return problem(ErrorCode::validation_failed, "game");
@@ -1110,6 +1121,7 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             return Response{bhttp::status::no_content, 11};
         }
+        case api::RouteId::getSaveChanges:
         case api::RouteId::getSaves:
         case api::RouteId::getSaveFiles:
         case api::RouteId::commitSave:

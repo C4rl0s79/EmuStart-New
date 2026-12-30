@@ -694,6 +694,20 @@ struct SaveList {
 
     friend bool operator==(const SaveList&, const SaveList&) = default;
 };
+// Bieżące wersje nowsze niż `since`, rosnąco po numerze; pełna strona = pytać dalej od ostatniego numeru.
+inline constexpr std::size_t kMaxSaveChanges = 500;
+struct SaveChange {
+    std::string game;
+    SaveBundleKey key;
+    std::int64_t version = 0;
+
+    friend bool operator==(const SaveChange&, const SaveChange&) = default;
+};
+struct SaveChanges {
+    std::vector<SaveChange> items;
+
+    friend bool operator==(const SaveChanges&, const SaveChanges&) = default;
+};
 struct SaveFile {
     std::string name;  // ścieżka względna, `/`
     std::int64_t size = 0;
@@ -1467,11 +1481,13 @@ struct Problem {
 [[nodiscard]] std::string to_json(const ReleaseFix& v);
 [[nodiscard]] ParseResult<SeriesLookup> parse_series_lookup(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const SeriesLookup& v);
+[[nodiscard]] ParseResult<SaveChanges> parse_save_changes(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SaveList> parse_save_list(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SaveSlot> parse_save_slot(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SaveFiles> parse_save_files(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SaveCommit> parse_save_commit(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SaveCommitResult> parse_save_commit_result(std::string_view body) noexcept;
+[[nodiscard]] std::string to_json(const SaveChanges& v);
 [[nodiscard]] std::string to_json(const SaveList& v);
 [[nodiscard]] std::string to_json(const SaveSlot& v);
 [[nodiscard]] std::string to_json(const SaveFiles& v);

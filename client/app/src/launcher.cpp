@@ -1,6 +1,7 @@
 #include "es/cli/app/launcher.hpp"
 
 #include "es/cli/app/console_files.hpp"
+#include "es/cli/app/device_folders.hpp"
 #include "es/cli/app/device_launch.hpp"
 #include "es/cli/app/emu_launcher.hpp"
 #include "es/cli/app/emu_session.hpp"
@@ -27,8 +28,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 namespace es::cli::app {
 
@@ -44,7 +47,8 @@ std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
 }
 
 constexpr std::string_view kSavesWait =
-    "Zapisy gry zostały na tym komputerze; wyślę je po powrocie połączenia.";
+    kWindows ? "Zapisy gry zostały na tym komputerze; wyślę je po powrocie połączenia."
+             : "Zapisy gry zostały na tym urządzeniu; wyślę je po powrocie połączenia.";
 constexpr std::string_view kSavesChanged =
     "Zapisy tej gry zmieniło też inne urządzenie; przy następnym uruchomieniu wybierzesz wersję.";
 
@@ -55,6 +59,7 @@ int playing = 0;
 
 struct Playing {
     Playing() {
+        const auto exchange = SaveSync::exclusive();  // trwająca wymiana kończy się przed grą
         const std::lock_guard lock(account_mu);
         ++playing;
     }
@@ -654,19 +659,23 @@ std::optional<Launcher::RememberedGame> Launcher::remembered(const std::string& 
     return out;
 }
 
+fs::path Launcher::saves_root() const {
+    return kWindows ? installer_->root_dir() : common::path_of(default_roms_dir()).parent_path();
+}
+
 ClientResult<std::string> Launcher::save_account(const std::function<void(const std::string&)>& stage) {
     const std::lock_guard lock(account_mu);
     const SaveOwner owner{session_->identity().server_id, session_->user_id(), session_->login()};
     if (owner.login.empty() || owner.user_id == 0 || !account_problem_.empty()) {
-        return known_save_folder(*db_, installer_->root_dir());
+        return known_save_folder(*db_, saves_root());
     }
     const fs::path& root = installer_->root_dir();
     // Dziennik podmienionych zapisów (6c-4) wskazuje stary folder, więc najpierw one.
     const bool idle = playing == 0 && !infra::running_under(root / "emulators") && leave_saves(root);
-    auto folder = own_save_folder(*db_, root, owner, idle, stage);
+    auto folder = own_save_folder(*db_, saves_root(), owner, idle, stage);
     if (!folder && folder.error().code == ClientErrc::disk) {
         account_problem_ = folder.error().message;  // do końca działania programu zostaje stary folder
-        return known_save_folder(*db_, installer_->root_dir());
+        return known_save_folder(*db_, saves_root());
     }
     return folder;
 }
@@ -836,8 +845,83 @@ ClientResult<void> Launcher::open_emulator(const std::string& package_id,
     return {};
 }
 
+bool Launcher::saves_idle() const {
+    // Pytający trzyma `SaveSync::exclusive`, więc gra nie ruszy przed końcem jego pracy.
+    const std::lock_guard lock(account_mu);
+    const fs::path& root = installer_->root_dir();
+    return playing == 0 && !infra::running_under(root / "emulators") && leave_saves(root);
+}
+
+ClientResult<std::string> Launcher::held_game() {
+    if (kWindows) {
+        return std::string();
+    }
+    const auto last = db_->query_text("SELECT value FROM settings WHERE key = 'device_game'");
+    if (!last) {
+        return fail(ClientErrc::storage, "baza klienta: ostatnia gra");
+    }
+    return last->value_or("");
+}
+
+ClientResult<int> Launcher::pull_saves(const std::function<bool()>& stop) {
+    const auto account = save_account();
+    if (!account || account->empty()) {
+        return account ? ClientResult<int>(0) : std::unexpected(account.error());
+    }
+    const auto held = held_game();
+    if (!held) {
+        return std::unexpected(held.error());
+    }
+    return saves_.pull(saves_root(), *account, [&] { return !stop() && saves_idle(); }, *held);
+}
+
+ClientResult<void> Launcher::adopt_device_saves(const api::RuntimeResolution& runtime, SaveGame game) {
+    const auto lock = SaveSync::exclusive();
+    game.slot = 1;  // RetroArch nie zna miejsc na zapisy
+    const fs::path to = SaveSync::dir_of(saves_root(), game);
+    std::error_code ec;
+    const auto device = device_game(runtime);
+    if (!device || device->family != "retroarch" || fs::exists(to, ec) || ec) {
+        return {};
+    }
+    // Zapisy w RetroArchu należą do właściciela urządzenia; następny gracz zaczyna od swoich.
+    const auto first = db_->query_text("SELECT saves FROM accounts ORDER BY id LIMIT 1");
+    if (!first || !*first || **first != game.account) {
+        return {};
+    }
+    const std::string own = installer_->base_dir(kRetroArchDirKey, "");
+    if (own.empty()) {
+        return {};
+    }
+    // Do folderu obok i jedna zmiana nazwy: przerwane przejęcie zaczyna się od nowa.
+    fs::path part = to;
+    part += ".przejmowane";
+    fs::remove_all(part, ec);
+    const fs::path entry = common::path_of(runtime.launch_profile.entry);
+    const std::string stem = common::utf8_of(entry.stem());
+    // RetroArch nazywa zapisy od pliku, który dostał: przy kilku płytach to lista programu.
+    const bool listed =
+        runtime.launch_profile.disc_count > 1 && lower(common::utf8_of(entry.extension())) != ".m3u";
+    const std::string as =
+        listed ? common::utf8_of(fs::path(playlist_name(runtime.game_id, runtime.variant_id)).stem()) : stem;
+    auto copied = copy_own_saves(common::path_of(own), device->core, runtime.system_id, stem, part, as);
+    if (!copied) {
+        fs::remove_all(part, ec);
+        return std::unexpected(std::move(copied.error()));
+    }
+    if (*copied > 0) {
+        fs::rename(part, to, ec);
+        if (ec) {
+            return fail(ClientErrc::disk, "przejęcie zapisów z RetroArch: " + ec.message());
+        }
+    }
+    return {};
+}
+
 ClientResult<PlayResult> Launcher::play_on_device(const api::RuntimeResolution& runtime,
-                                                  const std::function<void(const std::string&)>& stage) {
+                                                  const std::function<void(const std::string&)>& stage,
+                                                  const std::function<void(const std::string&)>& notice,
+                                                  SaveChoice choice, const std::string& state) {
     auto rom = installer_->installed(runtime.rom);
     if (!rom) {
         return std::unexpected(std::move(rom.error()));
@@ -865,20 +949,31 @@ ClientResult<PlayResult> Launcher::play_on_device(const api::RuntimeResolution& 
         return fail(ClientErrc::protocol, std::string("zainstaluj ") + (retroarch ? "RetroArch" : "ArmSX2") +
                                               " i spróbuj ponownie");
     }
+    const auto told = [&](const std::string& text) {
+        if (notice) {
+            notice(text);
+        }
+    };
     std::string original;  // plik ustawień samego RetroArcha
+    std::map<std::string, std::string> settings;
+    std::optional<SaveGame> played_saves;
+    fs::path states;
+    const Playing lasts;
     if (retroarch) {
-        const fs::path shared = common::path_of(default_roms_dir()).parent_path();
-        const auto account = save_account();
-        if (!account) {
-            return std::unexpected(account.error());
+        auto mine = save_game(runtime);
+        if (!mine) {
+            return std::unexpected(std::move(mine.error()));
         }
-        game->config = shared / "profiles" / common::path_of(*account) / "retroarch.cfg";
+        played_saves = std::move(*mine);
+        if (!state.empty() && other_slot_shown(*played_saves)) {
+            return fail(ClientErrc::protocol, std::string(kOtherSlot));
+        }
+        const fs::path shared = saves_root();
+        game->config = shared / "profiles" / common::path_of(played_saves->account) / "retroarch.cfg";
         original = common::utf8_of(shared.parent_path()) + "/Android/data/" + found + "/files/retroarch.cfg";
-        if (auto r = write_player_config(game->config, original); !r) {
-            return std::unexpected(std::move(r.error()));
-        }
         if (runtime.launch_profile.disc_count > 1 && kind != ".m3u") {
-            const fs::path list = game->config.parent_path() / "plyty.m3u";
+            const fs::path list =
+                game->config.parent_path() / playlist_name(runtime.game_id, runtime.variant_id);
             std::vector<fs::path> discs;
             for (const std::string& f : disc_entries(files)) {
                 discs.push_back(dir / common::path_of(f));
@@ -888,20 +983,82 @@ ClientResult<PlayResult> Launcher::play_on_device(const api::RuntimeResolution& 
             }
             game->rom = list;
         }
+        if (stage) {
+            stage("Sprawdzanie zapisów gry");
+        }
+        const fs::path saves = SaveSync::dir_of(shared, *played_saves);
+        states = saves / "states";
+        if (auto r = adopt_device_saves(runtime, *played_saves); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
+        std::error_code ec;
+        fs::create_directories(states, ec);
+        if (ec) {
+            return fail(ClientErrc::disk, "katalog zapisów gry: " + ec.message());
+        }
+        for (const auto step : {&end_chosen_state, &release_states}) {  // po awarii w trakcie poprzedniej gry
+            if (auto r = step(states); !r) {
+                return fail(ClientErrc::disk, r.error());
+            }
+        }
+        if (auto synced = saves_.sync(shared, *played_saves, choice, stage); !synced) {
+            if (synced.error().code == ClientErrc::disk) {
+                return std::unexpected(std::move(synced.error()));
+            }
+            if (synced.error().code != ClientErrc::network) {
+                told("Gra używa zapisów z tego urządzenia: " + synced.error().message + ".");
+            }
+        } else if (*synced) {
+            PlayResult waiting;
+            waiting.save_conflict = std::move(*synced);
+            return waiting;
+        }
+        if (auto r = guard_states(states); !r) {
+            return fail(ClientErrc::disk, r.error());
+        }
+        if (!state.empty()) {
+            if (!std::ranges::contains(list_states(states), state, &SavedState::name)) {
+                return fail(ClientErrc::disk, "tego zapisu już nie ma; otwórz listę zapisów jeszcze raz");
+            }
+            if (auto r = begin_chosen_state(states, state); !r) {
+                return fail(ClientErrc::disk, r.error());
+            }
+        }
+        // Zapisy jak na komputerze; reszta polityki dotyczy klawiszy i okna Windows.
+        settings = default_emu_policy("retroarch");
+        std::erase_if(settings, [](const auto& s) {
+            return !s.first.starts_with("savestate") && !s.first.starts_with("sort_") &&
+                   !s.first.starts_with("savefiles_");
+        });
+        settings["savestate_auto_load"] = state.empty() ? "false" : "true";
+        settings["savefile_directory"] = common::utf8_of(saves);
+        settings["savestate_directory"] = common::utf8_of(states);
+        auto last = db_->prepare("INSERT OR REPLACE INTO settings(key, value) VALUES ('device_game', ?1)");
+        if (!last || !last->bind_text(1, played_saves->key) || !last->step()) {
+            return fail(ClientErrc::storage, "baza klienta: ostatnia gra");
+        }
+        if (auto r = write_player_config(game->config, original, settings); !r) {
+            return std::unexpected(std::move(r.error()));
+        }
     }
     if (stage) {
         stage("Gra uruchomiona");
     }
     const std::int64_t started = now_ms();
     const auto played = system.play(*game);
+    const std::int64_t ended = now_ms();
     if (retroarch) {
-        [[maybe_unused]] const auto tidied =
-            write_player_config(game->config, original);  // zapisany w trakcie gry; następny start powtórzy
+        // RetroArch zapisuje plik w trakcie gry; nieudane sprzątanie powtórzy następny start.
+        [[maybe_unused]] const auto tidied = write_player_config(game->config, original, settings);
+        for (const auto step : {&end_chosen_state, &release_states}) {
+            if (auto r = step(states); !r) {
+                return fail(ClientErrc::disk, r.error());
+            }
+        }
     }
     if (!played) {
         return fail(ClientErrc::protocol, played.error());
     }
-    const std::int64_t ended = now_ms();
     if (retroarch && ended - started < 8000) {
         return fail(ClientErrc::protocol, "gra zamknęła się od razu. Jeśli w RetroArch nie ma rdzenia " +
                                               game->core + ", pobierz go tam: Load Core → Download a Core");
@@ -909,6 +1066,20 @@ ClientResult<PlayResult> Launcher::play_on_device(const api::RuntimeResolution& 
     auto id = log_.add(runtime.game_id, started, ended);
     if (!id) {
         return fail(ClientErrc::storage, "zapis sesji gry: " + id.error().message);
+    }
+    if (!played_saves) {
+        told("Zapisy tego emulatora zostają na razie tylko na tym urządzeniu.");
+    } else {
+        if (stage) {
+            stage("Wysyłanie zapisów gry");
+        }
+        if (const auto sent = saves_.sync(saves_root(), *played_saves, SaveChoice::ask, stage); !sent) {
+            told(sent.error().code == ClientErrc::network
+                     ? std::string(kSavesWait)
+                     : "Zapisy gry zostały tylko na tym urządzeniu: " + sent.error().message + ".");
+        } else if (*sent) {
+            told(std::string(kSavesChanged));
+        }
     }
     return PlayResult{*id, started, ended, std::nullopt};
 }
@@ -918,7 +1089,7 @@ ClientResult<PlayResult> Launcher::play_rom(const api::RuntimeResolution& runtim
                                             const std::function<void(const std::string&)>& notice,
                                             SaveChoice choice, const std::string& state) {
     if (!kWindows) {
-        return play_on_device(runtime, stage);
+        return play_on_device(runtime, stage, notice, choice, state);
     }
     const auto package = [&](const std::string& id) { return installer_->installed(id); };
 
@@ -1338,17 +1509,28 @@ ClientResult<SaveGame> Launcher::save_game(const api::RuntimeResolution& runtime
     }
     SaveGame out{std::move(*account), std::string(api::to_string(runtime.launch_profile.family)), "_",
                  runtime.launch_profile.save_key};
-    if (runtime.core) {
-        const auto core = installer_->installed(*runtime.core);
-        if (!core) {
-            return std::unexpected(core.error());
+    if (!kWindows) {
+        auto game = device_game(runtime);
+        if (!game) {
+            return std::unexpected(std::move(game.error()));
         }
-        const auto dll = std::ranges::find_if(
-            core->second.files, [](const mf::File& f) { return lower(f.path).ends_with("_libretro.dll"); });
-        if (dll == core->second.files.end()) {
-            return fail(ClientErrc::protocol, "w pakiecie rdzenia nie ma biblioteki: " + *runtime.core);
+        if (game->family == "retroarch") {
+            out.family = game->family;
+            out.core = game->save_core;
         }
-        out.core = common::utf8_of(common::path_of(slashes(dll->path)).stem());
+    } else if (runtime.core) {
+        if (const auto core = installer_->installed(*runtime.core)) {
+            const auto dll = std::ranges::find_if(core->second.files, [](const mf::File& f) {
+                return lower(f.path).ends_with("_libretro.dll");
+            });
+            if (dll == core->second.files.end()) {
+                return fail(ClientErrc::protocol, "w pakiecie rdzenia nie ma biblioteki: " + *runtime.core);
+            }
+            out.core = common::utf8_of(common::path_of(slashes(dll->path)).stem());
+        } else {  // rdzeń jeszcze niepobrany; nazwa z `core:<nazwa>:<kanał>` jest ta sama
+            const auto from = runtime.core->find(':') + 1;
+            out.core = runtime.core->substr(from, runtime.core->find(':', from) - from) + "_libretro";
+        }
     }
     if (SaveSync::supported(out.family)) {
         const auto slot = saves_.active_slot(out.account, out.key);
@@ -1365,10 +1547,16 @@ ClientResult<SavesView> Launcher::saves_of(const api::RuntimeResolution& runtime
     if (!game) {
         return std::unexpected(std::move(game.error()));
     }
-    const fs::path& root = installer_->root_dir();
+    const fs::path root = saves_root();
     SavesView out;
     out.game = std::move(*game);
     shown_ = out.game;
+    // Zapisy przerwanej gry wracają na miejsce przed wymianą, tak jak przed grą.
+    if (const auto lock = SaveSync::exclusive(); SaveSync::supported(out.game.family) &&
+                                                 held_game() != out.game.key && saves_idle() &&
+                                                 (kWindows || adopt_device_saves(runtime, out.game))) {
+        saves_.refresh(root, out.game);
+    }
     out.dir = SaveSync::dir_of(root, out.game) / "states";
     SaveGame other = out.game;
     for (std::size_t i = 0; i < out.places.size(); ++i) {
@@ -1389,11 +1577,13 @@ ClientResult<SavesView> Launcher::saves_of(const api::RuntimeResolution& runtime
 
 ClientResult<void> Launcher::change_saves(const api::RuntimeResolution& runtime, const SavesChange& change,
                                           const std::function<void(const std::string&)>& stage) {
-    const fs::path& root = installer_->root_dir();
-    if (infra::running_under(root / "emulators")) {
+    const auto lock = SaveSync::exclusive();
+    const fs::path root = saves_root();
+    if (infra::running_under(installer_->root_dir() / "emulators")) {
         return fail(ClientErrc::protocol, "zamknij najpierw grę; emulator ma otwarte te zapisy");
     }
-    if (auto r = leave_saves(root); !r) {  // zapisy przerwanej gry nadpisałyby później przywróconą wersję
+    if (auto r = leave_saves(installer_->root_dir());
+        !r) {  // zapisy przerwanej gry nadpisałyby później przywróconą wersję
         return fail(ClientErrc::disk, r.error());
     }
     const auto game = save_game(runtime);
@@ -1455,6 +1645,7 @@ ClientResult<void> Launcher::change_saves(const api::RuntimeResolution& runtime,
 }
 
 ClientResult<SaveCatchUp> Launcher::upload_saves(const std::function<void(const std::string&)>& stage) {
+    const auto lock = SaveSync::exclusive();
     if (infra::running_under(installer_->root_dir() / "emulators")) {
         return SaveCatchUp{};  // emulator, który przeżył klienta, ma te pliki otwarte
     }
@@ -1465,7 +1656,7 @@ ClientResult<SaveCatchUp> Launcher::upload_saves(const std::function<void(const 
     if (!account || account->empty()) {
         return account ? ClientResult<SaveCatchUp>{} : std::unexpected(std::move(account.error()));
     }
-    auto sent = saves_.catch_up(installer_->root_dir(), *account, stage);
+    auto sent = saves_.catch_up(saves_root(), *account, stage);
     if (sent && !account_problem_.empty()) {
         return fail(ClientErrc::disk, "zapisy gier zostały w starym folderze: " + account_problem_);
     }

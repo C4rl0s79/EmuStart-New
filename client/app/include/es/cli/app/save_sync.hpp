@@ -8,10 +8,13 @@
 #include "es/cli/app/save_states.hpp"
 #include "es/db/sqlite.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -96,6 +99,15 @@ public:
 
     // Gracz sam usunął albo przeniósł ostatni stan z `states`. Bez tego znaku pusty folder znaczy nową
     // instalację i stany wracają z serwera (ADR 0022).
+    // Zapisy gry z serwera do wszystkich miejsc, dla listy. Różne na obu stronach zostają bez zmian.
+    void refresh(const std::filesystem::path& root, SaveGame game);
+    // Nowsze zapisy z innych urządzeń, dla gier z tego urządzenia. `idle` pytane przed każdą grą: w trakcie
+    // gry nic się nie zmienia, a reszta czeka na następne wywołanie. Wynik: ile paczek było do wymiany.
+    // `held`: gra, której pliki może trzymać otwarty emulator, więc nie w tle.
+    [[nodiscard]] ClientResult<int> pull(const std::filesystem::path& root, const std::string& account,
+                                         const std::function<bool()>& idle, const std::string& held = {});
+    // Nikt inny nie zmienia zapisów, dopóki blokada żyje.
+    [[nodiscard]] static std::unique_lock<std::recursive_mutex> exclusive();
     static void mark_emptied(const std::filesystem::path& states);
 
     struct Version {
@@ -129,6 +141,7 @@ private:
                                               const std::vector<api::SaveFile>& files);
     [[nodiscard]] static ClientResult<std::vector<api::SaveFile>> scan(
         const Bundle& b, const std::vector<api::SaveFile>& known);
+    [[nodiscard]] bool here(const std::filesystem::path& dir, const std::string& key);
     [[nodiscard]] ClientResult<std::string> get(const std::string& target);
     // Bieżąca wersja na serwerze; `id` 0 = żadna.
     [[nodiscard]] ClientResult<api::SaveVersion> current_of(const Bundle& b);
@@ -145,7 +158,13 @@ private:
 
     Session* session_;
     db::Database* db_;
-    std::set<std::string> verified_;  // konta, których zapisy sprawdzono już na serwerze
+    struct Pulled {
+        std::int64_t since = 0;              // numer ostatniej obejrzanej zmiany na serwerze
+        std::optional<std::int64_t> failed;  // stąd jeszcze raz po `retry`
+        std::chrono::steady_clock::time_point retry{};
+    };
+    std::map<std::string, Pulled> pulled_;  // według konta
+    std::set<std::string> verified_;        // konta, których zapisy sprawdzono już na serwerze
 };
 
 }  // namespace es::cli::app

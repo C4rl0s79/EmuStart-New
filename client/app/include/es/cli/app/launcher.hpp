@@ -139,6 +139,8 @@ public:
                                                   const SavesChange& change,
                                                   const std::function<void(const std::string&)>& stage = {});
     // Zapisy zmienione bez połączenia albo przed tą wersją programu; wynik: liczba gier.
+    // Nowsze zapisy z innych urządzeń gracza; w trakcie gry nic nie robi.
+    [[nodiscard]] ClientResult<int> pull_saves(const std::function<bool()>& stop);
     [[nodiscard]] ClientResult<SaveCatchUp> upload_saves(
         const std::function<void(const std::string&)>& stage = {});
     // Poprzednie wersje ustawień emulatorów gracza (6d-3), dla emulatorów, w których już grał.
@@ -195,7 +197,17 @@ private:
     [[nodiscard]] ClientResult<SaveGame> save_game(const api::RuntimeResolution& runtime);
     // Android: gra w emulatorze zainstalowanym w systemie.
     [[nodiscard]] ClientResult<PlayResult> play_on_device(
-        const api::RuntimeResolution& runtime, const std::function<void(const std::string&)>& stage);
+        const api::RuntimeResolution& runtime, const std::function<void(const std::string&)>& stage,
+        const std::function<void(const std::string&)>& notice, SaveChoice choice, const std::string& state);
+    // Zapisy, które gracz miał w RetroArchu urządzenia, zanim zagrał w tę grę z EmuStart.
+    [[nodiscard]] ClientResult<void> adopt_device_saves(const api::RuntimeResolution& runtime, SaveGame game);
+    // Nic nie używa zapisów, a zapisy przerwanej gry są już na swoim miejscu.
+    [[nodiscard]] bool saves_idle() const;
+    // Android: gra, której emulator może być nadal otwarty w tle (system tego nie mówi); jej zapisów nie
+    // zmienia nic poza jej uruchomieniem. Na Windows pusta.
+    [[nodiscard]] ClientResult<std::string> held_game();
+    // Folder, w którym leży `saves`: obok programu, a na Androidzie we wspólnej pamięci z emulatorami.
+    [[nodiscard]] std::filesystem::path saves_root() const;
     // Start, czekanie na całe drzewo procesów i zapis sesji.
     [[nodiscard]] ClientResult<PlayResult> run(const std::string& game_id, const std::filesystem::path& exe,
                                                const std::vector<std::wstring>& args,

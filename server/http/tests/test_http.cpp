@@ -1124,6 +1124,17 @@ TEST_CASE("6c-1: zapisy gier przez API - kawalki, wersje, konflikt, cudze konto"
     const auto version = es::api::parse_save_commit_result(post(token).body()).value().version;
     REQUIRE(version > 0);
 
+    const auto changes = [&](const std::string& query) {
+        return es::api::parse_save_changes(
+                   s.call(bhttp::verb::get, "/api/v1/me/saves" + query, {}, token).body())
+            .value()
+            .items;
+    };
+    REQUIRE(changes("").size() == 1);
+    CHECK(changes("")[0] == es::api::SaveChange{"snes_a", commit.key, version});
+    CHECK(changes("?since=" + std::to_string(version)).empty());
+    CHECK(s.call(bhttp::verb::get, "/api/v1/me/saves", {}, other).body() == R"({"items":[]})");
+    CHECK(s.call(bhttp::verb::get, "/api/v1/me/saves?since=x", {}, token).result() != bhttp::status::ok);
     const std::string files = "/api/v1/me/saves/snes_a/" + std::to_string(version);
     CHECK(es::api::parse_save_list(s.call(bhttp::verb::get, "/api/v1/me/saves/snes_a", {}, token).body())
               .value()

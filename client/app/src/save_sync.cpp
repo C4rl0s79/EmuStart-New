@@ -2,6 +2,7 @@
 
 #include "db_write.hpp"
 
+#include "es/cli/app/emu_session.hpp"
 #include "es/cli/app/save_swap.hpp"
 #include "es/common/file_ops.hpp"
 #include "es/common/path.hpp"
@@ -16,6 +17,7 @@
 #include <chrono>
 #include <format>
 #include <fstream>
+#include <mutex>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -32,6 +34,9 @@ using Files = std::vector<api::SaveFile>;
 constexpr const char* kBackups = ".kopie";
 constexpr const char* kIncoming = ".pobierane";
 constexpr std::size_t kBackupsKept = 5;
+
+// Okno „Zapisy” i wysyłanie zaległości działają w różnych wątkach na tych samych folderach.
+std::recursive_mutex exchange_mu;
 
 std::unexpected<ClientError> fail(ClientErrc code, std::string message) {
     return std::unexpected(ClientError{code, std::move(message)});
@@ -526,6 +531,100 @@ ClientResult<void> SaveSync::apply(const Bundle& b, const std::vector<SavePick>&
     return {};
 }
 
+std::unique_lock<std::recursive_mutex> SaveSync::exclusive() {
+    return std::unique_lock(exchange_mu);
+}
+
+void SaveSync::refresh(const fs::path& root, SaveGame game) {
+    for (game.slot = 1; game.slot <= api::kSaveSlots; ++game.slot) {
+        if (const auto r = sync(root, game, SaveChoice::ask, {});
+            !r && r.error().code == ClientErrc::network) {
+            return;  // bez połączenia lista pokazuje to, co jest na dysku
+        }
+    }
+}
+
+ClientResult<int> SaveSync::pull(const fs::path& root, const std::string& account,
+                                 const std::function<bool()>& idle, const std::string& held) {
+    int exchanged = 0;
+    Pulled& at = pulled_[account];
+    const auto now = std::chrono::steady_clock::now();
+    if (at.failed && now >= at.retry) {
+        at.since = std::min(at.since, *at.failed);
+        at.failed.reset();
+    }
+    std::int64_t& since = at.since;
+    for (;;) {
+        auto res = session_->send(net::Request{
+            bhttp::verb::get, "/api/v1/me/saves?since=" + std::to_string(since), {}, std::nullopt});
+        if (!res) {
+            return std::unexpected(std::move(res.error()));
+        }
+        if (res->result_int() == 404) {
+            return 0;  // starszy serwer: zapisy wymienia uruchomienie gry
+        }
+        const auto page = res->result_int() == 200 ? api::parse_save_changes(res->body())
+                                                   : api::ParseResult<api::SaveChanges>{};
+        if (res->result_int() != 200 || !page) {
+            return fail(ClientErrc::protocol,
+                        "zapisy gier: serwer odpowiedział " + std::to_string(res->result_int()));
+        }
+        for (const api::SaveChange& c : page->items) {
+            if (c.version <= since) {
+                return fail(ClientErrc::protocol, "zapisy gier: serwer powtarza zmiany");
+            }
+            const SaveGame game{account, c.key.family, c.key.core, c.game, c.key.slot};
+            // GOG: zapisy leżą u gry i wygrywają z folderem programu, więc wymienia je tylko uruchomienie.
+            if (c.game != kSettings && synced(game.family) && game.family != "gog" && c.game != held) {
+                const std::lock_guard lock(exchange_mu);  // przed pytaniem: gra czeka na koniec wymiany
+                if (!idle()) {
+                    return exchanged;
+                }
+                const fs::path dir = dir_of(root, game);
+                const Bundle b{account_dir(root, account, 1),
+                               c.key.kind == api::SaveKind::states ? dir / "states" : dir, game, c.key};
+                const auto base = base_of(b);
+                if (!base) {
+                    return std::unexpected(base.error());
+                }
+                if ((!*base || (*base)->version < c.version) && here(dir, c.game)) {
+                    const auto r = sync(root, game, SaveChoice::ask, {});
+                    if (!r && r.error().code == ClientErrc::network) {
+                        return std::unexpected(r.error());
+                    }
+                    exchanged += r && !*r ? 1 : 0;  // konflikt pokaże uruchomienie gry
+                    if (!r && !at.failed) {         // pełny dysk albo zajęty plik: nie co 15 sekund od nowa
+                        at.failed = since;
+                        at.retry = now + std::chrono::minutes(5);
+                    }
+                }
+            }
+            since = c.version;
+        }
+        if (page->items.size() < api::kMaxSaveChanges) {
+            return exchanged;
+        }
+    }
+}
+
+// Gra jest na tym urządzeniu: ma już folder zapisów albo jest zainstalowana. Na Androidzie bez folderu nie:
+// najpierw trzeba przejąć zapisy, które gracz ma w RetroArch.
+bool SaveSync::here(const fs::path& dir, const std::string& key) {
+    std::error_code ec;
+    if (fs::exists(dir, ec)) {
+        return true;
+    }
+#ifdef _WIN32
+    auto s = db_->prepare(
+        "SELECT 1 FROM local_bindings b JOIN packages_installed p ON p.package_id = b.rom_pkg AND "
+        "p.state = 'installed' WHERE instr(b.launch_profile_json, ?1) > 0 LIMIT 1");
+    return s && s->bind_text(1, "\"save_key\":\"" + key + "\"") && s->step().value_or(false);
+#else
+    static_cast<void>(key);
+    return false;
+#endif
+}
+
 void SaveSync::mark_emptied(const fs::path& states) {
     std::error_code ec;
     fs::create_directories(emptied_mark(states), ec);
@@ -658,14 +757,20 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync_bundle(const Bundle& b,
 
 ClientResult<std::optional<SaveConflict>> SaveSync::sync(const fs::path& root, const SaveGame& game,
                                                          SaveChoice choice, const Stage& stage) {
+    const std::lock_guard lock(exchange_mu);
     if ((!synced(game.family) && game.key != kSettings) || !api::valid_save_game(game.key)) {
         return std::nullopt;
+    }
+    const fs::path dir = dir_of(root, game);
+    for (const auto step : {&end_chosen_state, &release_states}) {  // po awarii w trakcie gry
+        if (auto r = step(dir / "states"); !r) {
+            return fail(ClientErrc::disk, r.error());
+        }
     }
     if (session_->offline()) {
         return fail(ClientErrc::network, "serwer nie odpowiada");
     }
     const Stage told = stage ? stage : [](const std::string&) {};
-    const fs::path dir = dir_of(root, game);
     const fs::path account = root / "saves" / common::path_of(game.account);
     // Zapisy pierwsze: przy konflikcie stany też czekają na decyzję.
     for (const api::SaveKind kind : {api::SaveKind::saves, api::SaveKind::states}) {
@@ -692,6 +797,7 @@ ClientResult<std::optional<SaveConflict>> SaveSync::sync(const fs::path& root, c
 
 ClientResult<SaveCatchUp> SaveSync::catch_up(const fs::path& root, const std::string& account,
                                              const Stage& stage) {
+    const std::lock_guard lock(exchange_mu);
     std::vector<SaveGame> games;
     std::error_code ec;
     const auto folders = [&ec](const fs::path& dir) {
@@ -927,6 +1033,7 @@ ClientResult<std::vector<SaveSync::Version>> SaveSync::versions(const SaveGame& 
 
 ClientResult<void> SaveSync::restore_version(const fs::path& root, const SaveGame& game, api::SaveKind kind,
                                              std::int64_t id, const Stage& stage) {
+    const std::lock_guard lock(exchange_mu);
     if (session_->offline()) {
         return fail(ClientErrc::network, "serwer nie odpowiada");
     }
