@@ -314,6 +314,16 @@ TEST_CASE("6b-11b: katalogi pakietow emulatorow i gier", "[fast][client]") {
     CHECK(app::runtime_dir("gog:7").empty());
 }
 
+TEST_CASE("A1-5: poza Windows klient nie bierze programow dla Windows", "[fast][client]") {
+    for (const char* program : {"emu:retroarch:nightly", "core:snes9x:nightly", "core:capsimg:nightly"}) {
+        CHECK(app::runs_here(program, true));
+        CHECK_FALSE(app::runs_here(program, false));
+    }
+    for (const char* data : {"bios:all", "rom:7"}) {
+        CHECK(app::runs_here(data, false));
+    }
+}
+
 TEST_CASE("6b-11b: emulatory z serwera, gra z ROM-u z przygotowaniem na serwerze, usuniecie",
           "[fast][client]") {
     Fixture f;

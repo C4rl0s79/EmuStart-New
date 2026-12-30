@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: A1-5 — Telefon i tablet nie pobierają emulatorów dla Windows
+
+- Serwer ma jedną listę emulatorów, rdzeni i BIOS-ów, a klient po zalogowaniu pobierał ją całą. Na Androidzie były to programy dla Windows, których nie da się tam uruchomić.
+- Klient na Androidzie nie pobiera już niczego na zapas. Przy instalacji gry bierze grę i jej BIOS-y, bez emulatora i rdzenia dla Windows.
+- Bez zmian: Windows, serwer i format odpowiedzi. Osobne emulatory dla Androida to następny krok, do osobnej zgody.
+
+Zakres systemowy: jedna reguła dla obu dróg, którymi klient pobiera emulatory: pobierania w tle i instalacji gry.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/emucatalog.py`, `emustart/emustart/emustore.py` oraz kod Androida (`Installer.kt`).
+- przeniesione: serwer trzyma emulatory dla Windows, a telefon ich nie pobiera.
+- pominięte: instalowanie emulatorów na Androidzie, bo należy do następnego kroku.
+U innych użytkowników: klient na Androida nie był jeszcze wydany, więc nic się nie zmienia.
+
 ### Plan: A1 — Klient na Androidzie: logowanie, biblioteka, dotyk i pad
 
 - **A1-1, logowanie.** Na ekranie „Połącz z biblioteką gier” dochodzi przycisk „SKANUJ KOD QR”: czyta kod, który strona serwera już pokazuje obok linku. Skaner Google Play, bez uprawnienia do aparatu; bez Google Play zostaje wklejenie linku. Zeskanowany tekst trafia do tego samego pola i tej samej kontroli co link wklejony, a połączenie zaczyna się dopiero po naciśnięciu „POŁĄCZ”.

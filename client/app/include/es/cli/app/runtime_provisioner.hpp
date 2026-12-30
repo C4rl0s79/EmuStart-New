@@ -15,6 +15,13 @@ namespace es::cli::app {
 
 // Stały katalog pakietu względem <root> (ADR 0014); pusty = to nie jest emulator, rdzeń ani BIOS.
 [[nodiscard]] std::string runtime_dir(std::string_view package_id);
+#ifdef _WIN32
+inline constexpr bool kWindows = true;
+#else
+inline constexpr bool kWindows = false;
+#endif
+// Emulatory i rdzenie na serwerze to programy dla Windows; BIOS-y i gry są wspólne dla wszystkich systemów.
+[[nodiscard]] bool runs_here(std::string_view package_id, bool windows = kWindows);
 // `<base>/<system>/<skrót gry>/<wersja>`; `base` = folder ROM-ów (`roms` albo z ustawień).
 [[nodiscard]] std::string rom_dir(const std::string& base, const api::RuntimeResolution& runtime);
 
