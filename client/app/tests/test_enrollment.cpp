@@ -149,7 +149,7 @@ TEST_CASE("Klient: sesja odnawia token przed koncem godziny i po uniewaznieniu u
 }
 
 TEST_CASE("A2-4: odnowienie sesji przy zajetym serwerze powtarza sie najwyzej raz", "[client]") {
-    Fixture f({}, 600, true);
+    Fixture f({}, 600, true, 3);
     auto id = enrolled(f);
     id.endpoints.front().port = f.server->bound().back().port();
     app::Session busy(id);

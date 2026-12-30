@@ -11,6 +11,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 - Odnowienie sesji przy zajętym serwerze ponawia się raz, a nie pięć razy, więc inne zapytania programu krócej czekają.
 - Powrót programu na ekran: przerwane w tle pobieranie grafik i próba połączenia nie zostawiają po sobie śladu, który ukryłby następny, prawdziwy błąd.
 - Folder kart pamięci PS2 jest szukany z pominięciem folderu gier i tylko do pierwszego znalezienia.
+- Testy limitu zapytań ustawiają niższy limit, więc nie zależą od szybkości maszyny; limit serwera bez zmian.
 - Gdy system odmówi pobierania w tle, program działa dalej, a pobieranie trwa, dopóki jest na ekranie.
 
 Zakres systemowy: wszystkie miejsca wskazane w przeglądzie kroków A2, A2-1, A2-2 i A2-3, bez jednego, które czeka na decyzję użytkownika.

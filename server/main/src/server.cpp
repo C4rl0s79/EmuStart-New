@@ -415,6 +415,7 @@ struct Server::Impl {
     }
 
     // Nasłuchy z konfiguracji: start serwera i przeładowanie z panelu (żaden `TlsServer` wtedy nie działa).
+    std::size_t public_per_second = ServerOptions{}.public_requests_per_second;
     http::TlsServerOptions listen_options(const ServerConfig& cfg) {
         active = cfg;
         dispatcher->set_hosts(hosts_of(cfg));
@@ -443,6 +444,7 @@ struct Server::Impl {
             o.listeners.push_back(listener_of(*cfg.public_listener, api::NetworkZone::public_));
             o.tunnel_host = cfg.tunnel_host;
         }
+        o.public_limits.max_requests_per_second = public_per_second;
         o.cert_pem = tls.cert_pem;
         o.key_pem = std::string(tls.key_pem.reveal());
         o.maintenance = [this] {
@@ -622,6 +624,7 @@ struct Server::Impl {
             [this] { return now(); });
         dispatcher->set_portal(portal.get());
         dispatcher->set_media_limit(opt.media_per_minute);
+        public_per_second = opt.public_requests_per_second;
         rom_packager = std::make_unique<emu::RomPackager>(db, content);
         dispatcher->set_rom_packages(
             [this](std::int64_t variant) -> std::expected<emu::RomState, std::string> {
