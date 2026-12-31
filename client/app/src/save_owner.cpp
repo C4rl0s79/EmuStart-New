@@ -141,7 +141,7 @@ ClientResult<Known> known(db::Database& db) {
 }  // namespace
 
 std::string save_folder(const SaveOwner& owner) {
-    return "gracz_" + owner.server_id.substr(0, 16) + "_" + std::to_string(owner.user_id);
+    return old_folder(owner.login);
 }
 
 ClientResult<std::string> known_save_folder(db::Database& db, const fs::path& root) {
@@ -184,9 +184,9 @@ ClientResult<std::string> own_save_folder(db::Database& db, const fs::path& root
         }
         return fail(code, std::move(why));
     };
-    // Tylko konto, które ten gracz miał tu przed 8-85; po zmianie serwera `save_account` jest pusty.
-    if (now->folder.empty() && now->login == owner.login) {
-        old = old_folder(owner.login);
+    // Przeniesienie z wcześniejszego folderu (np. `gracz_<id>` sprzed A4-7) do `konto_<login>`.
+    if (!now->folder.empty() && now->folder != folder) {
+        old = now->folder;
         const fs::path from = root / "saves" / common::path_of(old);
         const auto taken = read_text(mark_of(root, old));
         std::error_code ec;
@@ -194,17 +194,17 @@ ClientResult<std::string> own_save_folder(db::Database& db, const fs::path& root
         if (ec) {
             return fail(ClientErrc::disk, "folder zapisów gier: " + ec.message());
         }
-        if (taken && *taken != folder && *taken != folder + std::string(kDone)) {
-            old.clear();  // gracz innego serwera
+        if (!there) {
+            old.clear();
         } else if (!may_move) {
             settle(root, old);
             return old;
-        } else if (there && (!taken || *taken == folder)) {  // gotowe = kopia jest i ma już nowszy postęp
+        } else if (!taken || *taken == folder) {  // gotowe = kopia jest i ma już nowszy postęp
             settle(root, old);
             if (stage) {
                 stage("Kopiowanie zapisów gier do folderu gracza");
             }
-            const fs::path to = root / "saves" / folder;
+            const fs::path to = root / "saves" / common::path_of(folder);
             if (fs::exists(to, ec)) {  // baza z kopii albo przerwane przejęcie: niczego nie kasować
                 fs::path other = to;
                 other += "." + std::to_string(std::chrono::system_clock::now().time_since_epoch().count());

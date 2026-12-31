@@ -269,10 +269,11 @@ void connect_emulators() {
         const QJniObject config = text(common::utf8_of(game.config));
         const QJniObject problem = QJniObject::callStaticObjectMethod(
             kEmulators, "play",
-            "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)"
+            "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/"
+            "String;Z)"
             "Ljava/lang/String;",
             activity.object<jobject>(), family.object<jstring>(), core.object<jstring>(),
-            rom.object<jstring>(), config.object<jstring>());
+            rom.object<jstring>(), config.object<jstring>(), static_cast<jboolean>(game.fresh));
         if (env.checkAndClearExceptions() || !problem.isValid()) {
             return std::unexpected("system nie otworzył emulatora");
         }

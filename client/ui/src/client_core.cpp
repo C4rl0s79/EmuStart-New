@@ -1800,13 +1800,21 @@ void ClientCore::publishFolders(const QString& message, bool failed) {
     if (const QStringList roots = storage_roots(); !roots.isEmpty()) {
         const fs::path storage = common::path_of(utf8(roots.front()));
         std::error_code ec;
+        const bool asked = !installer_->base_dir(app::kFoldersAskedKey, "").empty();
         const fs::path retro = storage / "RetroArch";
         const auto own = [&](const char* key, const std::function<fs::path()>& found) {
-            const std::string set = installer_->base_dir(key, "");
-            m.insert(QString::fromLatin1(key),
-                     QVariantMap{{QStringLiteral("path"), qs(set.empty() ? common::utf8_of(found()) : set)},
-                                 {QStringLiteral("custom"), false},
-                                 {QStringLiteral("free"), -1.0}});
+            std::string set = installer_->base_dir(key, "");
+            if (set.empty()) {
+                if (const fs::path detected = found(); !detected.empty()) {
+                    set = common::utf8_of(detected);
+                    if (asked && db_) {
+                        [[maybe_unused]] const auto ok = app::save_setting(*db_, key, set);
+                    }
+                }
+            }
+            m.insert(QString::fromLatin1(key), QVariantMap{{QStringLiteral("path"), qs(set)},
+                                                           {QStringLiteral("custom"), false},
+                                                           {QStringLiteral("free"), -1.0}});
         };
         own(app::kRetroArchDirKey, [&] { return fs::is_directory(retro, ec) ? retro : fs::path(); });
         own(app::kPs2DirKey, [&] {
@@ -1817,7 +1825,7 @@ void ClientCore::publishFolders(const QString& message, bool failed) {
             }
             return ps2_found_;
         });
-        m.insert(QStringLiteral("asked"), !installer_->base_dir(app::kFoldersAskedKey, "").empty());
+        m.insert(QStringLiteral("asked"), asked);
         folders_shown_ = m;
     }
     emit foldersLoaded(m);

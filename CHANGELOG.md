@@ -5,6 +5,48 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: A4-9 — automatyczne przeniesienie starszych stanów PCSX2 ze slotu `00` na wolny slot `01..10`
+
+- `promote_zero_p2s_states` w `save_states.{hpp,cpp}` przed uruchomieniem PCSX2 na PC przenosi istniejące pliki `*.00.p2s` (sprzed `A4-7`) na pierwszy wolny slot `01..10`, żeby PCSX2 od razu pokazał je w menu *Load State* bez konieczności ponownego zapisu na Androidzie.
+- Zakres: `save_states.{hpp,cpp}`, `launcher.cpp` (tylko `family == "pcsx2"`) oraz testy.
+
+### Plan: A4-8 — każda gra PS2 w ArmSX2 dostaje własną pustą kartę pamięci zamiast kopii karty z urządzenia
+
+- `begin_armsx2_saves` w `device_launch.cpp` przestaje kopiować istniejącą kartę `mcd001.ps2` z urządzenia do folderu gry, gdy gra nie ma jeszcze własnej karty na serwerze: dotychczasowa karta z urządzenia jest jedynie odkładana na czas gry i usuwana z `memcards`, dzięki czemu ArmSX2 zakłada czystą kartę wyłącznie dla tej gry, a po wyjściu oddaje ją do `SaveSync` i przywraca kartę urządzenia.
+- Zakres: `device_launch.cpp` oraz `test_device_launch.cpp`. PCSX2 na PC (który ma osobny folder `MemoryCards` per gra) oraz RetroArch (pliki `.srm` per gra) pozostają bez zmian.
+
+### Plan: A4-7 — czytelna nazwa folderu konta (`konto_<login>`) i zgodność slotów stanów PS2 (`00..09` ↔ `01..10`)
+
+- `save_folder` w `save_owner.cpp` wraca do czytelnej nazwy `konto_<login>` (z zamianą `.` na `~`) zamiast `gracz_<id_serwera>_<id_konta>`, z bezpiecznym przeniesieniem istniejących folderów `gracz_*` przy pierwszym połączeniu.
+- `device_launch.cpp` mapuje numery slotów stanów `.p2s` przy wymianie z ArmSX2: `00..09` (ArmSX2) ↔ `01..10` (PCSX2 na PC i `SaveSync`), żeby każdy szybki zapis z Androida był widoczny w menu *Load State* PCSX2 po zwykłym uruchomieniu gry przyciskiem GRAJ.
+- Zakres: `save_owner.{hpp,cpp}`, `device_launch.cpp` oraz ich testy (`test_save_owner.cpp`, `test_device_launch.cpp`). Inne emulatory, tryb TV/Desktop oraz API serwera pozostają bez zmian.
+
+### Plan: A4-6 — wspólne zapisy i stany gier PS2 z ArmSX2 na Androidzie
+
+- Gry PS2 uruchamiane przez ArmSX2 na Androidzie korzystają z tego samego `SaveSync` (`pcsx2`) co PCSX2 na komputerze: przed grą program pobiera zapisy i stany z serwera, a po wyjściu z emulatora wysyła zmiany.
+- Karta pamięci `Mcd001.ps2` (dopasowanie nazwy bez względu na wielkość liter, np. `mcd001.ps2`) w folderze ArmSX2 (`dir.ps2/memcards`) jest na czas gry podmieniana kartą tej gry; dotychczasowa karta z urządzenia jest odkładana i wraca po zakończeniu gry (a po przerwaniu aplikacji — przy kolejnym starcie lub zmianie zapisów). Przy pierwszym uruchomieniu gry bez karty na serwerze i w folderze gracza program kopiuje istniejącą kartę z urządzenia.
+- Stany gier `.p2s` (z pominięciem `.backup`) w `dir.ps2/sstates` są wymieniane z folderem `states` gracza; przed kopiowaniem sprawdzana jest zgodność wpisu `PCSX2 Savestate Version.id` w archiwum `.p2s`. Wybrany w oknie „Zapisy” stan trafia dodatkowo jako `*.autosave.p2s`, żeby ArmSX2 wczytał go przy starcie (z opcją „Auto-load last state on boot”).
+- Bez wskazanego folderu ArmSX2 gra uruchamia się z komunikatem, że zapisy zostają na urządzeniu. Gdy folder ArmSX2 lub RetroArch zostanie wykryty automatycznie w pamięci urządzenia, program zapamiętuje go w ustawieniach zamiast pokazywać go tylko na ekranie.
+
+Zakres systemowy: wspólne `Launcher::play_on_device`, `saves_idle` i `change_saves` dla rodziny `armsx2`; RetroArch oraz Windows bez zmian.
+Poprzednie wersje: EmustartNXT (`lumen/engine/android/.../Saves.kt`).
+- przeniesione: podmiana `Mcd001.ps2` na czas gry, odkładanie poprzedniej karty, pomijanie `.backup` w stanach `.p2s`, kopiowanie początkowej karty z urządzenia.
+- pominięte: osobne okno konfliktów w Javie (używa wspólnego mechanizmu `SaveSync` w `ClientCore`); `AetherSX2`/`NetherSX2` (na razie w `device_folders` i `Emulators.java` obsługiwany jest `ArmSX2`).
+U innych użytkowników: stany `.p2s` o niezgodnej wersji `PCSX2 Savestate Version.id` nie są nadpisywane ani wczytywane.
+
+### Plan: A4-5 — GRAJ działa także wtedy, gdy RetroArch jest nadal otwarty
+
+- Gracz wychodził z gry przyciskiem ekranu głównego, naciskał GRAJ i dostawał czarny ekran, bo RetroArch działał w tle, a program kazał systemowi zacząć go od nowa.
+- Ta sama gra: RetroArch wraca do niej w miejscu, w którym została. Inna gra: RetroArch kończy poprzednią i zaczyna nową.
+- Ta sama gra zaczyna się od nowa, gdy gracz wybrał szybki zapis z listy albo gdy z innego urządzenia przyszły nowsze zapisy. Inaczej stare zapisy z pamięci RetroArch zastąpiłyby nowe.
+- Skróty na Androidzie mają kończyć emulator, nie samą grę.
+
+Zakres systemowy: wspólny start RetroArch, więc wszystkie jego rdzenie na Androidzie. ArmSX2 bez zmian.
+Poprzednie wersje: EmustartNXT: `emustart/emustart/launcher.py`.
+- przeniesione: nic; wersja na Androida miała tę samą usterkę.
+- pominięte: nic.
+U innych użytkowników: potrzebny RetroArch, który rozpoznaje drugą grę (sprawdzone na 1.22.2).
+
 ### Plan: A4-4 — wybrany emulator pobiera się od razu, a wymiana zapisów nie wchodzi w grę
 
 - Po wybraniu emulatora dla gry albo platformy program od razu pobiera go z serwera. Gdy serwer dopiero go ściąga, program pyta co 5 sekund, do 5 minut. Dotąd emulator przychodził z uruchomieniem gry albo raz na godzinę.

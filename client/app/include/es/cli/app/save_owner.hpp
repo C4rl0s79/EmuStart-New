@@ -17,17 +17,16 @@ struct SaveOwner {
     std::string login;
 };
 
-// `gracz_<początek id serwera>_<id konta>`: login może się powtórzyć na innym serwerze.
+// `konto_<login>`: czytelny folder gracza w `saves/` (z zamianą `.` na `~`).
 [[nodiscard]] std::string save_folder(const SaveOwner& owner);
 
 // Folder w `saves/` ostatnio znany dla bieżącego gracza; pusty = jeszcze nieznany.
 [[nodiscard]] ClientResult<std::string> known_save_folder(db::Database& db,
                                                           const std::filesystem::path& root);
 
-// Folder potwierdzonego konta. Zapisy sprzed 8-85 (`konto_<login>`) są do niego kopiowane; stary folder
-// zostaje jako kopia i należy do pierwszego gracza, który go przejął. `may_move` = nic z nich teraz nie
-// korzysta; bez tego wynikiem jest stary folder. Błąd = nie udało się skopiować, a stary folder jest
-// nienaruszony.
+// Folder potwierdzonego konta (`konto_<login>`). Starszy folder (`gracz_*`) jest do niego kopiowany;
+// poprzedni zostaje jako kopia. `may_move` = nic z nich teraz nie korzysta; bez tego wynikiem jest
+// dotychczasowy folder. Błąd = nie udało się skopiować, a dotychczasowy folder jest nienaruszony.
 [[nodiscard]] ClientResult<std::string> own_save_folder(db::Database& db, const std::filesystem::path& root,
                                                         const SaveOwner& owner, bool may_move,
                                                         const std::function<void(const std::string&)>& stage);

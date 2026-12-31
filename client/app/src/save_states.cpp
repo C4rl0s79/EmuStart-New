@@ -399,4 +399,36 @@ ClientResult<void> restore_state(const fs::path& trash, const std::string& name,
     return {};
 }
 
+void promote_zero_p2s_states(const fs::path& dir) {
+    std::error_code ec;
+    std::vector<fs::path> zeros;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_regular_file(ec)) {
+            continue;
+        }
+        const std::string name = common::utf8_of(it->path().filename());
+        if (folded_name(name).ends_with(".00.p2s")) {
+            zeros.push_back(it->path());
+        }
+    }
+    if (zeros.empty()) {
+        return;
+    }
+    std::ranges::sort(zeros);
+    auto used = used_names(dir);
+    for (const fs::path& from : zeros) {
+        const std::string name = common::utf8_of(from.filename());
+        const std::string prefix = name.substr(0, name.size() - 7);
+        for (int n = 1; n <= 10; ++n) {
+            const std::string cand = std::format("{}.{:02d}.p2s", prefix, n);
+            if (!used.contains(folded_name(cand))) {
+                if (put(from, dir / common::path_of(cand), true)) {
+                    used.insert(folded_name(cand));
+                }
+                break;
+            }
+        }
+    }
+}
+
 }  // namespace es::cli::app
