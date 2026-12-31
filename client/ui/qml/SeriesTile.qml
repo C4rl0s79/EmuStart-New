@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Window
 
 // Kafelek serii (8-6): ilustracja na całe pole 20:9, na niej logo gry, a bez logo nazwa serii.
 // `bare` (8-12): samo logo albo nazwa, bez ilustracji i tła.
@@ -62,14 +63,14 @@ Item {
         id: mark
         objectName: "seriesLogo"
         readonly property real ratio: implicitHeight > 0 ? implicitWidth / implicitHeight : 1
-        readonly property real w: Math.min(Math.sqrt((tile.bare ? 0.4 : 0.2) * tile.width * tile.height * ratio),
-                                         tile.width * (tile.bare ? 0.9 : 0.8), tile.height * (tile.bare ? 0.8 : 0.52) * ratio)
+        readonly property real w: Math.min(Math.sqrt((tile.bare ? 0.65 : 0.42) * tile.width * tile.height * ratio),
+                                         tile.width * (tile.bare ? 0.92 : 0.86), tile.height * (tile.bare ? 0.86 : 0.68) * ratio)
         width: w
         height: w / ratio
         x: (tile.width - width) / 2
-        y: tile.bare ? (tile.height - height) / 2 : Math.min(tile.height * 0.68 - height / 2, tile.height * 0.94 - height)
+        y: tile.bare ? (tile.height - height) / 2 : Math.min(tile.height * 0.62 - height / 2, tile.height * 0.92 - height)
         source: tile.logo
-        sourceSize.width: Math.ceil(tile.width * 0.9)
+        sourceSize.width: Math.ceil(tile.width * 0.92 * Math.max(1, Screen.devicePixelRatio))
         visible: status === Image.Ready
         asynchronous: true
     }
