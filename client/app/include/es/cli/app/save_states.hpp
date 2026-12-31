@@ -48,6 +48,8 @@ struct SavedState {
 // Kopia (albo przeniesienie) na wolny numer w `to`; `to` może być tym samym folderem.
 [[nodiscard]] ClientResult<void> copy_state(const std::filesystem::path& dir, const std::string& name,
                                             const std::filesystem::path& to, bool move);
+// Przenosi stany `*.00.p2s` (z ArmSX2 sprzed A4-7) na pierwszy wolny slot `01..10` PCSX2.
+void promote_zero_p2s_states(const std::filesystem::path& dir);
 
 // „Zapisz i wyjdź” (8-69): stan Dolphina `<gra>.s<NN>`, który następne uruchomienie wczyta raz.
 struct DolphinState {

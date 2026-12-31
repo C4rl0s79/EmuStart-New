@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.SystemClock;
 
 import androidx.core.content.FileProvider;
 
@@ -66,14 +67,38 @@ final class Emulators {
         return c == null ? "" : c.getPackageName();
     }
 
+    private static String lastRom = "";
+
+    // RetroArch otwarty w tle wraca do gry o tej samej ścieżce, a przy innej zaczyna od nowa. „/.” na początku to ten
+    // sam plik pod inną ścieżką, więc gra zaczyna się od nowa.
+    private static String address(String rom, boolean fresh) {
+        final String other = "/." + rom;
+        final boolean same = lastRom.equals(rom) || lastRom.equals(other);
+        lastRom = same && !fresh ? lastRom : fresh && !lastRom.equals(other) ? other : rom;
+        return lastRom;
+    }
+
     // Pusty tekst = gracz zagrał i wrócił. Woła wątek roboczy.
-    static String play(Activity activity, String family, String core, String rom, String config) {
+    static String play(Activity activity, String family, String core, String rom, String config, boolean fresh) {
+        if (!family.equals("retroarch")) {
+            return start(activity, family, core, rom, config);
+        }
+        final String previous = lastRom;
+        final String path = address(rom, fresh);
+        final long from = SystemClock.elapsedRealtime();
+        final String first = start(activity, family, core, path, config);
+        // Starszy RetroArch przy innej grze tylko się zamyka i trzeba go otworzyć drugi raz.
+        return first.isEmpty() && !path.equals(previous) && SystemClock.elapsedRealtime() - from < 4000
+                ? start(activity, family, core, path, config) : first;
+    }
+
+    private static String start(Activity activity, String family, String core, String rom, String config) {
         final ComponentName c = component(activity, family);
         if (c == null) {
             return "tego emulatora nie ma już na urządzeniu";
         }
         final Intent i = new Intent(Intent.ACTION_MAIN).setComponent(c)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         closed = false;
         left = new CountDownLatch(1);
         back = new CountDownLatch(1);
@@ -85,7 +110,7 @@ final class Emulators {
             } else {
                 final Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".games", new File(rom));
                 i.setAction(Intent.ACTION_VIEW).setDataAndType(uri, "application/octet-stream")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
             }
             activity.startActivity(i);
             if (!left.await(15, TimeUnit.SECONDS)) {

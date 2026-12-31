@@ -128,7 +128,7 @@ es_add_library(es_cli_app
     OpenSSL::Crypto
     ZLIB::ZLIB
     liblzma::liblzma)
-target_link_libraries(es_cli_app PRIVATE ZLIB::ZLIB liblzma::liblzma)  # nagłówek Inno (5c-35d)
+target_link_libraries(es_cli_app PRIVATE LibArchive::LibArchive ZLIB::ZLIB liblzma::liblzma)  # nagłówek Inno (5c-35d) i .p2s (A4-6)
 target_link_libraries(es_cli_app PRIVATE OpenSSL::Crypto)
 if(WIN32)
   target_link_libraries(es_cli_app PRIVATE advapi32 shell32 ole32 wintrust crypt32)  # rejestr, UAC, foldery, Authenticode
