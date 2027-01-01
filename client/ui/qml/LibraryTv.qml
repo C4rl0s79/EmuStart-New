@@ -268,10 +268,17 @@ FocusScope {
                 moving: flow.moving
                 mirrored: cover !== "" && !page.touch
                 gap: 6 * page.u
-                // Każda widoczna okładka otwiera się od pierwszego dotknięcia.
+                // Każda widoczna okładka otwiera się od pierwszego dotknięcia, ale nigdy podczas przewijania.
                 TapHandler {
                     enabled: AppState.pointer
-                    onTapped: { flow.forceActiveFocus(); page.jumpTo(slot.index); page.open() }
+                    gesturePolicy: TapHandler.DragThreshold
+                    onTapped: (point) => {
+                        if (!flow.moving && !flow.dragging &&
+                            Math.abs(point.position.x - point.pressPosition.x) < 12 &&
+                            Math.abs(point.position.y - point.pressPosition.y) < 12) {
+                            flow.forceActiveFocus(); page.jumpTo(slot.index); page.open()
+                        }
+                    }
                 }
                 SeriesTile {
                     visible: slot.wide
