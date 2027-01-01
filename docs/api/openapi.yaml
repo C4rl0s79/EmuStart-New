@@ -1051,6 +1051,26 @@ paths:
             schema: {$ref: '#/components/schemas/SecretVaultReset'}
       responses:
         '204': {description: Zrobione.}
+  /me/enroll-codes:
+    post:
+      operationId: createMyEnrollCode
+      tags: [auth]
+      summary: Jednorazowy kod parowania kolejnego urządzenia
+      description: Zwraca kod i URI parowania dla zalogowanego konta, opcjonalnie z zaszyfrowanym kluczem sejfu.
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 4096
+      x-es-errors: [unauthorized, bad_request, validation_failed, rate_limited]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                vault_transfer: {$ref: '#/components/schemas/VaultBox'}
+      responses:
+        '201': {description: Utworzono kod parowania.}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}

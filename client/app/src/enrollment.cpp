@@ -210,7 +210,7 @@ ClientResult<EnrolledDevice> enroll_with_vault(const EnrollTarget& target, const
                 if (!next->device_token || !next->device_id) {
                     return fail(ClientErrc::token_lost, "zatwierdzone bez tokenu urządzenia");
                 }
-                return EnrolledDevice{identity_of(target, *next), std::move(next->vault_transfer)};
+                return EnrolledDevice{identity_of(target, *next), next->vault_transfer};
             case api::EnrollState::denied:
                 return fail(ClientErrc::denied, "administrator odrzucił zgłoszenie");
             case api::EnrollState::expired:
