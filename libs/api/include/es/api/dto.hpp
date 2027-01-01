@@ -91,6 +91,14 @@ struct EnrollPollRequest {
     friend bool operator==(const EnrollPollRequest&, const EnrollPollRequest&) = default;
 };
 
+struct VaultBox {
+    std::string nonce;       // 12 bajtów
+    std::string ciphertext;  // klucz: 32 bajty; treść: do kMaxVaultData znaków
+    std::string tag;         // 16 bajtów
+
+    friend bool operator==(const VaultBox&, const VaultBox&) = default;
+};
+
 struct EnrollResponse {
     EnrollState state = EnrollState::pending;
     std::string server_id;
@@ -100,6 +108,7 @@ struct EnrollResponse {
     std::optional<std::int64_t> expires_at;
     std::optional<std::int64_t> device_id;
     std::optional<std::string> device_token;  // esd_ + 43 znaki; tylko przy state = approved
+    std::optional<VaultBox> vault_transfer;   // jednorazowa paczka klucza sejfu dla parowania QR
 
     friend bool operator==(const EnrollResponse&, const EnrollResponse&) = default;
 };
@@ -783,13 +792,6 @@ struct AccountSettings {
 // Zaszyfrowane klucze serwisów gracza (8-64). Serwer zna tylko właściciela, numer i wymiary; treść odczytuje
 // wyłącznie klient. Pola binarne w base64url bez dopełnienia.
 inline constexpr std::size_t kMaxVaultData = 65536;  // znaków, czyli 48 KiB
-struct VaultBox {
-    std::string nonce;       // 12 bajtów
-    std::string ciphertext;  // klucz: 32 bajty; treść: do kMaxVaultData znaków
-    std::string tag;         // 16 bajtów
-
-    friend bool operator==(const VaultBox&, const VaultBox&) = default;
-};
 struct SecretVault {
     std::string vault_id;       // 32 znaki hex, nowy po każdym wyzerowaniu
     std::int64_t revision = 1;  // każdy zapis o 1 więcej
@@ -882,6 +884,12 @@ struct EnrollCodeCreate {
     int ttl_s = 600;  // 60–600
 
     friend bool operator==(const EnrollCodeCreate&, const EnrollCodeCreate&) = default;
+};
+
+struct UserEnrollCodeCreate {
+    std::optional<VaultBox> vault_transfer;
+
+    friend bool operator==(const UserEnrollCodeCreate&, const UserEnrollCodeCreate&) = default;
 };
 
 struct EnrollCodeCreated {
@@ -1342,6 +1350,8 @@ struct SettingsPatch {
 [[nodiscard]] ParseResult<AdminUserCreate> parse_admin_user_create(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<AdminUserPatch> parse_admin_user_patch(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<EnrollCodeCreate> parse_enroll_code_create(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<UserEnrollCodeCreate> parse_user_enroll_code_create(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<VaultBox> parse_vault_box(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<WebAdminState> parse_web_admin_state(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ServerListen> parse_server_listen(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ServerListenChange> parse_server_listen_change(std::string_view body) noexcept;
@@ -1379,6 +1389,8 @@ struct SettingsPatch {
 [[nodiscard]] std::string to_json(const AdminUserCreate& value);
 [[nodiscard]] std::string to_json(const AdminUserPatch& value);
 [[nodiscard]] std::string to_json(const EnrollCodeCreate& value);
+[[nodiscard]] std::string to_json(const UserEnrollCodeCreate& value);
+[[nodiscard]] std::string to_json(const VaultBox& value);
 [[nodiscard]] std::string to_json(const WebAdminState& value);
 [[nodiscard]] std::string to_json(const ServerListen& value);
 [[nodiscard]] std::string to_json(const ServerListenChange& value);

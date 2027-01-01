@@ -190,15 +190,19 @@ AuthResult<void> AuthService::set_disabled(Id user_id, bool disabled) {
 }
 
 AuthResult<EnrollCode> AuthService::create_enroll_code(Id user_id, std::string_view created_by,
-                                                       std::optional<UnixMs> ttl_ms) {
+                                                       std::optional<UnixMs> ttl_ms,
+                                                       const std::optional<std::string>& vault_transfer) {
     ES_DB(user, store_->find_user(user_id));
     if (!*user || (*user)->disabled()) {
         return std::unexpected(ErrorCode::not_found);
     }
+    if (created_by == "client") {
+        ES_DB(revoked, store_->revoke_user_enroll_codes(user_id, created_by));
+    }
     const UnixMs expires = now_() + ttl_ms.value_or(config_.enroll_ttl_ms);
     for (int attempt = 0; attempt < 3; ++attempt) {  // kolizja hashy 65-bitowych kodów praktycznie niemożliwa
         std::string code = generate_enroll_code();
-        auto id = store_->insert_enroll_code(sha(code), user_id, created_by, now_(), expires);
+        auto id = store_->insert_enroll_code(sha(code), user_id, created_by, now_(), expires, vault_transfer);
         if (id) {
             return EnrollCode{std::move(code), expires, *id};
         }
@@ -301,6 +305,14 @@ AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& re
         if (!*code || (*code)->user_id != user_id || (*code)->used_at || (*code)->expires_at <= now) {
             return fail();
         }
+        std::optional<api::VaultBox> vault_transfer;
+        if ((*code)->vault_transfer) {
+            const auto parsed = api::parse_vault_box(*(*code)->vault_transfer);
+            if (!parsed) {
+                return std::unexpected(ErrorCode::internal);
+            }
+            vault_transfer = *parsed;
+        }
         auto tx = store_->db().begin();
         if (!tx) {
             return std::unexpected(ErrorCode::internal);
@@ -322,6 +334,7 @@ AuthResult<api::EnrollResponse> AuthService::enroll(const api::EnrollRequest& re
         res.server_id = config_.server_id;
         res.device_id = *device_id;
         res.device_token = device_token;
+        res.vault_transfer = std::move(vault_transfer);
         return res;
     }
 

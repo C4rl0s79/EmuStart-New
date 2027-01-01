@@ -1,6 +1,9 @@
 // Rejestracja urządzenia i sesja klienta przeciw prawdziwemu es-server w procesie testu (ADR 0006, ADR 0014).
 #include "server_fixture.hpp"
 
+#include "es/cli/app/vault_sync.hpp"
+#include "es/crypto/base64.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <thread>
@@ -202,4 +205,89 @@ TEST_CASE("A2-1: zapytanie gracza czeka na wolne miejsce, gdy serwer ogranicza l
         }
     }
     CHECK(refused == 0);
+}
+
+TEST_CASE("A4-12: parowanie kolejnego urzadzenia przez /me/enroll-codes przenosi klucz sejfu",
+          "[fast][client]") {
+    Fixture f;
+    auto id = enrolled(f);
+    id.endpoints.front().port = f.port();
+    app::Session session1(id, quick());
+    const auto token1 = session1.access_token();
+    REQUIRE(token1.has_value());
+    const app::VaultOwner owner{id.server_id, session1.user_id()};
+
+    // Pierwsze urządzenie zakłada sejf z kluczem SteamGridDB.
+    app::VaultRecords records;
+    records.emplace("art.steamgriddb", es::storage::SecretValue("sgdb-sekret-123"));
+    const auto code = app::make_recovery_code().value();
+    const auto created_vault = app::create_vault(owner, code.reveal(), records).value();
+    const auto put_res = session1.send(net::Request{bhttp::verb::put, "/api/v1/me/secret-vault",
+                                                    es::api::to_json(created_vault.vault), std::nullopt});
+    REQUIRE(put_res.has_value());
+    REQUIRE(put_res->result() == bhttp::status::no_content);
+
+    // Pierwsze urządzenie tworzy kod parowania z zaszyfrowanym kluczem sejfu.
+    es::crypto::SecretKey pairing_key{};
+    pairing_key.bytes.fill(0x5a);
+    const auto transfer = app::seal_vault_transfer(owner, pairing_key, created_vault.key).value();
+    const auto res =
+        session1.send(net::Request{bhttp::verb::post, "/api/v1/me/enroll-codes",
+                                   es::api::to_json(es::api::UserEnrollCodeCreate{transfer}), std::nullopt});
+    REQUIRE(res.has_value());
+    REQUIRE(res->result() == bhttp::status::created);
+    const auto created = es::api::parse_enroll_code_created(res->body()).value();
+
+    // Zapis oczekującego transferu przeżywa restart w SecretStore.
+    auto keys = es::storage::SecretStore::open(f.dir.path / "keys.bin").value();
+    const app::PendingVaultTransfer pending{pairing_key, transfer};
+    REQUIRE(app::save_pending_transfer(keys, owner, pending));
+    const auto loaded_pending = app::load_pending_transfer(keys, owner);
+    REQUIRE(loaded_pending.has_value());
+    CHECK(loaded_pending->pairing_key.bytes == pairing_key.bytes);
+    CHECK(loaded_pending->box == transfer);
+    REQUIRE(app::clear_pending_transfer(keys));
+    CHECK_FALSE(app::load_pending_transfer(keys, owner).has_value());
+
+    // Drugie żądanie klienta unieważnia poprzedni niewykorzystany kod parowania tego konta.
+    const auto res2 =
+        session1.send(net::Request{bhttp::verb::post, "/api/v1/me/enroll-codes",
+                                   es::api::to_json(es::api::UserEnrollCodeCreate{transfer}), std::nullopt});
+    REQUIRE(res2.has_value());
+    REQUIRE(res2->result() == bhttp::status::created);
+    const auto created2 = es::api::parse_enroll_code_created(res2->body()).value();
+
+    {
+        auto old_target =
+            app::parse_enroll_uri("esn-enroll:?host=127.0.0.1&port=" + std::to_string(f.port()) +
+                                  "&code=" + created.code + "&fp=" + f.server->spki_sha256())
+                .value();
+        app::EnrollOptions o_old;
+        o_old.http = quick();
+        CHECK(app::enroll_with_vault(old_target, {"", "", "Stary"}, o_old).error().code ==
+              app::ClientErrc::rejected);
+    }
+
+    // Drugie urządzenie paruje się samym kodem + vk z QR i automatycznie otwiera sejf.
+    const std::string uri = "esn-enroll:?host=127.0.0.1&port=" + std::to_string(f.port()) +
+                            "&code=" + created2.code + "&fp=" + f.server->spki_sha256() +
+                            "&vk=" + es::crypto::base64url_encode(pairing_key.bytes);
+    auto target = app::parse_enroll_uri(uri).value();
+    REQUIRE(target.vault_key.has_value());
+    app::EnrollOptions o;
+    o.http = quick();
+    const auto enrolled2 = app::enroll_with_vault(target, {"", "", "Tablet"}, o);
+    REQUIRE(enrolled2.has_value());
+    REQUIRE(enrolled2->vault_transfer.has_value());
+
+    app::Session session2(enrolled2->identity, quick());
+    REQUIRE(session2.access_token().has_value());
+    const app::VaultState empty_state{
+        {enrolled2->identity.server_id, session2.user_id()}, std::nullopt, std::nullopt, false, {}, {}, {}};
+    const auto synced =
+        app::join_vault_with_transfer(session2, empty_state, *target.vault_key, *enrolled2->vault_transfer);
+    REQUIRE(synced.has_value());
+    CHECK(synced->status == app::VaultStatus::on);
+    REQUIRE(synced->records.contains("art.steamgriddb"));
+    CHECK(synced->records.at("art.steamgriddb").reveal() == "sgdb-sekret-123");
 }

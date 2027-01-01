@@ -77,6 +77,8 @@ public:
     [[nodiscard]] AdminResult<api::EnrollCodeList> enroll_codes();
     [[nodiscard]] AdminResult<api::EnrollCodeCreated> create_enroll_code(const api::EnrollCodeCreate& req,
                                                                          std::string_view actor);
+    [[nodiscard]] AdminResult<api::EnrollCodeCreated> create_user_enroll_code(
+        Id user_id, const api::UserEnrollCodeCreate& req);
     [[nodiscard]] AdminResult<void> revoke_enroll_code(Id code_id, std::string_view actor);
 
     [[nodiscard]] AdminResult<api::EnrollRequestList> enroll_requests();

@@ -249,22 +249,25 @@ DbResult<int> AccountStore::delete_expired_access_tokens(UnixMs now) {
 
 // ------------------------------------------------------------------------------------------ kody rejestracji
 DbResult<Id> AccountStore::insert_enroll_code(const Hash& code_hash, Id user_id, std::string_view created_by,
-                                              UnixMs now, UnixMs expires_at) {
+                                              UnixMs now, UnixMs expires_at,
+                                              const std::optional<std::string>& vault_transfer) {
     auto s = db_->prepare(
-        "INSERT INTO enroll_codes(code_hash, user_id, created_by, created_at, expires_at) VALUES(?1, ?2, ?3, "
-        "?4, ?5)");
+        "INSERT INTO enroll_codes(code_hash, user_id, created_by, created_at, expires_at, vault_transfer) "
+        "VALUES(?1, ?2, ?3, ?4, ?5, ?6)");
     ES_TRY(s);
     ES_TRY(s->bind_blob(1, bytes_of(code_hash)));
     ES_TRY(s->bind_int(2, user_id));
     ES_TRY(s->bind_text(3, created_by));
     ES_TRY(s->bind_int(4, now));
     ES_TRY(s->bind_int(5, expires_at));
+    ES_TRY(vault_transfer ? s->bind_text(6, *vault_transfer) : s->bind_null(6));
     ES_TRY(run(s));
     return db_->last_insert_rowid();
 }
 
 DbResult<std::optional<EnrollCodeRow>> AccountStore::find_enroll_code(const Hash& code_hash) {
-    auto s = db_->prepare("SELECT id, user_id, expires_at, used_at FROM enroll_codes WHERE code_hash = ?1");
+    auto s = db_->prepare(
+        "SELECT id, user_id, expires_at, used_at, vault_transfer FROM enroll_codes WHERE code_hash = ?1");
     ES_TRY(s);
     ES_TRY(s->bind_blob(1, bytes_of(code_hash)));
     auto row = first_row(s);
@@ -273,12 +276,14 @@ DbResult<std::optional<EnrollCodeRow>> AccountStore::find_enroll_code(const Hash
         return std::optional<EnrollCodeRow>{};
     }
     return std::optional<EnrollCodeRow>(
-        EnrollCodeRow{s->column_int(0), s->column_int(1), s->column_int(2), opt_int(*s, 3)});
+        EnrollCodeRow{s->column_int(0), s->column_int(1), s->column_int(2), opt_int(*s, 3),
+                      s->column_is_null(4) ? std::nullopt : std::optional<std::string>(s->column_text(4))});
 }
 
 DbResult<bool> AccountStore::use_enroll_code(Id code_id, UnixMs now) {
     auto s = db_->prepare(
-        "UPDATE enroll_codes SET used_at = ?2 WHERE id = ?1 AND used_at IS NULL AND expires_at > ?2");
+        "UPDATE enroll_codes SET used_at = ?2, vault_transfer = NULL "
+        "WHERE id = ?1 AND used_at IS NULL AND expires_at > ?2");
     ES_TRY(s);
     ES_TRY(s->bind_int(1, code_id));
     ES_TRY(s->bind_int(2, now));
@@ -530,6 +535,16 @@ DbResult<bool> AccountStore::revoke_enroll_code(Id code_id) {
     ES_TRY(s->bind_int(1, code_id));
     ES_TRY(run(s));
     return db_->changes() == 1;
+}
+
+DbResult<int> AccountStore::revoke_user_enroll_codes(Id user_id, std::string_view created_by) {
+    auto s =
+        db_->prepare("DELETE FROM enroll_codes WHERE user_id = ?1 AND created_by = ?2 AND used_at IS NULL");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, user_id));
+    ES_TRY(s->bind_text(2, created_by));
+    ES_TRY(run(s));
+    return db_->changes();
 }
 
 DbResult<std::vector<AdminDeviceRow>> AccountStore::admin_devices(std::optional<Id> user_id,

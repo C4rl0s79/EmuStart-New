@@ -55,6 +55,8 @@ FocusScope {
     property bool loggingIn: false
     property bool settingPin: false
     property bool clearingPin: false
+    property bool addingDevice: false
+    onAddingDeviceChanged: if (!addingDevice) { AppState.clearDeviceEnroll(); forceActiveFocus() }
     onPlayerChanged: if (!player.pin) clearingPin = false  // rdzeń przyjął PIN i go usunął
     onClearingPinChanged: if (!clearingPin) forceActiveFocus()
     property bool choosingEmu: false
@@ -145,6 +147,9 @@ FocusScope {
             {key: "connection", label: "Połączenie z serwerem", value: AppState.phase === "offline" ? "brak" : "działa",
              help: AppState.phase === "offline" ? "Program sam ponawia próbę co kilka minut. Wybierz ten wiersz, żeby spróbować teraz. Zainstalowane gry działają bez serwera."
                                                 : "Program jest połączony z serwerem EmuStart."},
+            {key: "addDevice", label: "Dodaj inne urządzenie", opens: true,
+             help: AppState.phase === "ready" ? "Pokazuje jednorazowy kod QR i link dla telefonu, tabletu albo drugiego komputera. Jeśli masz włączone przenoszenie kluczy, nowe urządzenie dostanie je automatycznie."
+                                              : "Wymaga połączenia z serwerem."},
             {key: "reconnect", label: "Połącz z serwerem od nowa", opens: true,
              help: "Otwiera ekran łączenia. Potrzebny jest nowy link ze strony serwera."}])},
         {key: "achievements", label: "Osiągnięcia", items: (raUser === ""
@@ -235,6 +240,7 @@ FocusScope {
         else if (o.key === "check") AppState.checkUpdatesNow()
         else if (o.key === "findSeries") AppState.findSeries()
         else if (o.key === "program") programRequested()
+        else if (o.key === "addDevice") { if (AppState.phase === "ready") { AppState.createDeviceEnroll(); addingDevice = true } }
         else if (o.key === "reconnect") reconnect()
         else if (o.key.startsWith("dir.") && page.handheld && !(AppState.folders[o.key] || ({})).custom) browsingKey = o.key
         else if (o.key.startsWith("dir.")) folderKey = o.key
@@ -695,6 +701,131 @@ FocusScope {
             onCanceled: page.choosingLanguages = false
         }
         onLoaded: Qt.callLater(function () { if (item) item.focusStart() })
+    }
+    Loader {
+        anchors.fill: parent
+        active: page.addingDevice
+        sourceComponent: FocusScope {
+            id: enrollDlg
+            objectName: "deviceEnrollDialog"
+            focus: true
+            property int secondsLeft: AppState.deviceEnroll.expiresIn || 0
+            readonly property var info: AppState.deviceEnroll
+            Connections {
+                target: AppState
+                function onDeviceEnrollChanged() { enrollDlg.secondsLeft = AppState.deviceEnroll.expiresIn || 0 }
+            }
+            Timer {
+                interval: 1000
+                repeat: true
+                running: enrollDlg.secondsLeft > 0
+                onTriggered: enrollDlg.secondsLeft = Math.max(0, enrollDlg.secondsLeft - 1)
+            }
+            Keys.onPressed: (event) => {
+                if (Input.action(event) === "back") { page.addingDevice = false; event.accepted = true }
+            }
+            Rectangle { anchors.fill: parent; color: Theme.background; opacity: 0.72 }
+            MouseArea { anchors.fill: parent; onClicked: page.addingDevice = false }
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.min(parent.width * 0.9, page.size * 34)
+                height: col.implicitHeight + page.size * 3
+                color: Theme.surface
+                radius: page.size * 0.6
+                border.color: Theme.surfaceRaised
+                border.width: 2
+                MouseArea { anchors.fill: parent }
+                Column {
+                    id: col
+                    anchors.centerIn: parent
+                    width: parent.width - page.size * 3
+                    spacing: page.size * 0.8
+                    Text {
+                        width: parent.width
+                        text: "DODAJ INNE URZĄDZENIE"
+                        color: Theme.accentPixel
+                        font.family: Theme.displayFont
+                        font.pixelSize: page.size * 1.25
+                        textFormat: Text.PlainText
+                    }
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        color: Theme.textMuted
+                        font.family: Theme.bodyFont
+                        font.pixelSize: page.size * 0.92
+                        textFormat: Text.PlainText
+                        text: enrollDlg.info.busy ? "Przygotowuję jednorazowy kod…"
+                            : enrollDlg.info.error ? enrollDlg.info.error
+                            : "Zeskanuj kod QR na nowym urządzeniu albo skopiuj link. Kod jest jednorazowy."
+                    }
+                    Rectangle {
+                        visible: !enrollDlg.info.busy && !enrollDlg.info.error && (enrollDlg.info.qr || "") !== ""
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: page.size * 10
+                        height: width
+                        color: "#ffffff"
+                        radius: page.size * 0.3
+                        Image {
+                            anchors.fill: parent
+                            anchors.margins: page.size * 0.3
+                            source: enrollDlg.info.qr || ""
+                            smooth: false
+                            fillMode: Image.PreserveAspectFit
+                        }
+                    }
+                    Text {
+                        visible: !enrollDlg.info.busy && !enrollDlg.info.error && (enrollDlg.info.uri || "") !== ""
+                        width: parent.width
+                        wrapMode: Text.WrapAnywhere
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                        color: Theme.text
+                        font.family: "Consolas"
+                        font.pixelSize: page.size * 0.8
+                        textFormat: Text.PlainText
+                        text: enrollDlg.info.uri || ""
+                    }
+                    Text {
+                        visible: !enrollDlg.info.busy && !enrollDlg.info.error && (enrollDlg.info.uri || "") !== ""
+                        width: parent.width
+                        color: Theme.textMuted
+                        font.family: Theme.bodyFont
+                        font.pixelSize: page.size * 0.85
+                        textFormat: Text.PlainText
+                        text: enrollDlg.secondsLeft > 0
+                            ? "Ważny jeszcze " + Math.floor(enrollDlg.secondsLeft / 60) + ":" + String(enrollDlg.secondsLeft % 60).padStart(2, "0")
+                            : "Kod wygasł — wygeneruj nowy."
+                    }
+                    ButtonRow {
+                        spacing: page.size * 0.8
+                        ActionButton {
+                            id: copyBtn
+                            visible: !enrollDlg.info.busy && !enrollDlg.info.error && (enrollDlg.info.uri || "") !== ""
+                            text: "KOPIUJ LINK"
+                            size: page.size
+                            onActivated: AppState.copyDeviceEnrollUri()
+                        }
+                        ActionButton {
+                            id: refreshBtn
+                            primary: false
+                            enabled: !enrollDlg.info.busy
+                            text: "NOWY KOD"
+                            size: page.size
+                            onActivated: AppState.createDeviceEnroll()
+                        }
+                        ActionButton {
+                            id: closeBtn
+                            primary: false
+                            text: "ZAMKNIJ"
+                            size: page.size
+                            onActivated: page.addingDevice = false
+                        }
+                    }
+                }
+            }
+            Component.onCompleted: (copyBtn.visible ? copyBtn : closeBtn).forceActiveFocus()
+        }
     }
     Loader {
         anchors.fill: parent

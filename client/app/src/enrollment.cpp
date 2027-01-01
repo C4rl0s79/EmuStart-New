@@ -1,6 +1,7 @@
 #include "es/cli/app/enrollment.hpp"
 
 #include "es/api/dto.hpp"
+#include "es/crypto/base64.hpp"
 #include "es/crypto/ct.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/manifest/canonical.hpp"
@@ -114,6 +115,14 @@ std::optional<EnrollTarget> parse_enroll_uri(std::string_view uri) {
             tunnel = infra::ServerEndpoint{std::string(value), 443, true};
         } else if (key == "code" && !value.empty() && value.size() <= 32) {
             t.code = std::string(value);
+        } else if (key == "vk" && value.size() == 43) {
+            const auto raw = crypto::base64url_decode(value);
+            crypto::SecretKey vk;
+            if (!raw || raw->size() != vk.bytes.size()) {
+                return std::nullopt;
+            }
+            std::ranges::copy(*raw, reinterpret_cast<char*>(vk.bytes.data()));  // NOLINT
+            t.vault_key = vk;
         } else if (key == "fp" && crypto::sha256_from_hex(value)) {
             t.spki_sha256 = std::string(value);
         } else {
@@ -133,6 +142,15 @@ std::optional<EnrollTarget> parse_enroll_uri(std::string_view uri) {
 
 ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Credentials& who,
                                            const EnrollOptions& options) {
+    auto res = enroll_with_vault(target, who, options);
+    if (!res) {
+        return std::unexpected(std::move(res.error()));
+    }
+    return std::move(res->identity);
+}
+
+ClientResult<EnrolledDevice> enroll_with_vault(const EnrollTarget& target, const Credentials& who,
+                                               const EnrollOptions& options) {
     const auto cancelled = [&options] { return options.cancelled && options.cancelled(); };
     if (cancelled()) {  // rezygnacja, zanim cokolwiek trafiło na serwer
         return fail(ClientErrc::cancelled, "przerwano łączenie");
@@ -155,7 +173,7 @@ ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Cre
         if (!state->device_token || !state->device_id) {
             return fail(ClientErrc::token_lost, "zatwierdzone bez tokenu urządzenia");
         }
-        return identity_of(target, *state);
+        return EnrolledDevice{identity_of(target, *state), std::move(state->vault_transfer)};
     }
     if (state->state != api::EnrollState::pending || !state->enroll_id || !state->poll_secret) {
         return fail(ClientErrc::protocol, "nieoczekiwany stan rejestracji");
@@ -192,7 +210,7 @@ ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Cre
                 if (!next->device_token || !next->device_id) {
                     return fail(ClientErrc::token_lost, "zatwierdzone bez tokenu urządzenia");
                 }
-                return identity_of(target, *next);
+                return EnrolledDevice{identity_of(target, *next), next->vault_transfer};
             case api::EnrollState::denied:
                 return fail(ClientErrc::denied, "administrator odrzucił zgłoszenie");
             case api::EnrollState::expired:

@@ -69,6 +69,9 @@ public:
     [[nodiscard]] infra::WebStore& store() noexcept { return web_; }
     [[nodiscard]] bool google_ready() const;
     [[nodiscard]] std::string redirect_uri() const;  // do wpisania w Google Cloud; pusty bez nazwy tunelu
+    [[nodiscard]] std::string enroll_uri(std::string_view code) const {
+        return config_.enroll_uri ? config_.enroll_uri(code) : std::string{};
+    }
 
     static constexpr std::size_t kMaxBody = 4096;
 
@@ -82,7 +85,7 @@ private:
     };
     using SessionMap = std::map<std::string, Session, std::less<>>;
 
-    [[nodiscard]] Response start_google(std::string_view query);
+    [[nodiscard]] Response start_google(const Request& req, std::string_view query);
     [[nodiscard]] Response google_callback(const Request& req, std::string_view query, const app::Peer& peer);
     [[nodiscard]] Response post(const Request& req, std::string_view path, const app::Peer& peer);
     [[nodiscard]] Response create_account(const std::string& key, const Request& req);

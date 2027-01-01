@@ -107,6 +107,7 @@ class AppState : public QObject {
     Q_PROPERTY(QVariantList artSources READ artSources NOTIFY artSourcesChanged)
     // Klucze na innych komputerach (8-65): pola jak w `ClientCore::vaultLoaded`.
     Q_PROPERTY(QVariantMap vault READ vault NOTIFY vaultChanged)
+    Q_PROPERTY(QVariantMap deviceEnroll READ deviceEnroll NOTIFY deviceEnrollChanged)
     // RetroAchievements: `user`, `found` ({family, label, user}), `checking`, `message`, `failed`.
     // Gracze na tym komputerze (6d-1): lista do wyboru i bieżący {name, pin, others}.
     Q_PROPERTY(QVariantList players READ players NOTIFY playersChanged)
@@ -199,6 +200,7 @@ public:
     [[nodiscard]] QVariantList artSources() const { return art_sources_; }
     [[nodiscard]] QVariantMap vault() const { return vault_; }
     Q_INVOKABLE void setVault(const QVariantMap& state);
+    [[nodiscard]] QVariantMap deviceEnroll() const { return device_enroll_; }
     [[nodiscard]] QVariantList players() const { return players_; }
     [[nodiscard]] QString playersMessage() const { return players_message_; }
     [[nodiscard]] QVariantMap player() const { return player_; }
@@ -269,6 +271,9 @@ public:
     Q_INVOKABLE void startEnroll();
     Q_INVOKABLE void cancelEnroll();
     Q_INVOKABLE void stopEnroll();
+    Q_INVOKABLE void createDeviceEnroll();
+    Q_INVOKABLE void copyDeviceEnrollUri() const;
+    Q_INVOKABLE void clearDeviceEnroll();
     // "" = pusty, "bad", "code" = wystarczy sam link, "login" = potrzebne login i hasło.
     Q_INVOKABLE [[nodiscard]] static QString linkKind(const QString& link);
     Q_INVOKABLE [[nodiscard]] static QString clipboardText();  // tylko po naciśnięciu „Wklej”
@@ -401,6 +406,7 @@ signals:
     void systemsChanged();
     void artSourcesChanged();
     void vaultChanged();
+    void deviceEnrollChanged();
     void playersChanged();
     void playerChanged();
     void achievementsChanged();
@@ -506,6 +512,7 @@ private:
     bool admin_ = false;
     QVariantList art_sources_;
     QVariantMap vault_;
+    QVariantMap device_enroll_;
     QVariantList players_;
     QString players_message_;
     QVariantMap player_;

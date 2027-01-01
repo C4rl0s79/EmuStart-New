@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: A4-12 — ścisła weryfikacja zaproszeń Google i automatyczne przenoszenie kluczy `SecretVault` przez QR/link urządzenia
+
+- **Ścisła weryfikacja zaproszeń w `WebPortal` (`server/http/src/web_portal.cpp`):**
+  - `start_google`: weryfikuje nagłówek `Origin`/`Referer` (jeśli przysłany, musi zgadzać się z `https://<host>`), a przy `?zaproszenie=<token>` sprawdza istnienie aktywnego zaproszenia przed przekierowaniem do Google.
+  - `google_callback`: dla niepołączonego jeszcze konta wymaga niepustego tokenu z linku (`flow[3]`) i zgodności `token_hash` z zaproszeniem dla `who->email` (stały czas porównania); każdy niezgodny adres lub brakujący/cudzy token jest odrzucany.
+- **Automatyczne przenoszenie klucza `SecretVault` przy parowaniu nowego urządzenia:**
+  - Nowa trasa klienta `POST /api/v1/me/enroll-codes` (`libs/api`, `server/infra`, `server/app`, `server/http`) pozwala zalogowanemu urządzeniu wygenerować jednorazowy kod parowania z opcjonalną zaszyfrowaną kopią klucza `SecretVault` (`vault_transfer: VaultBox`).
+  - Serwer przechowuje wyłącznie zaszyfrowaną paczkę `VaultBox` (w kolumnie `enroll_codes.vault_transfer`) i zwraca ją jednorazowo w `EnrollResponse` po zużyciu kodu; nie zna jednorazowego klucza parującego (`vk` w `esn-enroll:`).
+  - `client/app` (`secret_vault`, `enrollment`) szyfruje/odszyfrowuje `vault_transfer` przez XChaCha20-Poly1305 z AAD (`server_id`, `user_id`, `vault_id`), a po rejestracji nowego urządzenia weryfikuje klucz podwójnie (tag transferu + `open_vault` na paczce z serwera) i automatycznie synchronizuje `SecretVault` oraz klucze API bez wpisywania kodu odzyskiwania.
+  - `client/ui` (`SettingsScreen.qml`, `ClientCore`) dodaje w sekcji „Konto i serwer” opcję „Dodaj inne urządzenie” z kodem QR (`qrcodegen`), linkiem `esn-enroll:` i kopiowaniem linku.
+- **Nie dotyka:** istniejącego mechanizmu kodu odzyskiwania `VaultPanel` (zostaje jako zapasowy) ani logiki zapisów/emulatorów.
+
 ### Plan: A4-11 — rozdzielenie przewijania dotykiem od otwierania kategorii i gier
 
 - W `PlatformsTv.qml` (`PathView`), `LibraryTv.qml` (`PathView`) i `LibraryTablet.qml` (`Flickable` platform i `GridView` biblioteki) kliknięcie/dotknięcie nie uruchamia otwarcia kategorii ani gry, gdy widok jest w ruchu (`moving` / `dragging`) lub gdy palec przesunął się podczas gestu (`TapHandler.DragThreshold` + próg przesunięcia).

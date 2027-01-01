@@ -241,24 +241,43 @@ AdminResult<api::EnrollCodeList> AdminService::enroll_codes() {
     return list;
 }
 
-AdminResult<api::EnrollCodeCreated> AdminService::create_enroll_code(const api::EnrollCodeCreate& req,
-                                                                     std::string_view actor) {
-    const auto code = auth_->create_enroll_code(req.user_id, actor, UnixMs{req.ttl_s} * 1000);
+namespace {
+AdminResult<api::EnrollCodeCreated> finish_enroll_code(
+    AuthResult<EnrollCode> code, Id user_id, std::string_view actor, const AdminConfig& config,
+    const std::function<bool(std::string_view, std::string_view, std::optional<Id>)>& audit_fn) {
     if (!code) {
-        return err(code.error());
+        return std::unexpected(code.error());
     }
-    if (!audit(actor, "enroll_code.create", req.user_id)) {
-        return err(ErrorCode::internal);
+    if (!audit_fn(actor, "enroll_code.create", user_id)) {
+        return std::unexpected(ErrorCode::internal);
     }
     api::EnrollCodeCreated out;
     out.id = code->id;
     out.code = code->code;
-    out.user_id = req.user_id;
+    out.user_id = user_id;
     out.expires_at = code->expires_at;
-    out.server_id = config_.server_id;
-    out.cert_sha256 = config_.cert_sha256;
-    out.enroll_uri = config_.enroll_uri(code->code);
+    out.server_id = config.server_id;
+    out.cert_sha256 = config.cert_sha256;
+    out.enroll_uri = config.enroll_uri(code->code);
     return out;
+}
+}  // namespace
+
+AdminResult<api::EnrollCodeCreated> AdminService::create_enroll_code(const api::EnrollCodeCreate& req,
+                                                                     std::string_view actor) {
+    return finish_enroll_code(
+        auth_->create_enroll_code(req.user_id, actor, UnixMs{req.ttl_s} * 1000), req.user_id, actor, config_,
+        [this](std::string_view a, std::string_view op, std::optional<Id> id) { return audit(a, op, id); });
+}
+
+AdminResult<api::EnrollCodeCreated> AdminService::create_user_enroll_code(
+    Id user_id, const api::UserEnrollCodeCreate& req) {
+    const std::optional<std::string> transfer =
+        req.vault_transfer ? std::optional(api::to_json(*req.vault_transfer)) : std::nullopt;
+    return finish_enroll_code(
+        auth_->create_enroll_code(user_id, "client", UnixMs{600} * 1000, transfer), user_id, "client",
+        config_,
+        [this](std::string_view a, std::string_view op, std::optional<Id> id) { return audit(a, op, id); });
 }
 
 AdminResult<void> AdminService::revoke_enroll_code(Id code_id, std::string_view actor) {

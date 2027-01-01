@@ -69,4 +69,12 @@ struct NewVault {
                                                         const api::SecretVault& vault,
                                                         const crypto::SecretKey& key, std::string_view code);
 
+// Jednorazowe przekazanie klucza sejfu przy parowaniu kolejnego urządzenia przez QR/link.
+[[nodiscard]] VaultResult<api::VaultBox> seal_vault_transfer(const VaultOwner& owner,
+                                                             const crypto::SecretKey& pairing_key,
+                                                             const crypto::SecretKey& vault_key);
+[[nodiscard]] VaultResult<crypto::SecretKey> open_vault_transfer(const VaultOwner& owner,
+                                                                 const crypto::SecretKey& pairing_key,
+                                                                 const api::VaultBox& box);
+
 }  // namespace es::cli::app

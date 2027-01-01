@@ -27,6 +27,7 @@ struct EnrollCodeRow {
     Id user_id = 0;
     UnixMs expires_at = 0;
     std::optional<UnixMs> used_at;
+    std::optional<std::string> vault_transfer;
 };
 
 struct PendingRow {
@@ -96,6 +97,8 @@ public:
     [[nodiscard]] DbResult<std::vector<EnrollCodeInfoRow>> active_enroll_codes(UnixMs now);
     // Usuwa niewykorzystany kod. false = brak albo już użyty.
     [[nodiscard]] DbResult<bool> revoke_enroll_code(Id code_id);
+    // Usuwa niewykorzystane kody danego użytkownika utworzone przez `created_by`.
+    [[nodiscard]] DbResult<int> revoke_user_enroll_codes(Id user_id, std::string_view created_by);
     [[nodiscard]] DbResult<std::vector<AdminDeviceRow>> admin_devices(std::optional<Id> user_id,
                                                                       std::optional<api::DeviceState> state,
                                                                       std::size_t limit);
@@ -120,8 +123,9 @@ public:
 
     // ---------------------------------------------------------------------------------------- kody
     // rejestracji
-    [[nodiscard]] DbResult<Id> insert_enroll_code(const Hash& code_hash, Id user_id,
-                                                  std::string_view created_by, UnixMs now, UnixMs expires_at);
+    [[nodiscard]] DbResult<Id> insert_enroll_code(
+        const Hash& code_hash, Id user_id, std::string_view created_by, UnixMs now, UnixMs expires_at,
+        const std::optional<std::string>& vault_transfer = std::nullopt);
     [[nodiscard]] DbResult<std::optional<EnrollCodeRow>> find_enroll_code(const Hash& code_hash);
     // Atomowo: tylko nieużyty i nieprzeterminowany kod. false = ktoś zużył go wcześniej albo wygasł.
     [[nodiscard]] DbResult<bool> use_enroll_code(Id code_id, UnixMs now);

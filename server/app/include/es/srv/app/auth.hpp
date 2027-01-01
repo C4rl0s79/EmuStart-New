@@ -81,8 +81,9 @@ public:
     [[nodiscard]] AuthResult<std::string> hash_password(std::string_view password);
     [[nodiscard]] AuthResult<void> set_disabled(Id user_id, bool disabled);
     // `ttl_ms` puste = `AuthConfig::enroll_ttl_ms`.
-    [[nodiscard]] AuthResult<EnrollCode> create_enroll_code(Id user_id, std::string_view created_by,
-                                                            std::optional<UnixMs> ttl_ms = std::nullopt);
+    [[nodiscard]] AuthResult<EnrollCode> create_enroll_code(
+        Id user_id, std::string_view created_by, std::optional<UnixMs> ttl_ms = std::nullopt,
+        const std::optional<std::string>& vault_transfer = std::nullopt);
 
     // ------------------------------------------------------------------------------- API sieciowe
     [[nodiscard]] AuthResult<api::EnrollResponse> enroll(const api::EnrollRequest& req, const Peer& peer);

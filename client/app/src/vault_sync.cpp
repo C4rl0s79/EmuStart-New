@@ -414,6 +414,25 @@ ClientResult<VaultSync> join_vault(Session& session, VaultState state, std::stri
     return synced;
 }
 
+ClientResult<VaultSync> join_vault_with_transfer(Session& session, VaultState state,
+                                                 const crypto::SecretKey& pairing_key,
+                                                 const api::VaultBox& transfer) {
+    const auto key = open_vault_transfer(state.owner, pairing_key, transfer);
+    if (!key) {
+        VaultSync out;
+        out.status = VaultStatus::suspicious;
+        return out;
+    }
+    state.key = *key;
+    state.base.reset();
+    state.fresh = false;
+    auto synced = sync_vault(session, state);
+    if (synced && synced->status == VaultStatus::conflict) {
+        synced->key = *key;
+    }
+    return synced;
+}
+
 ClientResult<VaultSync> renew_vault_code(Session& session, const VaultState& state, std::string_view code) {
     auto synced = sync_vault(session, state);
     if (!synced || synced->status != VaultStatus::on) {
@@ -503,6 +522,49 @@ std::optional<bool> apply_vault(storage::SecretStore& keys, const VaultState& be
         }
     }
     return changed;
+}
+
+namespace {
+constexpr const char* kTransfer = "vault.transfer";
+}  // namespace
+
+bool save_pending_transfer(storage::SecretStore& keys, const VaultOwner& owner,
+                           const PendingVaultTransfer& transfer) {
+    return keys
+        .set(kTransfer, storage::SecretValue(std::format("{}\n{}\n{}\n{}", owner.server_id, owner.user_id,
+                                                         crypto::base64url_encode(transfer.pairing_key.bytes),
+                                                         api::to_json(transfer.box))))
+        .has_value();
+}
+
+std::optional<PendingVaultTransfer> load_pending_transfer(const storage::SecretStore& keys,
+                                                          const VaultOwner& owner) {
+    const auto saved = keys.get(kTransfer);
+    if (!saved) {
+        return std::nullopt;
+    }
+    std::string_view rest = saved->reveal();
+    const auto line = [&rest] { return take_line(rest); };
+    if (line() != owner.server_id || line() != std::to_string(owner.user_id)) {
+        return std::nullopt;
+    }
+    const auto raw = crypto::base64url_decode(line());
+    crypto::SecretKey key;
+    if (!raw || raw->size() != key.bytes.size()) {
+        return std::nullopt;
+    }
+    const storage::SecretValue clear(*raw);
+    std::ranges::transform(clear.reveal(), key.bytes.begin(),
+                           [](char c) { return static_cast<std::uint8_t>(c); });
+    const auto box = api::parse_vault_box(rest);
+    if (!box) {
+        return std::nullopt;
+    }
+    return PendingVaultTransfer{key, *box};
+}
+
+bool clear_pending_transfer(storage::SecretStore& keys) {
+    return keys.erase(kTransfer).has_value();
 }
 
 }  // namespace es::cli::app

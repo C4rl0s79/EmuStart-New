@@ -474,6 +474,19 @@ void AppState::startCore(const std::filesystem::path& root, const QString& mode)
         enroll_waiting_ = true;
         emit enrollingChanged();
     });
+    connect(core_, &ClientCore::deviceEnrollReady, this,
+            [this](const QString& uri, const QString& qrDataUri, int expiresInS) {
+                device_enroll_ = {{QStringLiteral("busy"), false},
+                                  {QStringLiteral("uri"), uri},
+                                  {QStringLiteral("qr"), qrDataUri},
+                                  {QStringLiteral("expiresIn"), expiresInS},
+                                  {QStringLiteral("error"), QString()}};
+                emit deviceEnrollChanged();
+            });
+    connect(core_, &ClientCore::deviceEnrollFailed, this, [this](const QString& message) {
+        device_enroll_ = {{QStringLiteral("busy"), false}, {QStringLiteral("error"), message}};
+        emit deviceEnrollChanged();
+    });
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &AppState::storageAnswered);
     connect(core_, &ClientCore::installMeasured, this, &AppState::setInstallCost);
     connect(core_, &ClientCore::gameLoaded, this, &AppState::takeGame);
@@ -650,6 +663,17 @@ void AppState::openEnroll() {
 
 void AppState::stopEnroll() {
     post([c = core_] { c->stopEnroll(); });
+}
+
+void AppState::createDeviceEnroll() {
+    device_enroll_ = {{QStringLiteral("busy"), true}};
+    emit deviceEnrollChanged();
+    post([c = core_] { c->createDeviceEnroll(); });
+}
+
+void AppState::clearDeviceEnroll() {
+    device_enroll_.clear();
+    emit deviceEnrollChanged();
 }
 
 QString AppState::linkKind(const QString& link) {
@@ -1343,19 +1367,28 @@ void AppState::renewVaultCode() {
     post([c = core_] { c->renewVaultCode(); });
 }
 
-void AppState::copyVaultCode() const {
+namespace {
+void copySecretText(const QString& text) {
     auto* c = QGuiApplication::clipboard();
-    const QString code = vault_.value(QStringLiteral("code")).toString();
-    if (c == nullptr || code.isEmpty()) {
+    if (c == nullptr || text.isEmpty()) {
         return;
     }
     auto* data = new QMimeData;  // NOLINT(cppcoreguidelines-owning-memory): przejmuje go schowek
-    data->setText(code);
+    data->setText(text);
     // Historia schowka Windows i jej kopia w chmurze pomijają ten wpis.
     data->setData(QStringLiteral("application/x-qt-windows-mime;value="
                                  "\"ExcludeClipboardContentFromMonitorProcessing\""),
                   QByteArray(4, '\0'));
     c->setMimeData(data);
+}
+}  // namespace
+
+void AppState::copyVaultCode() const {
+    copySecretText(vault_.value(QStringLiteral("code")).toString());
+}
+
+void AppState::copyDeviceEnrollUri() const {
+    copySecretText(device_enroll_.value(QStringLiteral("uri")).toString());
 }
 
 void AppState::hideVaultCode() {
