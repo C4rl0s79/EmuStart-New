@@ -414,6 +414,25 @@ ClientResult<VaultSync> join_vault(Session& session, VaultState state, std::stri
     return synced;
 }
 
+ClientResult<VaultSync> join_vault_with_transfer(Session& session, VaultState state,
+                                                 const crypto::SecretKey& pairing_key,
+                                                 const api::VaultBox& transfer) {
+    const auto key = open_vault_transfer(state.owner, pairing_key, transfer);
+    if (!key) {
+        VaultSync out;
+        out.status = VaultStatus::suspicious;
+        return out;
+    }
+    state.key = *key;
+    state.base.reset();
+    state.fresh = false;
+    auto synced = sync_vault(session, state);
+    if (synced && synced->status == VaultStatus::conflict) {
+        synced->key = *key;
+    }
+    return synced;
+}
+
 ClientResult<VaultSync> renew_vault_code(Session& session, const VaultState& state, std::string_view code) {
     auto synced = sync_vault(session, state);
     if (!synced || synced->status != VaultStatus::on) {

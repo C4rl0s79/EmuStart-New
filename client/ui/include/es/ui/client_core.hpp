@@ -99,6 +99,7 @@ public slots:
     // Połączenie z serwerem od nowa: ekran rejestracji; plik urządzenia zostaje do udanej rejestracji.
     void startEnroll();
     void cancelEnroll();
+    void createDeviceEnroll();
     void changeQueue(const QString& gameId, const QString& action);  // akcje: `GameQueue::change`
     void stopEnroll();                                               // przerywa łączenie, formularz zostaje
     // `dlcs`: gotowa lista, nie QVariant z QML — ten bywa żywym obiektem ekranu i nie wolno go czytać w tym
@@ -209,7 +210,9 @@ signals:
     void playedLoaded(const QVariantMap& played);  // `LibraryModel::setPlayed`
     void enrollFailed(const QString& message);
     void enrollOpened();
-    void enrollWaiting();                           // z wątku zadań
+    void enrollWaiting();  // z wątku zadań
+    void deviceEnrollReady(const QString& uri, const QString& qrDataUri, int expiresInS);
+    void deviceEnrollFailed(const QString& message);
     void installMeasured(const QVariantMap& cost);  // {package, download, disk, free, drive}
     // `state`: none / installing / installed; `package` pusty = brak pakietu.
     // `asked` w danych = gra, o którą pytał ekran (8-35).
@@ -412,9 +415,14 @@ private:
         bool broken = false;  // `lost` przez sieć, a nie przez wygasły token
         bool revoked = false;
     };
+    struct PendingVaultTransfer {
+        crypto::SecretKey pairing_key;
+        api::VaultBox box;
+    };
     [[nodiscard]] static Pumped pump(Link& l);
     void pumped(const Pumped& p);
-    void enrolled(const cli::infra::DeviceIdentity& id);
+    void enrolled(const cli::infra::DeviceIdentity& id,
+                  std::optional<PendingVaultTransfer> transfer = std::nullopt);
     bool confirmAccount();
     // `f` w tym wątku, gdy żadne zadanie nie trwa; inaczej po nim, w kolejności zgłoszeń.
     void exclusive(std::function<void()> f);
@@ -497,6 +505,7 @@ private:
     std::vector<std::string> vault_conflicts_;
     cli::app::VaultChoices vault_choices_;
     storage::SecretValue vault_code_{""};  // pokazywany, dopóki gracz go nie zapisze
+    std::optional<PendingVaultTransfer> pending_vault_transfer_;
     bool vault_busy_ = false;
     std::deque<std::function<void()>> vault_next_;
     es::api::SystemEmulatorList system_emulators_;  // ostatnio pokazane, z nich wybiera gracz

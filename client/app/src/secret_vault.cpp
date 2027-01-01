@@ -351,4 +351,44 @@ VaultResult<api::SecretVault> change_code(const VaultOwner& owner, const api::Se
     return update_vault(owner, next, key, *records);
 }
 
+namespace {
+Bytes transfer_context(const VaultOwner& owner) {
+    Bytes out;
+    put(out, "EmuStart vault transfer");
+    put(out, kFormat, 4);
+    put(out, owner.server_id);
+    put(out, static_cast<std::uint64_t>(owner.user_id), 8);
+    return out;
+}
+}  // namespace
+
+VaultResult<api::VaultBox> seal_vault_transfer(const VaultOwner& owner, const crypto::SecretKey& pairing_key,
+                                               const crypto::SecretKey& vault_key) {
+    const auto sealed = crypto::aead_seal(pairing_key, transfer_context(owner), vault_key.bytes);
+    if (!sealed) {
+        return std::unexpected(VaultErrc::internal);
+    }
+    return to_box(*sealed);
+}
+
+VaultResult<crypto::SecretKey> open_vault_transfer(const VaultOwner& owner,
+                                                   const crypto::SecretKey& pairing_key,
+                                                   const api::VaultBox& box) {
+    const auto sealed = from_box(box);
+    if (!sealed) {
+        return std::unexpected(VaultErrc::rejected);
+    }
+    auto plain = crypto::aead_open(pairing_key, transfer_context(owner), *sealed);
+    if (!plain) {
+        return std::unexpected(VaultErrc::rejected);
+    }
+    const Clear clear(std::move(*plain));
+    crypto::SecretKey key;
+    if (clear.bytes.size() != key.bytes.size()) {
+        return std::unexpected(VaultErrc::rejected);
+    }
+    std::ranges::copy(clear.bytes, key.bytes.begin());
+    return key;
+}
+
 }  // namespace es::cli::app

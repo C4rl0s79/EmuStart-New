@@ -5,7 +5,9 @@
 // `/info`. `Session` trzyma `device_token` tylko w pamięci i wydaje `access_token` (1 h), odnawiany przed
 // wygaśnięciem i po 401. Bez Qt.
 
+#include "es/api/dto.hpp"
 #include "es/cli/infra/device_file.hpp"
+#include "es/crypto/aead.hpp"
 #include "es/net/https_client.hpp"
 
 #include <atomic>
@@ -52,6 +54,7 @@ struct EnrollTarget {
     std::string spki_sha256;  // pin z kodu albo QR
     std::string host;         // nagłówek Host
     std::optional<std::string> code;
+    std::optional<crypto::SecretKey> vault_key;  // jednorazowy klucz parowania z QR (`&vk=…`)
 };
 
 // `esn-enroll:?host=…&port=…[&alt=adres:port…][&web=nazwa]&code=…&fp=…` (ADR 0006): adres główny, dalsze
@@ -72,7 +75,15 @@ struct EnrollOptions {
     std::function<void()> waiting;    // serwer przyjął zgłoszenie i czeka na administratora
 };
 
-// Zwraca tożsamość gotową do `infra::save_device`.
+struct EnrolledDevice {
+    infra::DeviceIdentity identity;
+    std::optional<api::VaultBox> vault_transfer;
+};
+
+// Zwraca tożsamość gotową do `infra::save_device` oraz ewentualną paczkę klucza sejfu.
+[[nodiscard]] ClientResult<EnrolledDevice> enroll_with_vault(const EnrollTarget& target,
+                                                             const Credentials& who,
+                                                             const EnrollOptions& options = {});
 [[nodiscard]] ClientResult<infra::DeviceIdentity> enroll(const EnrollTarget& target, const Credentials& who,
                                                          const EnrollOptions& options = {});
 

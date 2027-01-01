@@ -162,6 +162,9 @@ struct Fixture {
             get(b, "/auth/google/callback?code=k%2F1&state=" + between(location, "&state=", "&"));
         return std::string(res[bhttp::field::location]);
     }
+    std::string login_invite(Browser& b, const std::string& invite_url) {
+        return login(b, invite_url.substr(invite_url.find('?')));
+    }
 };
 
 }  // namespace
@@ -174,7 +177,14 @@ TEST_CASE("Strona: zaproszony zaklada konto i dopiero wtedy dostaje link dla urz
 
     const std::string link = f.portal.invite({"jan@example.com", std::nullopt}, "test").value().url;
     CHECK(link.starts_with("https://gry.example.org/?zaproszenie="));
-    CHECK(f.login(b) == "/");
+    // Bez linku z zaproszenia albo z obcym originem nie ma wejścia mimo istniejącego zaproszenia.
+    CHECK(f.login(b) == "/?blad=brak-zaproszenia");
+    {
+        Request bad_origin{bhttp::verb::get, "/auth/google" + link.substr(link.find('?')), 11};
+        bad_origin.set(bhttp::field::origin, "https://evil.example");
+        CHECK(f.call(b, bad_origin)[bhttp::field::location] == "/?blad=sesja");
+    }
+    CHECK(f.login_invite(b, link) == "/");
     // PKCE: skrót weryfikatora z wymiany równa się wyzwaniu z adresu; kod wraca bez zmian.
     const std::string verifier = f.token_body.substr(f.token_body.find("code_verifier=") + 14);
     CHECK(between(f.location + "&", "code_challenge=", "&") ==
@@ -212,7 +222,7 @@ TEST_CASE("Strona: zaproszenie do istniejacego konta, inny adres, termin i zajet
     const std::string link = f.portal.invite({"OLA@example.com", "ola"}, "test").value().url;
     CHECK(f.login(b, link.substr(link.find('?'))) == "/?blad=inny-adres");
     f.as("sub-ola", "ola@example.com");
-    CHECK(f.login(b) == "/");
+    CHECK(f.login_invite(b, link) == "/");
     CHECK(f.me(b)["account"] == "ola");
     const auto panel = f.portal.admin_state().value();
     CHECK(panel.google_ready);
@@ -222,10 +232,17 @@ TEST_CASE("Strona: zaproszenie do istniejacego konta, inny adres, termin i zajet
     CHECK(es::api::parse_web_admin_state(es::api::to_json(panel)).value() == panel);
     CHECK(f.portal.invite({"x@example.com", "nie-ma"}, "test").error() == es::api::ErrorCode::not_found);
 
+    // Nawet gdy Jan ma własne zaproszenie, kliknięcie cudzego linku zostaje odrzucone.
+    f.as("sub-1", "jan@example.com");
+    const std::string jan_link = f.portal.invite({"jan@example.com", std::nullopt}, "test").value().url;
+    const std::string other_link = f.portal.invite({"other@example.com", std::nullopt}, "test").value().url;
+    CHECK(f.login_invite(b, other_link) == "/?blad=inny-adres");
+    (void)jan_link;
+
     f.as("sub-2", "nowy@example.com");
-    REQUIRE(f.portal.invite({"nowy@example.com", std::nullopt}, "test").has_value());
+    const std::string nowy_link = f.portal.invite({"nowy@example.com", std::nullopt}, "test").value().url;
     Browser n;
-    CHECK(f.login(n) == "/");
+    CHECK(f.login_invite(n, nowy_link) == "/");
     CHECK_FALSE(f.post(n, "/web/account", {{"login", "ola"}, {"password", kHaslo}})["ok"].as_bool());
     f.clock += 31LL * 24 * 60 * 60 * 1000;
     f.as("sub-2", "nowy@example.com");
@@ -235,13 +252,14 @@ TEST_CASE("Strona: zaproszenie do istniejacego konta, inny adres, termin i zajet
 
 TEST_CASE("Strona: zly token Google, obca przegladarka i powtorzony powrot nie loguja", "[fast][portal]") {
     Fixture f;
-    REQUIRE(f.portal.invite({"jan@example.com", std::nullopt}, "test").has_value());
+    const std::string link = f.portal.invite({"jan@example.com", std::nullopt}, "test").value().url;
+    const std::string q = link.substr(link.find('?'));
     const json::object good = f.claims;
     const auto refused = [&](const char* key, json::value v) {
         f.claims = good;
         f.claims[key] = std::move(v);
         Browser b;
-        return f.login(b) == "/?blad=google" && f.me(b)["state"] == "out";
+        return f.login(b, q) == "/?blad=google" && f.me(b)["state"] == "out";
     };
     CHECK(refused("iss", "https://evil.example"));
     CHECK(refused("aud", "inny"));
@@ -253,7 +271,7 @@ TEST_CASE("Strona: zly token Google, obca przegladarka i powtorzony powrot nie l
 
     Browser victim;
     Browser thief;
-    f.location = std::string(f.get(thief, "/auth/google")[bhttp::field::location]);
+    f.location = std::string(f.get(thief, "/auth/google" + q)[bhttp::field::location]);
     const std::string back = "/auth/google/callback?code=x&state=" + between(f.location, "&state=", "&");
     CHECK(f.get(victim, back)[bhttp::field::location] == "/?blad=sesja");  // brak ciasteczka logowania
     CHECK(f.get(thief, back)[bhttp::field::location] == "/");
@@ -270,8 +288,8 @@ TEST_CASE("Strona: klient Windows do pobrania tylko dla zalogowanego", "[fast][p
     f.portal.configure({kHost, [](std::string_view) { return std::string("esn-enroll:?"); }, f.dir});
     Browser b;
     (void)f.auth.create_user("ola", kHaslo, es::api::UserRole::user).value();
-    REQUIRE(f.portal.invite({"jan@example.com", "ola"}, "test").has_value());
-    REQUIRE(f.login(b) == "/");
+    const std::string link = f.portal.invite({"jan@example.com", "ola"}, "test").value().url;
+    REQUIRE(f.login_invite(b, link) == "/");
     CHECK(f.me(b)["program"].to_number<int>() == 7);
     Request r{bhttp::verb::get, "/dl/emustart-windows", 11};
     r.set(bhttp::field::host, kHost);
@@ -287,7 +305,7 @@ TEST_CASE("Strona: klient Windows do pobrania tylko dla zalogowanego", "[fast][p
 TEST_CASE("Strona: link przestaje dzialac po wylogowaniu i odlaczeniu Google", "[fast][portal]") {
     Fixture f;
     const auto id = f.auth.create_user("ola", kHaslo, es::api::UserRole::user).value();
-    REQUIRE(f.portal.invite({"jan@example.com", "ola"}, "test").has_value());
+    const std::string link = f.portal.invite({"jan@example.com", "ola"}, "test").value().url;
     const auto code_of = [&](Browser& b) {
         const std::string uri(f.post(b, "/web/code")["uri"].as_string());
         return uri.substr(uri.find("code=") + 5);
@@ -298,7 +316,7 @@ TEST_CASE("Strona: link przestaje dzialac po wylogowaniu i odlaczeniu Google", "
         return found->has_value();
     };
     Browser first;
-    REQUIRE(f.login(first) == "/");
+    REQUIRE(f.login_invite(first, link) == "/");
     const std::string a = code_of(first);
     CHECK(works(a));
     (void)f.post(first, "/web/logout");
@@ -315,16 +333,16 @@ TEST_CASE("Strona: zmienione zaproszenie nie zaklada nowego konta, najwyzej 5 se
           "[fast][portal]") {
     Fixture f;
     (void)f.auth.create_user("ola", kHaslo, es::api::UserRole::user).value();
-    REQUIRE(f.portal.invite({"jan@example.com", std::nullopt}, "test").has_value());
+    const std::string link = f.portal.invite({"jan@example.com", std::nullopt}, "test").value().url;
     Browser b;
-    REQUIRE(f.login(b) == "/");
-    REQUIRE(f.portal.invite({"jan@example.com", "ola"}, "test").has_value());
+    REQUIRE(f.login_invite(b, link) == "/");
+    const std::string link2 = f.portal.invite({"jan@example.com", "ola"}, "test").value().url;
     (void)f.post(b, "/web/account", {{"login", "jan"}, {"password", kHaslo}});
     CHECK_FALSE(f.store.find_user_by_login("jan").value().has_value());
 
     std::vector<Browser> many(6);
-    for (Browser& x : many) {
-        REQUIRE(f.login(x) == "/");
+    for (std::size_t i = 0; i < many.size(); ++i) {
+        REQUIRE((i == 0 ? f.login_invite(many[i], link2) : f.login(many[i])) == "/");
         f.clock += 1000;
     }
     CHECK(f.me(many.front())["state"] == "out");
@@ -336,8 +354,8 @@ TEST_CASE("Strona: CSRF, koniec sesji i zmiana hasla tylko swiezo po logowaniu",
     Fixture f;
     Browser b;
     const auto ola = f.auth.create_user("ola", kHaslo, es::api::UserRole::user).value();
-    REQUIRE(f.portal.invite({"jan@example.com", "ola"}, "test").has_value());
-    REQUIRE(f.login(b) == "/");
+    const std::string link = f.portal.invite({"jan@example.com", "ola"}, "test").value().url;
+    REQUIRE(f.login_invite(b, link) == "/");
     Request r = Fixture::post_request("/web/code", {});
     r.set(bhttp::field::origin, "https://evil.example");
     CHECK(f.call(b, r).result() == bhttp::status::forbidden);

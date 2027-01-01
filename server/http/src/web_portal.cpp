@@ -363,7 +363,7 @@ Response WebPortal::handle(const Request& req, const Context& ctx, std::optional
         return refuse(bhttp::status::method_not_allowed, "Nieobsługiwana metoda.");
     }
     if (path == "/auth/google") {
-        return start_google(query);
+        return start_google(req, query);
     }
     if (path == "/auth/google/callback") {
         return google_callback(req, query, peer);
@@ -382,10 +382,18 @@ Response WebPortal::handle(const Request& req, const Context& ctx, std::optional
     return refuse(bhttp::status::not_found, "Nie ma takiej strony.");
 }
 
-Response WebPortal::start_google(std::string_view query) {
+Response WebPortal::start_google(const Request& req, std::string_view query) {
     const auto client = secrets_->get(api::to_string(api::SecretName::google_client_id));
     if (!google_ready() || !client) {
         return redirect("/?blad=konfiguracja");
+    }
+    const std::string expected_origin = "https://" + config_.host;
+    if (const auto origin = req[bhttp::field::origin]; !origin.empty() && origin != expected_origin) {
+        return redirect("/?blad=sesja");
+    }
+    if (const auto referer = req[bhttp::field::referer];
+        !referer.empty() && referer != expected_origin && !referer.starts_with(expected_origin + "/")) {
+        return redirect("/?blad=sesja");
     }
     // Logowanie w toku pamięta przeglądarka, nie serwer: nie ma tabeli, którą ktoś obcy mógłby zapchać.
     const std::string state = random_token();
@@ -396,6 +404,15 @@ Response WebPortal::start_google(std::string_view query) {
             return std::isalnum(ch) != 0 || ch == '-' || ch == '_';
         })) {
         invite.clear();
+    }
+    if (!invite.empty()) {
+        const auto found = web_.find_invite(crypto::sha256(invite), now_());
+        if (!found) {
+            return server_error();
+        }
+        if (!*found) {
+            return redirect("/?blad=brak-zaproszenia");
+        }
     }
     const std::string challenge = crypto::base64url_encode(crypto::sha256(verifier));
     std::string url(kAuthUrl);
@@ -485,14 +502,18 @@ Response WebPortal::google_callback(const Request& req, std::string_view query, 
     if (*link) {
         session.user_id = (*link)->user_id;
     } else {
-        const auto invited = web_.find_invite(who->email, now);
+        if (flow[3].empty()) {
+            return fail("/?blad=brak-zaproszenia");
+        }
+        const auto invited = web_.find_invite(crypto::sha256(flow[3]), now);
         if (!invited) {
             return server_error();
         }
         if (!*invited) {
-            // Token z linku nie zastępuje adresu: mówi tylko, że zaproszenie jest dla kogoś innego.
-            const auto other = web_.find_invite(crypto::sha256(flow[3]), now);
-            return fail(other && *other ? "/?blad=inny-adres" : "/?blad=brak-zaproszenia");
+            return fail("/?blad=brak-zaproszenia");
+        }
+        if ((*invited)->email != who->email) {
+            return fail("/?blad=inny-adres");
         }
         if ((*invited)->user_id) {
             const auto used = web_.delete_invite((*invited)->id);

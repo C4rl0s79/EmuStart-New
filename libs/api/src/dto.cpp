@@ -2736,7 +2736,7 @@ ParseResult<EnrollResponse> parse_enroll_response(std::string_view body) noexcep
     return parse_dto<EnrollResponse>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "",
                 {"state", "server_id", "enroll_id", "poll_secret", "poll_interval_s", "expires_at",
-                 "device_id", "device_token"});
+                 "device_id", "device_token", "vault_transfer"});
         EnrollResponse out;
         out.state = o->enum_of<EnrollState>("state");
         out.server_id = o->str("server_id", valid_server_id, "server_id");
@@ -2746,10 +2746,16 @@ ParseResult<EnrollResponse> parse_enroll_response(std::string_view body) noexcep
         out.expires_at = o->unix_ms_opt("expires_at");
         out.device_id = o->id_opt("device_id");
         out.device_token = o->str_opt("device_token", valid_device_token, "device_token");
+        if (const json::value* vt = o->find("vault_transfer")) {
+            out.vault_transfer = read_vault_box(*vt, "/vault_transfer", valid_vault_bytes<43>);
+        }
         o.done();
         // Urządzenie i jego token istnieją tylko po zatwierdzeniu.
-        if (out.state != EnrollState::approved && (out.device_token || out.device_id)) {
-            invalid(out.device_token ? "/device_token" : "/device_id", "tylko dla state = approved");
+        if (out.state != EnrollState::approved && (out.device_token || out.device_id || out.vault_transfer)) {
+            invalid(out.device_token ? "/device_token"
+                    : out.device_id  ? "/device_id"
+                                     : "/vault_transfer",
+                    "tylko dla state = approved");
         }
         return out;
     });
@@ -3373,6 +3379,11 @@ std::string to_json(const EnrollResponse& v) {
     if (v.device_token) {
         o["device_token"] = *v.device_token;
     }
+    if (v.vault_transfer) {
+        o["vault_transfer"] = json::object{{"nonce", v.vault_transfer->nonce},
+                                           {"ciphertext", v.vault_transfer->ciphertext},
+                                           {"tag", v.vault_transfer->tag}};
+    }
     return dump(o);
 }
 
@@ -3907,6 +3918,37 @@ std::string to_json(const WebInviteCreated& v) {
 
 std::string to_json(const EnrollCodeCreate& v) {
     return dump(json::object{{"user_id", v.user_id}, {"ttl_s", v.ttl_s}});
+}
+
+ParseResult<UserEnrollCodeCreate> parse_user_enroll_code_create(std::string_view body) noexcept {
+    return parse_dto<UserEnrollCodeCreate>(body, 4096, [](const json::value& v) {
+        Scope o(v, "", {"vault_transfer"});
+        UserEnrollCodeCreate out;
+        if (const json::value* vt = o->find("vault_transfer")) {
+            out.vault_transfer = read_vault_box(*vt, "/vault_transfer", valid_vault_bytes<43>);
+        }
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<VaultBox> parse_vault_box(std::string_view body) noexcept {
+    return parse_dto<VaultBox>(
+        body, 4096, [](const json::value& v) { return read_vault_box(v, "", valid_vault_bytes<43>); });
+}
+
+std::string to_json(const VaultBox& v) {
+    return dump(json::object{{"nonce", v.nonce}, {"ciphertext", v.ciphertext}, {"tag", v.tag}});
+}
+
+std::string to_json(const UserEnrollCodeCreate& v) {
+    json::object o;
+    if (v.vault_transfer) {
+        o["vault_transfer"] = json::object{{"nonce", v.vault_transfer->nonce},
+                                           {"ciphertext", v.vault_transfer->ciphertext},
+                                           {"tag", v.vault_transfer->tag}};
+    }
+    return dump(o);
 }
 
 std::string to_json(const EnrollCodeCreated& v) {

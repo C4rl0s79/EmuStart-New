@@ -1121,6 +1121,32 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             }
             return Response{bhttp::status::no_content, 11};
         }
+        case api::RouteId::createMyEnrollCode: {
+            const auto body = req.body().empty()
+                                  ? api::ParseResult<api::UserEnrollCodeCreate>(api::UserEnrollCodeCreate{})
+                                  : api::parse_user_enroll_code_create(req.body());
+            if (!body) {
+                return from_parse(body);
+            }
+            const std::optional<std::string> transfer =
+                body->vault_transfer ? std::optional(api::to_json(*body->vault_transfer)) : std::nullopt;
+            const auto code =
+                auth_->create_enroll_code(principal->user.id, "client", app::UnixMs{600} * 1000, transfer);
+            if (!code) {
+                return problem(code.error());
+            }
+            api::EnrollCodeCreated out;
+            out.id = code->id;
+            out.code = code->code;
+            out.user_id = principal->user.id;
+            out.expires_at = code->expires_at;
+            out.server_id = identity_.server_id;
+            out.cert_sha256 = identity_.spki_sha256.value_or("");
+            out.enroll_uri = portal_ ? portal_->enroll_uri(code->code) : std::string{};
+            Response res = json_response(bhttp::status::created, api::to_json(out));
+            res.set(bhttp::field::cache_control, "no-store");
+            return res;
+        }
         case api::RouteId::getSaveChanges:
         case api::RouteId::getSaves:
         case api::RouteId::getSaveFiles:

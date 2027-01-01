@@ -133,3 +133,22 @@ TEST_CASE("8-64: do paczki wchodza tylko klucze serwisow", "[fast][vault]") {
     r.emplace("art.iidb", storage::SecretValue(std::string(api::kMaxVaultData, 'x')));
     CHECK(create_vault(kOwner, code.reveal(), r).error() == VaultErrc::too_big);
 }
+
+TEST_CASE("A4-12: jednorazowe zawiniecie klucza sejfu przy parowaniu urzadzenia", "[fast][vault]") {
+    es::crypto::SecretKey pairing_key{};
+    es::crypto::SecretKey vault_key{};
+    pairing_key.bytes.fill(0x11);
+    vault_key.bytes.fill(0x22);
+
+    const auto box = seal_vault_transfer(kOwner, pairing_key, vault_key);
+    REQUIRE(box.has_value());
+    const auto opened = open_vault_transfer(kOwner, pairing_key, *box);
+    REQUIRE(opened.has_value());
+    CHECK(opened->bytes == vault_key.bytes);
+
+    auto wrong_pairing = pairing_key;
+    wrong_pairing.bytes[0] ^= 0xff;
+    CHECK(open_vault_transfer(kOwner, wrong_pairing, *box).error() == VaultErrc::rejected);
+    CHECK(open_vault_transfer({kOwner.server_id, kOwner.user_id + 1}, pairing_key, *box).error() ==
+          VaultErrc::rejected);
+}
