@@ -40,25 +40,33 @@ std::string_view trim(std::string_view s) {
 
 std::optional<fs::path> find_ci(const fs::path& dir, std::string_view want_lower) {
     std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(dir, ec)) {
-        if (!entry.is_regular_file(ec)) {
-            continue;
-        }
-        if (lower(common::utf8_of(entry.path().filename())) == want_lower) {
-            return entry.path();
+    // Bez `fs::is_directory` / `is_regular_file`: w MSVC STL dają fałszywy alarm clang-tidy
+    // (EnumCastOutOfRange).
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        if (lower(common::utf8_of(it->path().filename())) == want_lower) {
+            return it->path();
         }
     }
     return std::nullopt;
 }
 
 std::string file_sig(const fs::path& p) {
-    std::error_code ec;
-    const auto sz = fs::file_size(p, ec);
-    const auto mt = fs::last_write_time(p, ec);
-    if (ec) {
+    std::ifstream in(p, std::ios::binary);
+    if (!in) {
         return {};
     }
-    return std::to_string(sz) + ":" + std::to_string(mt.time_since_epoch().count());
+    std::uint64_t hash = 14695981039346656037ULL;
+    std::uint64_t total = 0;
+    std::array<char, 8192> buf{};
+    while (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount() > 0) {
+        const auto n = static_cast<std::size_t>(in.gcount());
+        total += n;
+        for (std::size_t i = 0; i < n; ++i) {
+            hash ^= static_cast<unsigned char>(buf[i]);
+            hash *= 1099511628211ULL;
+        }
+    }
+    return std::to_string(total) + ":" + std::to_string(hash);
 }
 
 std::string map_genre(std::string_view top_lower) {
@@ -211,10 +219,6 @@ void parse_mature(const fs::path& file, ArcadeCategories& out) {
 
 ArcadeCategories load_arcade_categories(const fs::path& dir) {
     ArcadeCategories out;
-    std::error_code ec;
-    if (!fs::is_directory(dir, ec)) {
-        return out;
-    }
     if (const auto catver = find_ci(dir, "catver.ini")) {
         parse_catver(*catver, out);
         out.signature += "c:" + file_sig(*catver) + ";";
