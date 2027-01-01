@@ -97,6 +97,8 @@ public:
     [[nodiscard]] DbResult<std::vector<EnrollCodeInfoRow>> active_enroll_codes(UnixMs now);
     // Usuwa niewykorzystany kod. false = brak albo już użyty.
     [[nodiscard]] DbResult<bool> revoke_enroll_code(Id code_id);
+    // Usuwa niewykorzystane kody danego użytkownika utworzone przez `created_by`.
+    [[nodiscard]] DbResult<int> revoke_user_enroll_codes(Id user_id, std::string_view created_by);
     [[nodiscard]] DbResult<std::vector<AdminDeviceRow>> admin_devices(std::optional<Id> user_id,
                                                                       std::optional<api::DeviceState> state,
                                                                       std::size_t limit);

@@ -78,6 +78,17 @@ bool drop_unused_keys(storage::SecretStore& keys);
 
 [[nodiscard]] ClientResult<VaultSync> sync_vault(Session& session, const VaultState& state,
                                                  const VaultChoices& choices = {});
+struct PendingVaultTransfer {
+    crypto::SecretKey pairing_key;
+    api::VaultBox box;
+};
+
+[[nodiscard]] bool save_pending_transfer(storage::SecretStore& keys, const VaultOwner& owner,
+                                         const PendingVaultTransfer& transfer);
+[[nodiscard]] std::optional<PendingVaultTransfer> load_pending_transfer(const storage::SecretStore& keys,
+                                                                        const VaultOwner& owner);
+[[nodiscard]] bool clear_pending_transfer(storage::SecretStore& keys);
+
 // Nowy komputer: otwarcie paczki kodem i uzgodnienie.
 [[nodiscard]] ClientResult<VaultSync> join_vault(Session& session, VaultState state, std::string_view code);
 // Nowy komputer sparowany przez QR/link z innego urządzenia: odszyfrowuje klucz i podwójnie go weryfikuje.

@@ -196,6 +196,9 @@ AuthResult<EnrollCode> AuthService::create_enroll_code(Id user_id, std::string_v
     if (!*user || (*user)->disabled()) {
         return std::unexpected(ErrorCode::not_found);
     }
+    if (created_by == "client") {
+        ES_DB(revoked, store_->revoke_user_enroll_codes(user_id, created_by));
+    }
     const UnixMs expires = now_() + ttl_ms.value_or(config_.enroll_ttl_ms);
     for (int attempt = 0; attempt < 3; ++attempt) {  // kolizja hashy 65-bitowych kodów praktycznie niemożliwa
         std::string code = generate_enroll_code();

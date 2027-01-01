@@ -524,4 +524,47 @@ std::optional<bool> apply_vault(storage::SecretStore& keys, const VaultState& be
     return changed;
 }
 
+namespace {
+constexpr const char* kTransfer = "vault.transfer";
+}  // namespace
+
+bool save_pending_transfer(storage::SecretStore& keys, const VaultOwner& owner,
+                           const PendingVaultTransfer& transfer) {
+    return keys
+        .set(kTransfer, storage::SecretValue(std::format("{}\n{}\n{}\n{}", owner.server_id, owner.user_id,
+                                                         crypto::base64url_encode(transfer.pairing_key.bytes),
+                                                         api::to_json(transfer.box))))
+        .has_value();
+}
+
+std::optional<PendingVaultTransfer> load_pending_transfer(const storage::SecretStore& keys,
+                                                          const VaultOwner& owner) {
+    const auto saved = keys.get(kTransfer);
+    if (!saved) {
+        return std::nullopt;
+    }
+    std::string_view rest = saved->reveal();
+    const auto line = [&rest] { return take_line(rest); };
+    if (line() != owner.server_id || line() != std::to_string(owner.user_id)) {
+        return std::nullopt;
+    }
+    const auto raw = crypto::base64url_decode(line());
+    crypto::SecretKey key;
+    if (!raw || raw->size() != key.bytes.size()) {
+        return std::nullopt;
+    }
+    const storage::SecretValue clear(*raw);
+    std::ranges::transform(clear.reveal(), key.bytes.begin(),
+                           [](char c) { return static_cast<std::uint8_t>(c); });
+    const auto box = api::parse_vault_box(rest);
+    if (!box) {
+        return std::nullopt;
+    }
+    return PendingVaultTransfer{key, *box};
+}
+
+bool clear_pending_transfer(storage::SecretStore& keys) {
+    return keys.erase(kTransfer).has_value();
+}
+
 }  // namespace es::cli::app

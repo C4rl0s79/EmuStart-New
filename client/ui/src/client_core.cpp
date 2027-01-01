@@ -889,6 +889,9 @@ bool ClientCore::confirmAccount() {
     }
     bool claimed = true;
     if (keys_ && account_id_ != 0) {
+        if (pending_vault_transfer_) {
+            static_cast<void>(app::save_pending_transfer(*keys_, owner, *pending_vault_transfer_));
+        }
         const auto moved = app::claim_keys(*keys_, owner);
         claimed = keys_claimed_ = moved.has_value();
         if (!claimed) {
@@ -1260,6 +1263,10 @@ void ClientCore::syncVault() {
     if (!keys_ || !link_ || !online_ || account_id_ == 0) {
         return;  // zrobi to `catchUp`
     }
+    const app::VaultOwner owner{link_->session->identity().server_id, account_id_};
+    if (!pending_vault_transfer_) {
+        pending_vault_transfer_ = app::load_pending_transfer(*keys_, owner);
+    }
     const auto transfer = pending_vault_transfer_;
     vaultDo(
         [choices = vault_choices_, transfer](Link& l, const app::VaultState& s) {
@@ -1278,6 +1285,9 @@ void ClientCore::syncVault() {
                     (r->status == app::VaultStatus::on || r->status == app::VaultStatus::conflict ||
                      r->status == app::VaultStatus::suspicious)) {
                     pending_vault_transfer_.reset();
+                    if (keys_) {
+                        static_cast<void>(app::clear_pending_transfer(*keys_));
+                    }
                 }
                 if (r->status == app::VaultStatus::locked) {
                     vault_code_ = storage::SecretValue("");  // inny komputer włączył to wcześniej
@@ -3240,11 +3250,22 @@ void ClientCore::cancelEnroll() {
     });
 }
 
+namespace {
+void wipe_string(std::string& s) noexcept {
+    if (!s.empty()) {
+        es::crypto::wipe(
+            std::span<std::uint8_t>(reinterpret_cast<std::uint8_t*>(s.data()), s.size()));  // NOLINT
+        s.clear();
+    }
+}
+}  // namespace
+
 void ClientCore::createDeviceEnroll() {
     if (!keys_ || !link_ || !online_ || account_id_ == 0) {
         emit deviceEnrollFailed(QString::fromUtf8(kNoServer));
         return;
     }
+    const std::uint64_t seq = ++device_enroll_seq_;
     const auto state = app::load_vault(*keys_, {link_->session->identity().server_id, account_id_});
     ask(
         player_net_,
@@ -3270,20 +3291,29 @@ void ClientCore::createDeviceEnroll() {
             const auto res = l.session->send(net::Request{
                 boost::beast::http::verb::post, "/api/v1/me/enroll-codes", api::to_json(req), std::nullopt});
             if (!res) {
+                wipe_string(vk_param);
                 return std::unexpected(res.error());
             }
             if (res->result_int() != 201 && res->result_int() != 200) {
+                wipe_string(vk_param);
                 return std::unexpected(app::ClientError{
                     app::ClientErrc::protocol, "serwer odpowiedział " + std::to_string(res->result_int())});
             }
             const auto created = api::parse_enroll_code_created(res->body());
             if (!created) {
+                wipe_string(vk_param);
                 return std::unexpected(
                     app::ClientError{app::ClientErrc::protocol, "odpowiedź spoza kontraktu"});
             }
-            return std::pair{*created, vk_param};
+            return std::pair{*created, std::move(vk_param)};
         },
-        [this](const app::ClientResult<std::pair<api::EnrollCodeCreated, std::string>>& r) {
+        [this, seq](app::ClientResult<std::pair<api::EnrollCodeCreated, std::string>> r) {
+            if (seq != device_enroll_seq_) {
+                if (r) {
+                    wipe_string(r->second);
+                }
+                return;
+            }
             if (!r) {
                 emit deviceEnrollFailed(describe(r.error()));
                 return;
@@ -3292,6 +3322,7 @@ void ClientCore::createDeviceEnroll() {
             if (!uri.empty() && !r->second.empty()) {
                 uri += r->second;
             }
+            wipe_string(r->second);
             std::string svg;
             if (!uri.empty()) {
                 const auto qr = qrcodegen::QrCode::encodeText(uri.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
@@ -3313,9 +3344,11 @@ void ClientCore::createDeviceEnroll() {
                 svg.empty() ? QString()
                             : QStringLiteral("data:image/svg+xml;utf8,") +
                                   QString::fromUtf8(QUrl::toPercentEncoding(QString::fromStdString(svg)));
+            const QString q_uri = qs(uri);
+            wipe_string(uri);
             const int ttl_s = static_cast<int>(std::max<std::int64_t>(
                 0, (r->first.expires_at - QDateTime::currentMSecsSinceEpoch()) / 1000));
-            emit deviceEnrollReady(qs(uri), data_uri, ttl_s > 0 ? ttl_s : 600);
+            emit deviceEnrollReady(q_uri, data_uri, ttl_s > 0 ? ttl_s : 600);
         });
 }
 
@@ -3374,9 +3407,9 @@ void ClientCore::enrollNow(const QString& link, const QString& login, const QStr
         }
         closeLink();
         settled([this, res, pairing_key] {
-            std::optional<PendingVaultTransfer> transfer;
+            std::optional<app::PendingVaultTransfer> transfer;
             if (pairing_key && (*res)->vault_transfer) {
-                transfer = PendingVaultTransfer{*pairing_key, *(*res)->vault_transfer};
+                transfer = app::PendingVaultTransfer{*pairing_key, *(*res)->vault_transfer};
             }
             enrolled((*res)->identity, std::move(transfer));
         });
@@ -3384,7 +3417,8 @@ void ClientCore::enrollNow(const QString& link, const QString& login, const QStr
     startJob({.work = work, .done = done, .background = true});
 }
 
-void ClientCore::enrolled(const infra::DeviceIdentity& id, std::optional<PendingVaultTransfer> transfer) {
+void ClientCore::enrolled(const infra::DeviceIdentity& id,
+                          std::optional<app::PendingVaultTransfer> transfer) {
     // Przed zapisem urządzenia: po awarii między krokami zostaje najwyżej pełna synchronizacja więcej.
     // Nowy gracz (6d-1) nie miał jeszcze serwera, a grafiki ma już skopiowane.
     std::error_code ec;

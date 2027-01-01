@@ -400,12 +400,12 @@ Response WebPortal::start_google(const Request& req, std::string_view query) {
     const std::string verifier = random_token();
     const std::string nonce = random_token();
     std::string invite = common::query_param(query, "zaproszenie").value_or("");
-    if (invite.size() > 100 || !std::ranges::all_of(invite, [](unsigned char ch) {
-            return std::isalnum(ch) != 0 || ch == '-' || ch == '_';
-        })) {
-        invite.clear();
-    }
     if (!invite.empty()) {
+        if (invite.size() > 100 || !std::ranges::all_of(invite, [](unsigned char ch) {
+                return std::isalnum(ch) != 0 || ch == '-' || ch == '_';
+            })) {
+            return redirect("/?blad=brak-zaproszenia");
+        }
         const auto found = web_.find_invite(crypto::sha256(invite), now_());
         if (!found) {
             return server_error();

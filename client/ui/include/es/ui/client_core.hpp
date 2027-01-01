@@ -415,14 +415,10 @@ private:
         bool broken = false;  // `lost` przez sieć, a nie przez wygasły token
         bool revoked = false;
     };
-    struct PendingVaultTransfer {
-        crypto::SecretKey pairing_key;
-        api::VaultBox box;
-    };
     [[nodiscard]] static Pumped pump(Link& l);
     void pumped(const Pumped& p);
     void enrolled(const cli::infra::DeviceIdentity& id,
-                  std::optional<PendingVaultTransfer> transfer = std::nullopt);
+                  std::optional<cli::app::PendingVaultTransfer> transfer = std::nullopt);
     bool confirmAccount();
     // `f` w tym wątku, gdy żadne zadanie nie trwa; inaczej po nim, w kolejności zgłoszeń.
     void exclusive(std::function<void()> f);
@@ -505,7 +501,8 @@ private:
     std::vector<std::string> vault_conflicts_;
     cli::app::VaultChoices vault_choices_;
     storage::SecretValue vault_code_{""};  // pokazywany, dopóki gracz go nie zapisze
-    std::optional<PendingVaultTransfer> pending_vault_transfer_;
+    std::optional<cli::app::PendingVaultTransfer> pending_vault_transfer_;
+    std::uint64_t device_enroll_seq_ = 0;
     bool vault_busy_ = false;
     std::deque<std::function<void()>> vault_next_;
     es::api::SystemEmulatorList system_emulators_;  // ostatnio pokazane, z nich wybiera gracz

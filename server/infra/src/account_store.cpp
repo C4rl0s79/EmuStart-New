@@ -537,6 +537,16 @@ DbResult<bool> AccountStore::revoke_enroll_code(Id code_id) {
     return db_->changes() == 1;
 }
 
+DbResult<int> AccountStore::revoke_user_enroll_codes(Id user_id, std::string_view created_by) {
+    auto s =
+        db_->prepare("DELETE FROM enroll_codes WHERE user_id = ?1 AND created_by = ?2 AND used_at IS NULL");
+    ES_TRY(s);
+    ES_TRY(s->bind_int(1, user_id));
+    ES_TRY(s->bind_text(2, created_by));
+    ES_TRY(run(s));
+    return db_->changes();
+}
+
 DbResult<std::vector<AdminDeviceRow>> AccountStore::admin_devices(std::optional<Id> user_id,
                                                                   std::optional<api::DeviceState> state,
                                                                   std::size_t limit) {

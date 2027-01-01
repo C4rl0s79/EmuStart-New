@@ -238,9 +238,39 @@ TEST_CASE("A4-12: parowanie kolejnego urzadzenia przez /me/enroll-codes przenosi
     REQUIRE(res->result() == bhttp::status::created);
     const auto created = es::api::parse_enroll_code_created(res->body()).value();
 
+    // Zapis oczekującego transferu przeżywa restart w SecretStore.
+    auto keys = es::storage::SecretStore::open(f.dir.path / "keys.bin").value();
+    const app::PendingVaultTransfer pending{pairing_key, transfer};
+    REQUIRE(app::save_pending_transfer(keys, owner, pending));
+    const auto loaded_pending = app::load_pending_transfer(keys, owner);
+    REQUIRE(loaded_pending.has_value());
+    CHECK(loaded_pending->pairing_key.bytes == pairing_key.bytes);
+    CHECK(loaded_pending->box == transfer);
+    REQUIRE(app::clear_pending_transfer(keys));
+    CHECK_FALSE(app::load_pending_transfer(keys, owner).has_value());
+
+    // Drugie żądanie klienta unieważnia poprzedni niewykorzystany kod parowania tego konta.
+    const auto res2 =
+        session1.send(net::Request{bhttp::verb::post, "/api/v1/me/enroll-codes",
+                                   es::api::to_json(es::api::UserEnrollCodeCreate{transfer}), std::nullopt});
+    REQUIRE(res2.has_value());
+    REQUIRE(res2->result() == bhttp::status::created);
+    const auto created2 = es::api::parse_enroll_code_created(res2->body()).value();
+
+    {
+        auto old_target =
+            app::parse_enroll_uri("esn-enroll:?host=127.0.0.1&port=" + std::to_string(f.port()) +
+                                  "&code=" + created.code + "&fp=" + f.server->spki_sha256())
+                .value();
+        app::EnrollOptions o_old;
+        o_old.http = quick();
+        CHECK(app::enroll_with_vault(old_target, {"", "", "Stary"}, o_old).error().code ==
+              app::ClientErrc::rejected);
+    }
+
     // Drugie urządzenie paruje się samym kodem + vk z QR i automatycznie otwiera sejf.
     const std::string uri = "esn-enroll:?host=127.0.0.1&port=" + std::to_string(f.port()) +
-                            "&code=" + created.code + "&fp=" + f.server->spki_sha256() +
+                            "&code=" + created2.code + "&fp=" + f.server->spki_sha256() +
                             "&vk=" + es::crypto::base64url_encode(pairing_key.bytes);
     auto target = app::parse_enroll_uri(uri).value();
     REQUIRE(target.vault_key.has_value());

@@ -809,6 +809,7 @@ FocusScope {
                         ActionButton {
                             id: refreshBtn
                             primary: false
+                            enabled: !enrollDlg.info.busy
                             text: "NOWY KOD"
                             size: page.size
                             onActivated: AppState.createDeviceEnroll()
