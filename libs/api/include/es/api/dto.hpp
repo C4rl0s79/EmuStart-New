@@ -54,7 +54,7 @@ inline constexpr std::size_t kMaxProblemErrors = 32;       // Problem.errors
 inline constexpr int kTokenExpiresInS = 3600;              // TokenResponse.expires_in
 inline constexpr std::size_t kMaxLibraryPageItems = 5000;  // LibraryPage.upserts / deletes, limit strony
 inline constexpr std::size_t kDefaultLibraryPage = 1000;   // GET /library?limit, wartość domyślna
-inline constexpr std::size_t kMaxGameFlags = 16;           // LibraryItem.flags
+inline constexpr std::size_t kMaxGameFlags = 24;           // LibraryItem.flags
 inline constexpr std::size_t kMaxRootSystems = 512;        // LibraryRoot.systems / unknown
 // Strona biblioteki to do 5000 pozycji po około 300 B: większy limit niż ogólny dla odpowiedzi.
 inline constexpr std::size_t kMaxLibraryPageBody = std::size_t{8} << 20U;

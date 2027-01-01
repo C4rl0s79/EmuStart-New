@@ -389,11 +389,11 @@ Item {
             keyClick(Qt.Key_Return)
             tryVerify(function () { return findChild(page, "kindsDialog") !== null })
             var dialog = findChild(page, "kindsDialog")
-            compare(dialog.sections[0].items.length, 7)
-            dialog.confirmed({kinds: ["demo", "pirate"]})
-            compare(AppState.settings.hide, "demo,pirate")
+            compare(dialog.sections[0].items.length, 12)
+            dialog.confirmed({kinds: ["demo", "pirate", "mature", "casino"]})
+            compare(AppState.settings.hide, "demo,pirate,mature,casino")
             tryVerify(function () { return page.activeFocus })
-            compare(page.option.value, "2 z 7")
+            compare(page.option.value, "4 z 12")
         }
 
         function test_languages_dialog_and_regions() {

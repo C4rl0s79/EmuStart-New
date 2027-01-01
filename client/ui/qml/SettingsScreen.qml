@@ -35,10 +35,15 @@ FocusScope {
     property bool queueing: false
     onQueueingChanged: if (!queueing) forceActiveFocus()
     property bool choosingKinds: false
-    // Rodzaje gier do ukrycia (6b-20): klucz = GameFlag; gra ma go, gdy mają go wszystkie jej wersje.
+    // Rodzaje gier do ukrycia (6b-20, A4-14): klucz = GameFlag; gra ma go, gdy mają go wszystkie jej wersje lub kategoria MAME.
     readonly property var kinds: [{key: "demo", label: "Dema"}, {key: "beta", label: "Wersje beta"}, {key: "prototype", label: "Prototypy"},
                                   {key: "program", label: "Programy i narzędzia"}, {key: "pirate", label: "Wersje pirackie i hacki"},
-                                  {key: "unlicensed", label: "Gry bez licencji"}, {key: "bad_dump", label: "Uszkodzone kopie"}]
+                                  {key: "unlicensed", label: "Gry bez licencji"}, {key: "bad_dump", label: "Uszkodzone kopie"},
+                                  {key: "mature", label: "Treści dla dorosłych (18+)"},
+                                  {key: "casino", label: "Automaty hazardowe i kasyno"},
+                                  {key: "mahjong", label: "Mahjong"},
+                                  {key: "quiz", label: "Quizy i teleturnieje"},
+                                  {key: "non_arcade", label: "Sprzęt, komputery i nie-automaty (MAME)"}]
     readonly property var hiddenKinds: (AppState.settings.hide || "").split(",").filter(function (k) { return k !== "" })
     property bool choosingSeries: false
     readonly property string seriesSetting: AppState.settings.hiddenSeries || ""
