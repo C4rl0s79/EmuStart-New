@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: A4-11 — rozdzielenie przewijania dotykiem od otwierania kategorii i gier
+
+- W `PlatformsTv.qml` (`PathView`), `LibraryTv.qml` (`PathView`) i `LibraryTablet.qml` (`Flickable` platform i `GridView` biblioteki) kliknięcie/dotknięcie nie uruchamia otwarcia kategorii ani gry, gdy widok jest w ruchu (`moving` / `dragging`) lub gdy palec przesunął się podczas gestu (`TapHandler.DragThreshold` + próg przesunięcia).
+- Zakres: widoki dotykowe QML (`PlatformsTv.qml`, `LibraryTv.qml`, `LibraryTablet.qml`) oraz test QML `tst_library.qml`. Nawigacja padem i klawiaturą bez zmian.
+
 ### Plan: A4-10 — większe i ostrzejsze logo serii w `SeriesTile.qml`
 
 - Zwiększenie pola powierzchni logo serii w `SeriesTile.qml` (z `0.2`/`0.4` do `0.42`/`0.65`, maksymalnej wysokości z `0.52`/`0.8` do `0.68`/`0.86` i szerokości do `0.86`/`0.92`), żeby logo na kafelkach serii (zwłaszcza na telefonie i przy logo z przezroczystym marginesem) było wyraźnie czytelne.

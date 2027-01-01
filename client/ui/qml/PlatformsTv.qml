@@ -91,7 +91,17 @@ FocusScope {
         delegate: FlowSlot {
             id: cell
             required property int index
-            TapHandler { enabled: AppState.pointer; onTapped: page.chosen(AppState.navigation.keyAt(cell.index)) }
+            TapHandler {
+                enabled: AppState.pointer
+                gesturePolicy: TapHandler.DragThreshold
+                onTapped: (point) => {
+                    if (!systems.moving && !systems.dragging &&
+                        Math.abs(point.position.x - point.pressPosition.x) < 12 &&
+                        Math.abs(point.position.y - point.pressPosition.y) < 12) {
+                        page.chosen(AppState.navigation.keyAt(cell.index))
+                    }
+                }
+            }
             required property string label
             required property string logo
             flat: page.touch

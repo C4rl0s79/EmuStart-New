@@ -195,6 +195,12 @@ TestCase {
         tap(findChild(win.contentItem, "bar_back"))
         tryVerify(function () { return screen().item.systems && screen().item.systems.activeFocus })
         var at = AppState.navigation.position
+        // A4-11: przewinięcie listy kategorii nie może jej otwierać.
+        var sys = screen().item.systems
+        mouseDrag(sys, sys.width * 0.75, sys.height * 0.5, -sys.width * 0.5, 0, Qt.LeftButton, Qt.NoModifier, 150)
+        wait(200)
+        verify(!screen().item.flow, "przewinięcie kategorii otworzyło ją zamiast tylko przewinąć")
+        AppState.navigation.reset(); wait(200)
         mouseClick(screen().item.systems)  // środek karuzeli: otwiera
         wait(300)
         while (!screen().item.flow) { mouseClick(screen().item.systems); wait(300) }

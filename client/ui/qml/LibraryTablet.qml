@@ -354,8 +354,8 @@ FocusScope {
                         MouseArea {
                             id: chipArea
                             anchors.fill: parent
-                            onClicked: page.choose(chip.index)
-                            onPressAndHold: page.openPlatform(chip.model.key, chip.model.label)
+                            onClicked: if (!platforms.moving && !platforms.dragging) page.choose(chip.index)
+                            onPressAndHold: if (!platforms.moving && !platforms.dragging) page.openPlatform(chip.model.key, chip.model.label)
                         }
                     }
                 }
@@ -482,8 +482,8 @@ FocusScope {
                 MouseArea {
                     id: touchArea
                     anchors.fill: parent
-                    onClicked: { grid.currentIndex = cell.index; grid.forceActiveFocus(); page.open(cell.index) }
-                    onPressAndHold: if (!cell.group && !cell.wide) { grid.currentIndex = cell.index; page.held = AppState.library.get(cell.index) }
+                    onClicked: if (!grid.moving && !grid.dragging) { grid.currentIndex = cell.index; grid.forceActiveFocus(); page.open(cell.index) }
+                    onPressAndHold: if (!grid.moving && !grid.dragging && !cell.group && !cell.wide) { grid.currentIndex = cell.index; page.held = AppState.library.get(cell.index) }
                 }
             }
             Keys.onPressed: (event) => {  // pad podłączony do tabletu
