@@ -5,6 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: A4-13 — pobieranie APK ze strony serwera, automatyczna aktualizacja APK i automatyczne przekazanie `SecretVault` między urządzeniami
+
+- **Manifest i sprawdzanie wydań (`libs/manifest`, `server/infra`, `server/emu`):**
+  - `manifest::read_client_release` / `parse_client_release` obsługują platformę `android` (rozszerzenie `.apk`) obok `windows` (`.zip`), odrzucając niezgodną platformę.
+  - `infra::find_client_release` przyjmuje platformę `"android"` obok `"windows"`.
+  - `emu::check_client_release` po pobraniu wydania `windows.json` sprawdza także `android.json` + `^EmuStart-[0-9.]+-android\.apk$` w tym samym wydaniu GitHub (jeśli wydanie nie ma jeszcze APK, nie psuje sprawdzania Windows; `remove_old` nie usuwa pliku drugiej platformy).
+- **Strona serwera (`server/http`):**
+  - `WebPortal` dodaje trasę `/dl/emustart-android` (MIME `application/vnd.android.package-archive`, wspólnym helperem `download(..., platform)`), pole `android` (rozmiar w bajtach) w `/web/me` oraz sekcję pobierania APK w `portal/index.html` i `portal/portal.js`.
+- **Aktualizacja aplikacji na Androidzie (`client/app`, `client/ui`, `client/android`):**
+  - `ClientUpdater::download` pod `#ifdef __ANDROID__` pobiera plik `.apk`, weryfikuje SHA-256 i pomija rozpakowywanie `es-extract.exe`.
+  - `ClientCore::installProgram` na Androidzie przekazuje pobrany plik `.apk` do `es::ui::install_apk(...)` (`android_bridge` → `MainActivity.installApk`), który przez `FileProvider` i `ACTION_VIEW` uruchamia systemowy instalator APK (z uprawnieniem `REQUEST_INSTALL_PACKAGES` w `AndroidManifest.xml` i ścieżką `update/` w `games_paths.xml`).
+- **Narzędzie wydania (`tools/publish_client.py`):**
+  - Opcjonalny argument `--apk <ścieżka>` w `pack` (kopiuje jako `EmuStart-<wersja>-android.apk` i podpisuje `android.json` tym samym kluczem Ed25519), aby `release` i `publish` publikowały paczki Windows i Android razem.
+- **Automatyczne przekazanie klucza `SecretVault` między urządzeniami użytkownika (parowanie zostaje wyłącznie na stronie WWW):**
+  - Usunięcie nieproszonej opcji „Dodaj inne urządzenie” z `SettingsScreen.qml` (`AppState`/`ClientCore`).
+  - Nowe trasy `/me/secret-vault/requests`, `/me/secret-vault/grants/{device_id}` i `/me/secret-vault/grant` (`libs/api`, `libs/crypto` X25519 `crypto_box_seal`, `server/http`, `client/app`, `client/ui`): zablokowane urządzenie wysyła tymczasowy klucz publiczny, a odblokowane urządzenie tego samego konta szyfruje dla niego klucz sejfu przez `crypto_box_seal`; po odbiorze nowe urządzenie weryfikuje klucz podwójnie (`open_vault` na paczce z serwera).
+- **Nie dotyka:** logiki gier, zapisów, emulatorów ani `self_update` na Windows.
+
 ### Plan: A4-12 — ścisła weryfikacja zaproszeń Google i automatyczne przenoszenie kluczy `SecretVault` przez QR/link urządzenia
 
 - **Ścisła weryfikacja zaproszeń w `WebPortal` (`server/http/src/web_portal.cpp`):**

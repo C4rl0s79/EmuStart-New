@@ -1051,6 +1051,66 @@ paths:
             schema: {$ref: '#/components/schemas/SecretVaultReset'}
       responses:
         '204': {description: Zrobione.}
+  /me/secret-vault/requests:
+    post:
+      operationId: requestVaultKey
+      tags: [media]
+      summary: Zgłoszenie prośby o klucz sejfu z innego urządzenia tego samego konta
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 256
+      x-es-errors: [unauthorized, bad_request, validation_failed, rate_limited]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [public_key]
+              properties:
+                public_key: {type: string}
+      responses:
+        '204': {description: Zrobione.}
+    get:
+      operationId: listVaultKeyRequests
+      tags: [media]
+      summary: Lista otwartych próśb innych urządzeń tego samego konta o klucz sejfu
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, rate_limited]
+      responses:
+        '200': {description: Lista próśb.}
+  /me/secret-vault/grants/{device_id}:
+    put:
+      operationId: grantVaultKey
+      tags: [media]
+      summary: Przekazanie zaszyfrowanego klucza sejfu dla wskazanego urządzenia tego samego konta
+      x-es-requires: {auth: bearer}
+      x-es-max-body: 512
+      x-es-errors: [unauthorized, bad_request, validation_failed, not_found, rate_limited]
+      parameters:
+        - {name: device_id, in: path, required: true, schema: {type: integer}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ephemeral_public, box]
+              properties:
+                ephemeral_public: {type: string}
+                box: {$ref: '#/components/schemas/VaultBox'}
+      responses:
+        '204': {description: Zrobione.}
+  /me/secret-vault/grant:
+    get:
+      operationId: takeVaultKeyGrant
+      tags: [media]
+      summary: Jednorazowe odebranie zaszyfrowanego klucza sejfu dla bieżącego urządzenia
+      x-es-requires: {auth: bearer}
+      x-es-errors: [unauthorized, not_found, rate_limited]
+      responses:
+        '200': {description: Zaszyfrowany klucz sejfu.}
   /me/enroll-codes:
     post:
       operationId: createMyEnrollCode

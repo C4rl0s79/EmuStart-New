@@ -2443,6 +2443,66 @@ std::string to_json(const SecretVaultReset& v) {
     return dump(json::object{{"password", v.password}, {"vault_id", v.vault_id}});
 }
 
+ParseResult<VaultKeyRequest> parse_vault_key_request(std::string_view body) noexcept {
+    return parse_dto<VaultKeyRequest>(
+        body, request_limit(RouteId::requestVaultKey), [](const json::value& v) {
+            Scope o(v, "", {"public_key"});
+            VaultKeyRequest out;
+            out.public_key = o->str("public_key", valid_vault_bytes<43>, "public_key");
+            o.done();
+            return out;
+        });
+}
+
+ParseResult<VaultKeyRequestList> parse_vault_key_request_list(std::string_view body) noexcept {
+    return parse_dto<VaultKeyRequestList>(body, kMaxResponseBody, [](const json::value& v) {
+        Scope o(v, "", {"items"});
+        VaultKeyRequestList out;
+        out.items = o->array("items", 64, [](const json::value& el, const std::string& p) {
+            Scope item(el, p, {"device_id", "device_name", "public_key"});
+            VaultKeyRequestItem r;
+            r.device_id = item->id("device_id");
+            r.device_name = item->str("device_name", valid_device_name, "device_name");
+            r.public_key = item->str("public_key", valid_vault_bytes<43>, "public_key");
+            item.done();
+            return r;
+        });
+        o.done();
+        return out;
+    });
+}
+
+ParseResult<VaultKeyGrant> parse_vault_key_grant(std::string_view body) noexcept {
+    return parse_dto<VaultKeyGrant>(body, request_limit(RouteId::grantVaultKey), [](const json::value& v) {
+        Scope o(v, "", {"ephemeral_public", "box"});
+        VaultKeyGrant out;
+        out.ephemeral_public = o->str("ephemeral_public", valid_vault_bytes<43>, "ephemeral_public");
+        out.box = read_vault_box(o->child("box"), "/box", valid_vault_bytes<43>);
+        o.done();
+        return out;
+    });
+}
+
+std::string to_json(const VaultKeyRequest& v) {
+    return dump(json::object{{"public_key", v.public_key}});
+}
+
+std::string to_json(const VaultKeyRequestList& v) {
+    json::array arr;
+    arr.reserve(v.items.size());
+    for (const VaultKeyRequestItem& r : v.items) {
+        arr.push_back(json::object{
+            {"device_id", r.device_id}, {"device_name", r.device_name}, {"public_key", r.public_key}});
+    }
+    return dump(json::object{{"items", std::move(arr)}});
+}
+
+std::string to_json(const VaultKeyGrant& v) {
+    return dump(json::object{
+        {"ephemeral_public", v.ephemeral_public},
+        {"box", json::object{{"nonce", v.box.nonce}, {"ciphertext", v.box.ciphertext}, {"tag", v.box.tag}}}});
+}
+
 ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept {
     return parse_dto<ArtChoicePage>(body, kMaxResponseBody, [](const json::value& v) {
         Scope o(v, "", {"items", "rev", "more"});

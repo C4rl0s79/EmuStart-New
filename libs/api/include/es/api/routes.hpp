@@ -54,6 +54,10 @@
     R(getSecretVault, get, "/me/secret-vault", bearer, any_role, any_network, 0) \
     R(putSecretVault, put, "/me/secret-vault", bearer, any_role, any_network, 72000) \
     R(resetSecretVault, post, "/me/secret-vault/reset", bearer, any_role, any_network, 1024) \
+    R(requestVaultKey, post, "/me/secret-vault/requests", bearer, any_role, any_network, 256) \
+    R(listVaultKeyRequests, get, "/me/secret-vault/requests", bearer, any_role, any_network, 0) \
+    R(grantVaultKey, put, "/me/secret-vault/grants/{device_id}", bearer, any_role, any_network, 512) \
+    R(takeVaultKeyGrant, get, "/me/secret-vault/grant", bearer, any_role, any_network, 0) \
     R(createMyEnrollCode, post, "/me/enroll-codes", bearer, any_role, any_network, 4096) \
     R(getSaveChanges, get, "/me/saves", bearer, any_role, any_network, 0) \
     R(getSaves, get, "/me/saves/{game}", bearer, any_role, any_network, 0) \

@@ -1,6 +1,7 @@
 #include "es/srv/emu/client_release_check.hpp"
 
 #include "es/archive/archive_extractor.hpp"
+#include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/emu/release_source.hpp"
@@ -18,13 +19,14 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Stare ZIP-y i resztki przerwanych pobrań; plik właśnie pobierany przez klienta zostaje do następnego razu.
-void remove_old(const fs::path& dir, const std::string& keep) {
+// Stare paczki i resztki przerwanych pobrań; aktualnie podawane pliki zostają.
+void remove_old(const fs::path& dir, const std::vector<std::string>& keep) {
     std::vector<fs::path> old;
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         const fs::path ext = it->path().extension();
-        if ((ext == ".zip" || ext == ".part") && it->path().filename() != keep) {
+        const std::string name = common::utf8_of(it->path().filename());
+        if ((ext == ".zip" || ext == ".apk" || ext == ".part") && !std::ranges::contains(keep, name)) {
             old.push_back(it->path());
         }
     }
@@ -35,16 +37,24 @@ void remove_old(const fs::path& dir, const std::string& keep) {
 
 struct Kind {
     std::string_view product;
+    std::string_view platform;
     std::string document;  // plik z podpisanym opisem, tak samo nazwany w wydaniu i na dysku
     std::string zip;       // wzorzec nazwy paczki w wydaniu
 };
 
 const Kind& client_kind() {
-    static const Kind k{manifest::kClientProduct, "windows.json", R"(^EmuStart-[0-9.]+-windows\.zip$)"};
+    static const Kind k{manifest::kClientProduct, "windows", "windows.json",
+                        R"(^EmuStart-[0-9.]+-windows\.zip$)"};
+    return k;
+}
+const Kind& android_client_kind() {
+    static const Kind k{manifest::kClientProduct, "android", "android.json",
+                        R"(^EmuStart-[0-9.]+-android\.apk$)"};
     return k;
 }
 const Kind& server_kind() {
-    static const Kind k{manifest::kServerProduct, "serwer.json", R"(^EmuStart-serwer-[0-9.]+-windows\.zip$)"};
+    static const Kind k{manifest::kServerProduct, "windows", "serwer.json",
+                        R"(^EmuStart-serwer-[0-9.]+-windows\.zip$)"};
     return k;
 }
 
@@ -53,7 +63,7 @@ std::optional<manifest::ClientRelease> offered(const fs::path& dir, const Kind& 
     std::string text(manifest::kMaxClientRelease, '\0');
     in.read(text.data(), static_cast<std::streamsize>(text.size()));
     text.resize(static_cast<std::size_t>(in.gcount()));
-    auto release = manifest::parse_client_release(text, key, kind.product);
+    auto release = manifest::parse_client_release(text, key, kind.product, kind.platform);
     return release ? std::optional(std::move(*release)) : std::nullopt;
 }
 
@@ -82,7 +92,7 @@ std::expected<std::string, std::string> check_release(const EmuNet& net, const f
     if (!document) {
         return std::unexpected(document.error());
     }
-    const auto release = manifest::parse_client_release(*document, key, kind.product);
+    const auto release = manifest::parse_client_release(*document, key, kind.product, kind.platform);
     if (!release) {
         return std::unexpected("wydanie odrzucone: " + release.error());
     }
@@ -91,7 +101,7 @@ std::expected<std::string, std::string> check_release(const EmuNet& net, const f
         // Paczki już zainstalowanych wersji. Nowsza, położona tu ręcznie, czeka na zgodę administratora.
         const auto have = offered(dir, kind, key);
         const bool newer = have && manifest::parse_version(have->version) > manifest::parse_version(server);
-        remove_old(dir, newer ? have->file : std::string{});
+        remove_old(dir, newer ? std::vector<std::string>{have->file} : std::vector<std::string>{});
         return "aktualny, wersja " + std::string(server);
     }
     // Wersja z opisu, także gdy brak ZIP-a: inaczej usunięty plik otwierałby drogę starszemu wydaniu.
@@ -143,7 +153,14 @@ std::expected<std::string, std::string> check_release(const EmuNet& net, const f
     if (ec) {
         return std::unexpected("zapis opisu wydania: " + ec.message());
     }
-    remove_old(dir, release->file);
+    std::vector<std::string> keep{release->file};
+    if (kind.product == manifest::kClientProduct) {
+        const Kind& other = kind.platform == "windows" ? android_client_kind() : client_kind();
+        if (const auto other_have = offered(dir, other, key)) {
+            keep.push_back(other_have->file);
+        }
+    }
+    remove_old(dir, keep);
     return "pobrana wersja " + release->version;
 }
 
@@ -151,7 +168,15 @@ std::expected<std::string, std::string> check_release(const EmuNet& net, const f
 
 std::expected<std::string, std::string> check_client_release(const EmuNet& net, const fs::path& clients_dir,
                                                              std::string_view server, std::string_view key) {
-    return check_release(net, clients_dir, client_kind(), server, key);
+    auto win = check_release(net, clients_dir, client_kind(), server, key);
+    if (!win) {
+        return win;
+    }
+    // Wydanie może mieć dodatkowo paczkę Androida (android.json + APK); jej brak w starszym wydaniu nie
+    // blokuje Windows.
+    [[maybe_unused]] const auto android_res =
+        check_release(net, clients_dir, android_client_kind(), server, key);
+    return win;
 }
 
 std::expected<std::string, std::string> check_server_release(const EmuNet& net, const fs::path& releases_dir,

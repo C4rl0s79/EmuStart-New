@@ -391,4 +391,55 @@ VaultResult<crypto::SecretKey> open_vault_transfer(const VaultOwner& owner,
     return key;
 }
 
+namespace {
+Bytes grant_context(const VaultOwner& owner, std::int64_t device_id) {
+    Bytes out;
+    put(out, "EmuStart vault grant");
+    put(out, kFormat, 4);
+    put(out, owner.server_id);
+    put(out, static_cast<std::uint64_t>(owner.user_id), 8);
+    put(out, static_cast<std::uint64_t>(device_id), 8);
+    return out;
+}
+}  // namespace
+
+VaultResult<api::VaultKeyGrant> seal_vault_grant(const VaultOwner& owner, std::int64_t device_id,
+                                                 std::string_view recipient_pk_b64,
+                                                 const crypto::SecretKey& vault_key) {
+    std::array<std::uint8_t, crypto::kAeadKeySize> pk{};
+    if (!read_exact(std::string(recipient_pk_b64), pk)) {
+        return std::unexpected(VaultErrc::rejected);
+    }
+    const auto sealed = crypto::x25519_seal(pk, grant_context(owner, device_id), vault_key.bytes);
+    if (!sealed) {
+        return std::unexpected(VaultErrc::internal);
+    }
+    return api::VaultKeyGrant{encoded(sealed->ephemeral_public), to_box(sealed->box)};
+}
+
+VaultResult<crypto::SecretKey> open_vault_grant(const VaultOwner& owner, std::int64_t device_id,
+                                                const crypto::X25519Keypair& recipient,
+                                                const api::VaultKeyGrant& grant) {
+    crypto::X25519Sealed sealed;
+    if (!read_exact(grant.ephemeral_public, sealed.ephemeral_public)) {
+        return std::unexpected(VaultErrc::rejected);
+    }
+    const auto box = from_box(grant.box);
+    if (!box) {
+        return std::unexpected(VaultErrc::rejected);
+    }
+    sealed.box = *box;
+    auto plain = crypto::x25519_open(recipient, grant_context(owner, device_id), sealed);
+    if (!plain) {
+        return std::unexpected(VaultErrc::rejected);
+    }
+    const Clear clear(std::move(*plain));
+    crypto::SecretKey key;
+    if (clear.bytes.size() != key.bytes.size()) {
+        return std::unexpected(VaultErrc::rejected);
+    }
+    std::ranges::copy(clear.bytes, key.bytes.begin());
+    return key;
+}
+
 }  // namespace es::cli::app

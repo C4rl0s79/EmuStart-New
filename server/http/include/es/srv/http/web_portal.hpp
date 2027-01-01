@@ -92,7 +92,8 @@ private:
     [[nodiscard]] Response change_password(const Session& session, const Request& req);
     [[nodiscard]] Response new_code(Session& session);
     [[nodiscard]] Response me(const Request& req, std::string_view query);
-    [[nodiscard]] Response download(const Request& req, std::optional<FileSlice>* stream);
+    [[nodiscard]] Response download(const Request& req, std::optional<FileSlice>* stream,
+                                    std::string_view platform);
 
     // Ważna sesja z ciasteczka; konto wyłączone, usunięte albo odłączone od Google kończy ją od razu.
     [[nodiscard]] SessionMap::iterator session_of(const Request& req);

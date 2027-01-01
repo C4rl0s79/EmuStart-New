@@ -2,4 +2,5 @@
 <!-- Gry w pamięci urządzenia i na karcie; emulator dostaje odczyt jednego pliku na czas gry. -->
 <paths>
     <root-path name="games" path="storage/" />
+    <files-path name="updates" path="update/" />
 </paths>

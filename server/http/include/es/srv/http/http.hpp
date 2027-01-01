@@ -158,6 +158,14 @@ private:
     std::filesystem::path clients_dir_;
     infra::SeriesArt* series_art_ = nullptr;
     infra::SaveStore* saves_ = nullptr;
+
+    struct VaultKeyEntry {
+        std::string device_name;
+        std::string public_key;
+        std::optional<api::VaultKeyGrant> grant;
+        app::UnixMs expires_at = 0;
+    };
+    std::map<app::Id, std::map<app::Id, VaultKeyEntry>> vault_requests_;
 };
 
 }  // namespace es::srv::http

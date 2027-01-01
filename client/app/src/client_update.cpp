@@ -81,11 +81,16 @@ ClientResult<void> ClientUpdater::download(const ClientRelease& release,
                                            const std::function<bool()>& cancelled,
                                            const std::function<void()>& unpacking) {
     const fs::path dir = update::client_at(root_).dir;
-    const fs::path zip = dir / (release.sha256 + ".zip");
+#ifdef __ANDROID__
+    constexpr std::string_view kExt = ".apk";
+#else
+    constexpr std::string_view kExt = ".zip";
+#endif
+    const fs::path zip = dir / (release.sha256 + std::string(kExt));
     std::error_code ec;
     fs::create_directories(dir, ec);
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        if (it->path().extension() == ".zip" && it->path() != zip) {  // niedokończone starsze wydanie
+        if (it->path().extension() == kExt && it->path() != zip) {  // niedokończone starsze wydanie
             std::error_code busy;
             fs::remove(it->path(), busy);
         }
@@ -95,9 +100,14 @@ ClientResult<void> ClientUpdater::download(const ClientRelease& release,
         fs::remove(zip, ec);
         done = 0;
     }
-    // ZIP, rozpakowane pliki i kopia poprzednich, z zapasem.
+#ifdef __ANDROID__
+    constexpr std::uint64_t kSpaceFactor = 2;
+#else
+    constexpr std::uint64_t kSpaceFactor = 6;
+#endif
+    // Paczka i kopia/rozpakowanie z zapasem.
     const auto space = fs::space(dir, ec);
-    if (!ec && space.available < release.size * 6) {
+    if (!ec && space.available < release.size * kSpaceFactor) {
         return fail(ClientErrc::no_space, "Za mało wolnego miejsca na nową wersję programu.");
     }
     {
@@ -139,6 +149,9 @@ ClientResult<void> ClientUpdater::download(const ClientRelease& release,
         fs::remove(zip, ec);
         return bad_release("uszkodzony plik, spróbuj ponownie");
     }
+#ifdef __ANDROID__
+    return {};
+#else
     const fs::path fresh = dir / "new";
     fs::remove_all(fresh, ec);
     fs::create_directories(fresh, ec);
@@ -153,6 +166,7 @@ ClientResult<void> ClientUpdater::download(const ClientRelease& release,
         return bad_release("brak programu w paczce");
     }
     return {};
+#endif
 }
 
 }  // namespace es::cli::app

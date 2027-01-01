@@ -137,9 +137,7 @@ qt_add_resources(es_ui "es_ui_gog_saves"
 target_include_directories(es_ui PUBLIC include)
 # Rejestracja typów generowana przez Qt dołącza nagłówki po samej nazwie pliku.
 target_include_directories(es_ui PRIVATE include/es/ui)
-find_package(unofficial-nayuki-qr-code-generator CONFIG REQUIRED)
 target_link_libraries(es_ui PUBLIC Qt6::Quick es::api es::cli_infra es::cli_app)
-target_link_libraries(es_ui PRIVATE unofficial::nayuki-qr-code-generator::nayuki-qr-code-generator)
 target_compile_features(es_ui PUBLIC cxx_std_23)
 es_target_defaults(es_ui)
 if(MSVC)

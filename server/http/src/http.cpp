@@ -1119,7 +1119,77 @@ Response Dispatcher::handle(const Request& req, const Context& ctx, std::optiona
             if (auto r = media_->reset_secret_vault(principal->user.id, *reset); !r) {
                 return problem(r.error());
             }
+            vault_requests_.erase(principal->user.id);
             return Response{bhttp::status::no_content, 11};
+        }
+        case api::RouteId::requestVaultKey: {
+            const auto body = api::parse_vault_key_request(req.body());
+            if (!body) {
+                return from_parse(body);
+            }
+            const app::UnixMs now = now_();
+            auto& by_dev = vault_requests_[principal->user.id];
+            std::erase_if(by_dev, [now](const auto& kv) { return kv.second.expires_at <= now; });
+            if (!by_dev.contains(principal->device.id) && by_dev.size() >= 32) {
+                return problem(ErrorCode::conflict);
+            }
+            by_dev[principal->device.id] = VaultKeyEntry{principal->device.name, body->public_key,
+                                                         std::nullopt, now + app::UnixMs{600} * 1000};
+            return Response{bhttp::status::no_content, 11};
+        }
+        case api::RouteId::listVaultKeyRequests: {
+            const app::UnixMs now = now_();
+            api::VaultKeyRequestList out;
+            if (const auto u = vault_requests_.find(principal->user.id); u != vault_requests_.end()) {
+                std::erase_if(u->second, [now](const auto& kv) { return kv.second.expires_at <= now; });
+                for (const auto& [dev_id, entry] : u->second) {
+                    if (dev_id != principal->device.id && !entry.grant) {
+                        out.items.push_back({dev_id, entry.device_name, entry.public_key});
+                    }
+                }
+            }
+            Response res = json_response(bhttp::status::ok, api::to_json(out));
+            res.set(bhttp::field::cache_control, "no-store");
+            return res;
+        }
+        case api::RouteId::grantVaultKey: {
+            const auto target_id = id_param(*m, "device_id");
+            if (!target_id || *target_id == principal->device.id) {
+                return problem(ErrorCode::not_found);
+            }
+            const auto body = api::parse_vault_key_grant(req.body());
+            if (!body) {
+                return from_parse(body);
+            }
+            const app::UnixMs now = now_();
+            const auto u = vault_requests_.find(principal->user.id);
+            if (u == vault_requests_.end()) {
+                return problem(ErrorCode::not_found);
+            }
+            std::erase_if(u->second, [now](const auto& kv) { return kv.second.expires_at <= now; });
+            const auto d = u->second.find(*target_id);
+            if (d == u->second.end() || d->second.grant) {
+                return problem(ErrorCode::not_found);
+            }
+            d->second.grant = *body;
+            return Response{bhttp::status::no_content, 11};
+        }
+        case api::RouteId::takeVaultKeyGrant: {
+            const app::UnixMs now = now_();
+            const auto u = vault_requests_.find(principal->user.id);
+            if (u == vault_requests_.end()) {
+                return problem(ErrorCode::not_found);
+            }
+            std::erase_if(u->second, [now](const auto& kv) { return kv.second.expires_at <= now; });
+            const auto d = u->second.find(principal->device.id);
+            if (d == u->second.end() || !d->second.grant) {
+                return problem(ErrorCode::not_found);
+            }
+            const api::VaultKeyGrant grant = std::move(*d->second.grant);
+            u->second.erase(d);
+            Response res = json_response(bhttp::status::ok, api::to_json(grant));
+            res.set(bhttp::field::cache_control, "no-store");
+            return res;
         }
         case api::RouteId::createMyEnrollCode: {
             const auto body = req.body().empty()

@@ -1,5 +1,6 @@
 #include "es/crypto/aead.hpp"
 
+#include "es/crypto/hash.hpp"
 #include "es/crypto/random.hpp"
 
 #include <openssl/core_names.h>
@@ -124,6 +125,92 @@ es::common::Result<SecretKey> argon2id(std::span<const std::uint8_t> password,
         return fail(Errc::crypto_failure, "argon2id nie powiodło się");
     }
     return out;
+}
+
+namespace {
+struct PkeyDeleter {
+    void operator()(EVP_PKEY* k) const noexcept { EVP_PKEY_free(k); }
+    void operator()(EVP_PKEY_CTX* c) const noexcept { EVP_PKEY_CTX_free(c); }
+};
+using Pkey = std::unique_ptr<EVP_PKEY, PkeyDeleter>;
+using PkeyCtx = std::unique_ptr<EVP_PKEY_CTX, PkeyDeleter>;
+
+es::common::Result<SecretKey> x25519_derive_aes(const SecretKey& my_sk,
+                                                std::span<const std::uint8_t, kAeadKeySize> peer_pk,
+                                                std::span<const std::uint8_t, kAeadKeySize> ephem_pk,
+                                                std::span<const std::uint8_t, kAeadKeySize> recip_pk) {
+    const Pkey priv(
+        EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, my_sk.bytes.data(), my_sk.bytes.size()));
+    const Pkey pub(EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, nullptr, peer_pk.data(), peer_pk.size()));
+    const PkeyCtx ctx(priv && pub ? EVP_PKEY_CTX_new(priv.get(), nullptr) : nullptr);
+    if (!ctx || EVP_PKEY_derive_init(ctx.get()) != 1 || EVP_PKEY_derive_set_peer(ctx.get(), pub.get()) != 1) {
+        return fail(Errc::crypto_failure, "x25519 derive init");
+    }
+    std::array<std::uint8_t, kAeadKeySize> shared{};
+    std::size_t len = shared.size();
+    if (EVP_PKEY_derive(ctx.get(), shared.data(), &len) != 1 || len != shared.size()) {
+        wipe(shared);
+        return fail(Errc::crypto_failure, "x25519 derive");
+    }
+    std::array<std::uint8_t, kAeadKeySize * 3> material{};
+    std::ranges::copy(shared, material.begin());
+    std::ranges::copy(ephem_pk, material.begin() + kAeadKeySize);
+    std::ranges::copy(recip_pk, material.begin() + kAeadKeySize * 2);
+    wipe(shared);
+    const auto digest = sha256(material);
+    wipe(material);
+    SecretKey out;
+    out.bytes = digest;
+    return out;
+}
+}  // namespace
+
+es::common::Result<X25519Keypair> x25519_keypair() {
+    const PkeyCtx ctx(EVP_PKEY_CTX_new_id(EVP_PKEY_X25519, nullptr));
+    EVP_PKEY* raw = nullptr;
+    if (!ctx || EVP_PKEY_keygen_init(ctx.get()) != 1 || EVP_PKEY_keygen(ctx.get(), &raw) != 1) {
+        return fail(Errc::crypto_failure, "x25519 keygen");
+    }
+    const Pkey key(raw);
+    X25519Keypair out;
+    std::size_t pk_len = out.public_key.size();
+    std::size_t sk_len = out.private_key.bytes.size();
+    if (EVP_PKEY_get_raw_public_key(key.get(), out.public_key.data(), &pk_len) != 1 ||
+        pk_len != out.public_key.size() ||
+        EVP_PKEY_get_raw_private_key(key.get(), out.private_key.bytes.data(), &sk_len) != 1 ||
+        sk_len != out.private_key.bytes.size()) {
+        return fail(Errc::crypto_failure, "x25519 export");
+    }
+    return out;
+}
+
+es::common::Result<X25519Sealed> x25519_seal(std::span<const std::uint8_t, kAeadKeySize> recipient_pk,
+                                             std::span<const std::uint8_t> aad,
+                                             std::span<const std::uint8_t> plain) {
+    const auto eph = x25519_keypair();
+    if (!eph) {
+        return std::unexpected(eph.error());
+    }
+    const auto aes = x25519_derive_aes(eph->private_key, recipient_pk, eph->public_key, recipient_pk);
+    if (!aes) {
+        return std::unexpected(aes.error());
+    }
+    const auto box = aead_seal(*aes, aad, plain);
+    if (!box) {
+        return std::unexpected(box.error());
+    }
+    return X25519Sealed{eph->public_key, *box};
+}
+
+es::common::Result<std::vector<std::uint8_t>> x25519_open(const X25519Keypair& recipient,
+                                                          std::span<const std::uint8_t> aad,
+                                                          const X25519Sealed& sealed) {
+    const auto aes = x25519_derive_aes(recipient.private_key, sealed.ephemeral_public,
+                                       sealed.ephemeral_public, recipient.public_key);
+    if (!aes) {
+        return std::unexpected(aes.error());
+    }
+    return aead_open(*aes, aad, sealed.box);
 }
 
 }  // namespace es::crypto

@@ -202,8 +202,10 @@ function showHome(me) {
   $("acct").textContent = me.account;
   $("email").textContent = me.email;
   $("program").hidden = !me.program;
-  $("noProgram").hidden = !!me.program;
+  $("androidProgram").hidden = !me.android;
+  $("noProgram").hidden = !!(me.program || me.android);
   $("programSize").textContent = fmtBytes(me.program);
+  $("androidSize").textContent = fmtBytes(me.android);
   $("pwState").textContent = "Hasło przydaje się, gdy logujesz urządzenie bez linku z tej strony.";
 }
 
