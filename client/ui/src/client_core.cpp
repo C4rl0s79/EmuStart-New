@@ -565,6 +565,13 @@ void ClientCore::openAccount() {
     chosen_timer_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     chosen_timer_->setInterval(std::chrono::seconds(5));
     connect(chosen_timer_, &QTimer::timeout, this, &ClientCore::askChosen);
+    vault_poll_ = new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
+    connect(vault_poll_, &QTimer::timeout, this, [this] {
+        if (!playing_ && online_ && !vault_busy_ &&
+            (vault_status_ == app::VaultStatus::locked || vault_status_ == app::VaultStatus::on)) {
+            syncVault();
+        }
+    });
     steam_store_next_ =
         new QTimer(this);  // NOLINT(cppcoreguidelines-owning-memory): rodzicem jest ten obiekt
     steam_store_next_->setSingleShot(true);
@@ -1268,14 +1275,16 @@ void ClientCore::syncVault() {
         pending_vault_transfer_ = app::load_pending_transfer(*keys_, owner);
     }
     const auto transfer = pending_vault_transfer_;
+    const auto kp = std::make_shared<std::optional<crypto::X25519Keypair>>(vault_kp_);
     vaultDo(
-        [choices = vault_choices_, transfer](Link& l, const app::VaultState& s) {
+        [choices = vault_choices_, transfer, kp](Link& l, const app::VaultState& s) {
             if (transfer && !s.key) {
                 return app::join_vault_with_transfer(*l.session, s, transfer->pairing_key, transfer->box);
             }
-            return app::sync_vault(*l.session, s, choices);
+            return app::relay_vault_keys(*l.session, s, *kp, choices);
         },
-        [this, transfer](const VaultResult& r) {
+        [this, transfer, kp](const VaultResult& r) {
+            vault_kp_ = *kp;
             if (!r) {
                 publishVault(describe(r.error()), true);
             } else if (r->status == app::VaultStatus::too_big) {
@@ -1293,6 +1302,14 @@ void ClientCore::syncVault() {
                     vault_code_ = storage::SecretValue("");  // inny komputer włączył to wcześniej
                 }
                 publishVault();
+            }
+            if (vault_poll_) {
+                if (r && (r->status == app::VaultStatus::locked || r->status == app::VaultStatus::on)) {
+                    vault_poll_->start(r->status == app::VaultStatus::locked ? std::chrono::seconds(10)
+                                                                             : std::chrono::seconds(60));
+                } else if (r) {
+                    vault_poll_->stop();
+                }
             }
         });
 }
@@ -1964,6 +1981,17 @@ void ClientCore::installProgram(const QStringList& args) {
             if (stopping_) {
                 return;
             }
+#ifdef __ANDROID__
+            const fs::path apk = update::client_at(root_).dir / (release.sha256 + ".apk");
+            if (!install_apk(qs(apk.string()))) {
+                emit jobFinished(false,
+                                 QStringLiteral("Zezwól w ustawieniach Androida na instalację aplikacji z "
+                                                "EmuStart i uruchom aktualizację jeszcze raz."));
+                return;
+            }
+            emit jobFinished(true, QStringLiteral("Uruchamiam instalator nowej wersji…"));
+            (void)args;
+#else
             std::vector<std::wstring> client_args;
             for (const QString& a : args) {
                 client_args.push_back(a.toStdWString());
@@ -1976,6 +2004,7 @@ void ClientCore::installProgram(const QStringList& args) {
             }
             emit jobFinished(true, QStringLiteral("Uruchamiam nową wersję programu…"));
             emit restartRequested();
+#endif
         };
         startJob({.work = work, .done = done});
     });
@@ -3248,108 +3277,6 @@ void ClientCore::cancelEnroll() {
             openSession();
         }
     });
-}
-
-namespace {
-void wipe_string(std::string& s) noexcept {
-    if (!s.empty()) {
-        es::crypto::wipe(
-            std::span<std::uint8_t>(reinterpret_cast<std::uint8_t*>(s.data()), s.size()));  // NOLINT
-        s.clear();
-    }
-}
-}  // namespace
-
-void ClientCore::createDeviceEnroll() {
-    if (!keys_ || !link_ || !online_ || account_id_ == 0) {
-        emit deviceEnrollFailed(QString::fromUtf8(kNoServer));
-        return;
-    }
-    const std::uint64_t seq = ++device_enroll_seq_;
-    const auto state = app::load_vault(*keys_, {link_->session->identity().server_id, account_id_});
-    ask(
-        player_net_,
-        [state](Link& l) -> app::ClientResult<std::pair<api::EnrollCodeCreated, std::string>> {
-            api::UserEnrollCodeCreate req;
-            std::string vk_param;
-            if (state.key) {
-                crypto::SecretKey pairing_key;
-                const auto rnd = crypto::random_bytes(pairing_key.bytes.size());
-                if (!rnd || rnd->size() != pairing_key.bytes.size()) {
-                    return std::unexpected(app::ClientError{app::ClientErrc::protocol,
-                                                            "nie da się przygotować klucza parowania"});
-                }
-                std::ranges::copy(*rnd, pairing_key.bytes.begin());
-                const auto box = app::seal_vault_transfer(state.owner, pairing_key, *state.key);
-                if (!box) {
-                    return std::unexpected(
-                        app::ClientError{app::ClientErrc::protocol, "nie da się zaszyfrować klucza sejfu"});
-                }
-                req.vault_transfer = *box;
-                vk_param = "&vk=" + crypto::base64url_encode(pairing_key.bytes);
-            }
-            const auto res = l.session->send(net::Request{
-                boost::beast::http::verb::post, "/api/v1/me/enroll-codes", api::to_json(req), std::nullopt});
-            if (!res) {
-                wipe_string(vk_param);
-                return std::unexpected(res.error());
-            }
-            if (res->result_int() != 201 && res->result_int() != 200) {
-                wipe_string(vk_param);
-                return std::unexpected(app::ClientError{
-                    app::ClientErrc::protocol, "serwer odpowiedział " + std::to_string(res->result_int())});
-            }
-            const auto created = api::parse_enroll_code_created(res->body());
-            if (!created) {
-                wipe_string(vk_param);
-                return std::unexpected(
-                    app::ClientError{app::ClientErrc::protocol, "odpowiedź spoza kontraktu"});
-            }
-            return std::pair{*created, std::move(vk_param)};
-        },
-        [this, seq](app::ClientResult<std::pair<api::EnrollCodeCreated, std::string>> r) {
-            if (seq != device_enroll_seq_) {
-                if (r) {
-                    wipe_string(r->second);
-                }
-                return;
-            }
-            if (!r) {
-                emit deviceEnrollFailed(describe(r.error()));
-                return;
-            }
-            std::string uri = r->first.enroll_uri;
-            if (!uri.empty() && !r->second.empty()) {
-                uri += r->second;
-            }
-            wipe_string(r->second);
-            std::string svg;
-            if (!uri.empty()) {
-                const auto qr = qrcodegen::QrCode::encodeText(uri.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
-                const std::string side = std::to_string(qr.getSize() + 8);
-                std::string path;
-                for (int y = 0; y < qr.getSize(); ++y) {
-                    for (int x = 0; x < qr.getSize(); ++x) {
-                        if (qr.getModule(x, y)) {
-                            path += "M" + std::to_string(x + 4) + "," + std::to_string(y + 4) + "h1v1h-1z";
-                        }
-                    }
-                }
-                svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + side + " " + side +
-                      "\" shape-rendering=\"crispEdges\"><rect width=\"100%\" height=\"100%\" "
-                      "fill=\"#fff\"/><path d=\"" +
-                      path + "\" fill=\"#000\"/></svg>";
-            }
-            const QString data_uri =
-                svg.empty() ? QString()
-                            : QStringLiteral("data:image/svg+xml;utf8,") +
-                                  QString::fromUtf8(QUrl::toPercentEncoding(QString::fromStdString(svg)));
-            const QString q_uri = qs(uri);
-            wipe_string(uri);
-            const int ttl_s = static_cast<int>(std::max<std::int64_t>(
-                0, (r->first.expires_at - QDateTime::currentMSecsSinceEpoch()) / 1000));
-            emit deviceEnrollReady(q_uri, data_uri, ttl_s > 0 ? ttl_s : 600);
-        });
 }
 
 void ClientCore::enroll(const QString& link, const QString& login, const QString& password,

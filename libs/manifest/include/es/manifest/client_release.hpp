@@ -23,12 +23,17 @@ inline constexpr std::size_t kMaxClientRelease = 16384;
 
 inline constexpr std::string_view kClientProduct = "es-client";
 inline constexpr std::string_view kServerProduct = "es-server";
+#ifdef __ANDROID__
+inline constexpr std::string_view kCurrentPlatform = "android";
+#else
+inline constexpr std::string_view kCurrentPlatform = "windows";
+#endif
 
 struct ClientRelease {
     std::string version;
     std::uint64_t size = 0;
     std::string sha256;
-    std::string file;        // sama nazwa ZIP-a, bez ścieżki
+    std::string file;        // sama nazwa paczki, bez ścieżki
     std::string server_min;  // najstarszy serwer, z którym ten klient działa; pusty = opis go nie podaje
 };
 
@@ -36,11 +41,12 @@ using ProgramVersion = std::array<std::uint32_t, 3>;
 [[nodiscard]] std::optional<ProgramVersion> parse_version(std::string_view text);
 
 // Pola opisu bez sprawdzania podpisu (serwer podaje opis dalej, podpis sprawdza klient).
-[[nodiscard]] std::expected<ClientRelease, std::string> read_client_release(std::string_view document);
+[[nodiscard]] std::expected<ClientRelease, std::string> read_client_release(
+    std::string_view document, std::string_view platform = "windows");
 
 // Najpierw podpis, potem pola.
 [[nodiscard]] std::expected<ClientRelease, std::string> parse_client_release(
     std::string_view document, std::string_view key_hex = kReleaseKey,
-    std::string_view product = kClientProduct);
+    std::string_view product = kClientProduct, std::string_view platform = kCurrentPlatform);
 
 }  // namespace es::manifest

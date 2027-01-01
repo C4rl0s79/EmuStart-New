@@ -8,7 +8,7 @@ namespace es::srv::infra {
 
 std::optional<ClientRelease> find_client_release(const std::filesystem::path& clients_dir,
                                                  std::string_view platform) {
-    if (platform != "windows") {
+    if (platform != "windows" && platform != "android") {
         return std::nullopt;
     }
     std::ifstream in(clients_dir / (std::string(platform) + ".json"), std::ios::binary);
@@ -19,7 +19,7 @@ std::optional<ClientRelease> find_client_release(const std::filesystem::path& cl
     out.document.resize(manifest::kMaxClientRelease);
     in.read(out.document.data(), static_cast<std::streamsize>(out.document.size()));
     out.document.resize(static_cast<std::size_t>(in.gcount()));
-    const auto release = manifest::read_client_release(out.document);
+    const auto release = manifest::read_client_release(out.document, platform);
     if (!release) {
         return std::nullopt;
     }

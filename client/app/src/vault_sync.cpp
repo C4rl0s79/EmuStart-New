@@ -567,4 +567,73 @@ bool clear_pending_transfer(storage::SecretStore& keys) {
     return keys.erase(kTransfer).has_value();
 }
 
+ClientResult<VaultSync> relay_vault_keys(Session& session, VaultState state,
+                                         std::optional<crypto::X25519Keypair>& pending_kp,
+                                         const VaultChoices& choices) {
+    auto synced = sync_vault(session, state, choices);
+    if (!synced) {
+        return synced;
+    }
+    if (synced->status == VaultStatus::on && synced->key) {
+        pending_kp.reset();
+        const auto reqs =
+            session.send(net::Request{http::verb::get, std::string(kPath) + "/requests", {}, std::nullopt},
+                         Session::Busy::yield);
+        if (reqs && reqs->result_int() == 200) {
+            if (const auto list = api::parse_vault_key_request_list(reqs->body())) {
+                for (const api::VaultKeyRequestItem& item : list->items) {
+                    if (const auto grant =
+                            seal_vault_grant(state.owner, item.device_id, item.public_key, *synced->key)) {
+                        static_cast<void>(session.send(
+                            net::Request{http::verb::put, std::format("{}/grants/{}", kPath, item.device_id),
+                                         api::to_json(*grant), std::nullopt},
+                            Session::Busy::yield));
+                    }
+                }
+            }
+        }
+        return synced;
+    }
+    if (synced->status != VaultStatus::locked) {
+        pending_kp.reset();
+        return synced;
+    }
+    if (pending_kp) {
+        const auto got =
+            session.send(net::Request{http::verb::get, std::string(kPath) + "/grant", {}, std::nullopt},
+                         Session::Busy::yield);
+        if (got && got->result_int() == 200) {
+            if (const auto grant = api::parse_vault_key_grant(got->body())) {
+                if (const auto key =
+                        open_vault_grant(state.owner, session.identity().device_id, *pending_kp, *grant)) {
+                    pending_kp.reset();
+                    state.key = *key;
+                    state.base.reset();
+                    state.fresh = false;
+                    auto unlocked = sync_vault(session, state, choices);
+                    if (unlocked && unlocked->status == VaultStatus::conflict) {
+                        unlocked->key = *key;
+                    }
+                    return unlocked;
+                }
+            }
+            pending_kp.reset();
+            return synced;
+        }
+    }
+    if (!pending_kp) {
+        if (auto kp = crypto::x25519_keypair()) {
+            pending_kp = std::move(*kp);
+        }
+    }
+    if (pending_kp) {
+        static_cast<void>(session.send(
+            net::Request{http::verb::post, std::string(kPath) + "/requests",
+                         api::to_json(api::VaultKeyRequest{crypto::base64url_encode(pending_kp->public_key)}),
+                         std::nullopt},
+            Session::Busy::yield));
+    }
+    return synced;
+}
+
 }  // namespace es::cli::app

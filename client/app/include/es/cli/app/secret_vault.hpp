@@ -77,4 +77,13 @@ struct NewVault {
                                                                  const crypto::SecretKey& pairing_key,
                                                                  const api::VaultBox& box);
 
+// Automatyczne przekazanie klucza sejfu między już zalogowanymi urządzeniami tego samego konta (X25519).
+[[nodiscard]] VaultResult<api::VaultKeyGrant> seal_vault_grant(const VaultOwner& owner,
+                                                               std::int64_t device_id,
+                                                               std::string_view recipient_pk_b64,
+                                                               const crypto::SecretKey& vault_key);
+[[nodiscard]] VaultResult<crypto::SecretKey> open_vault_grant(const VaultOwner& owner, std::int64_t device_id,
+                                                              const crypto::X25519Keypair& recipient,
+                                                              const api::VaultKeyGrant& grant);
+
 }  // namespace es::cli::app

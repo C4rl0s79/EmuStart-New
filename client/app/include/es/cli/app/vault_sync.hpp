@@ -95,6 +95,12 @@ struct PendingVaultTransfer {
 [[nodiscard]] ClientResult<VaultSync> join_vault_with_transfer(Session& session, VaultState state,
                                                                const crypto::SecretKey& pairing_key,
                                                                const api::VaultBox& transfer);
+
+// Synchronizacja z automatycznym przekazaniem klucza sejfu między zalogowanymi urządzeniami tego samego
+// konta.
+[[nodiscard]] ClientResult<VaultSync> relay_vault_keys(Session& session, VaultState state,
+                                                       std::optional<crypto::X25519Keypair>& pending_kp,
+                                                       const VaultChoices& choices = {});
 // Nowy kod zamiast poprzedniego; inne komputery działają dalej bez wpisywania go.
 [[nodiscard]] ClientResult<VaultSync> renew_vault_code(Session& session, const VaultState& state,
                                                        std::string_view code);

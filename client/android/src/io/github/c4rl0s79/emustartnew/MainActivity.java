@@ -1,14 +1,21 @@
 package io.github.c4rl0s79.emustartnew;
 
 import android.content.Context;
+import android.content.Intent;
 import android.hardware.input.InputManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 
+import androidx.core.content.FileProvider;
+
 import org.qtproject.qt.android.bindings.QtActivity;
 
+import java.io.File;
 import java.util.ArrayList;
 
 // Okno programu. Zdarzenia pada idą do `GamepadInput` (C++), reszta zwykłą drogą Qt.
@@ -141,5 +148,21 @@ public class MainActivity extends QtActivity implements InputManager.InputDevice
 
     private static int vendor(InputDevice d) {
         return d == null ? 0 : d.getVendorId();
+    }
+
+    public static boolean installApk(Context context, String path) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.getPackageManager().canRequestPackageInstalls()) {
+            Intent allow = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + context.getPackageName()));
+            allow.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(allow);
+            return false;
+        }
+        Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".games", new File(path));
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(uri, "application/vnd.android.package-archive");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+        return true;
     }
 }

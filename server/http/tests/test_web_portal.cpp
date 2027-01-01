@@ -285,12 +285,18 @@ TEST_CASE("Strona: klient Windows do pobrania tylko dla zalogowanego", "[fast][p
         << R"({"release":"{\"api\":1,\"product\":\"es-client\",\"platform\":\"windows\",\"version\":\"0.1.5\",)"
         << R"(\"file\":\"EmuStart-0.1.5-windows.zip\",\"size\":7,\"sha256\":\")" << std::string(64, 'a')
         << R"(\"}","signature":""})";
+    std::ofstream(f.dir / "EmuStart-0.1.5-android.apk", std::ios::binary) << "APK-dane";
+    std::ofstream(f.dir / "android.json", std::ios::binary)
+        << R"({"release":"{\"api\":1,\"product\":\"es-client\",\"platform\":\"android\",\"version\":\"0.1.5\",)"
+        << R"(\"file\":\"EmuStart-0.1.5-android.apk\",\"size\":8,\"sha256\":\")" << std::string(64, 'b')
+        << R"(\"}","signature":""})";
     f.portal.configure({kHost, [](std::string_view) { return std::string("esn-enroll:?"); }, f.dir});
     Browser b;
     (void)f.auth.create_user("ola", kHaslo, es::api::UserRole::user).value();
     const std::string link = f.portal.invite({"jan@example.com", "ola"}, "test").value().url;
     REQUIRE(f.login_invite(b, link) == "/");
     CHECK(f.me(b)["program"].to_number<int>() == 7);
+    CHECK(f.me(b)["android"].to_number<int>() == 8);
     Request r{bhttp::verb::get, "/dl/emustart-windows", 11};
     r.set(bhttp::field::host, kHost);
     r.set(bhttp::field::cookie, "__Host-es_portal=" + b.cookies["__Host-es_portal"]);
@@ -300,6 +306,16 @@ TEST_CASE("Strona: klient Windows do pobrania tylko dla zalogowanego", "[fast][p
     std::string body(static_cast<std::size_t>(slice->length), ' ');
     slice->file.in->read(body.data(), static_cast<std::streamsize>(body.size()));
     CHECK(body == "PK-dane");
+
+    Request ra{bhttp::verb::get, "/dl/emustart-android", 11};
+    ra.set(bhttp::field::host, kHost);
+    ra.set(bhttp::field::cookie, "__Host-es_portal=" + b.cookies["__Host-es_portal"]);
+    std::optional<FileSlice> apk_slice;
+    CHECK(f.portal.handle(ra, f.ctx, &apk_slice).result() == bhttp::status::ok);
+    REQUIRE(apk_slice.has_value());
+    std::string apk_body(static_cast<std::size_t>(apk_slice->length), ' ');
+    apk_slice->file.in->read(apk_body.data(), static_cast<std::streamsize>(apk_body.size()));
+    CHECK(apk_body == "APK-dane");
 }
 
 TEST_CASE("Strona: link przestaje dzialac po wylogowaniu i odlaczeniu Google", "[fast][portal]") {

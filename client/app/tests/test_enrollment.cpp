@@ -290,4 +290,32 @@ TEST_CASE("A4-12: parowanie kolejnego urzadzenia przez /me/enroll-codes przenosi
     CHECK(synced->status == app::VaultStatus::on);
     REQUIRE(synced->records.contains("art.steamgriddb"));
     CHECK(synced->records.at("art.steamgriddb").reveal() == "sgdb-sekret-123");
+
+    // A4-13: automatyczne przekazanie klucza sejfu między urządzeniami po zwykłym parowaniu.
+    auto id3 = enrolled(f);
+    id3.endpoints.front().port = f.port();
+    app::Session session3(id3, quick());
+    REQUIRE(session3.access_token().has_value());
+    const app::VaultState state3{
+        {id3.server_id, session3.user_id()}, std::nullopt, std::nullopt, false, {}, {}, {}};
+    std::optional<es::crypto::X25519Keypair> kp3;
+    const auto locked3 = app::relay_vault_keys(session3, state3, kp3);
+    REQUIRE(locked3.has_value());
+    CHECK(locked3->status == app::VaultStatus::locked);
+    REQUIRE(kp3.has_value());
+
+    // Odblokowane urządzenie 1 przekazuje klucz dla urządzenia 3.
+    const app::VaultState state1{owner, created_vault.key, created_vault.vault, false, {}, {}, records};
+    std::optional<es::crypto::X25519Keypair> kp1;
+    const auto granted1 = app::relay_vault_keys(session1, state1, kp1);
+    REQUIRE(granted1.has_value());
+    CHECK(granted1->status == app::VaultStatus::on);
+
+    // Urządzenie 3 odbiera i podwójnie weryfikuje klucz sejfu.
+    const auto unlocked3 = app::relay_vault_keys(session3, state3, kp3);
+    REQUIRE(unlocked3.has_value());
+    CHECK(unlocked3->status == app::VaultStatus::on);
+    CHECK_FALSE(kp3.has_value());
+    REQUIRE(unlocked3->records.contains("art.steamgriddb"));
+    CHECK(unlocked3->records.at("art.steamgriddb").reveal() == "sgdb-sekret-123");
 }

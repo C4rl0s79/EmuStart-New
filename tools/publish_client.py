@@ -75,8 +75,9 @@ def keygen(path: Path) -> None:
     print(key.public_key().public_bytes_raw().hex())
 
 
-def sign(key: Ed25519PrivateKey, out: Path, product: str, version: str, name: str, meta: str, extra: dict) -> None:
-    release = json.dumps({"api": 1, "product": product, "platform": PLATFORM, "version": version, "file": name,
+def sign(key: Ed25519PrivateKey, out: Path, product: str, version: str, name: str, meta: str, extra: dict,
+         platform: str = PLATFORM) -> None:
+    release = json.dumps({"api": 1, "product": product, "platform": platform, "version": version, "file": name,
                           "size": (out / name).stat().st_size, "sha256": sha256(out / name),
                           "commit": git("rev-parse", "HEAD"), "published_at": int(time.time() * 1000), **extra},
                          sort_keys=True, separators=(",", ":"))
@@ -130,7 +131,7 @@ def licences(build: Path) -> str:
     return "\n".join(out)
 
 
-def pack(build: Path, key_file: Path, out: Path) -> None:
+def pack(build: Path, key_file: Path, out: Path, apk: Path | None = None) -> None:
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
     version = re.search(r"^CMAKE_PROJECT_VERSION:STATIC=(\d+\.\d+\.\d+)$", cache, re.M)[1]
     if version.endswith(".0"):
@@ -160,6 +161,14 @@ def pack(build: Path, key_file: Path, out: Path) -> None:
                 z.write(p, p.relative_to(client).as_posix())
     sign(key, out, "es-client", version, name, f"{PLATFORM}.json", {"server_min": server_min(version)})
     print(f"{name}: {len(files)} plików, {(out / name).stat().st_size / 2**20:.1f} MB")
+    if apk is not None:
+        if not apk.is_file():
+            sys.exit(f"brak pliku APK: {apk}")
+        apk_name = f"EmuStart-{version}-android.apk"
+        shutil.copyfile(apk, out / apk_name)
+        sign(key, out, "es-client", version, apk_name, "android.json", {"server_min": server_min(version)},
+             platform="android")
+        print(f"{apk_name}: {(out / apk_name).stat().st_size / 2**20:.1f} MB")
     pack_server(build, version, key, out)
 
 
@@ -206,6 +215,15 @@ def release(out: Path) -> None:
     files = [out / info["file"], out / server["file"], meta, out / SERVER_META]
     if sha256(files[0]) != info["sha256"] or sha256(files[1]) != server["sha256"]:
         sys.exit("ZIP różni się od opisu")
+    android_meta = out / "android.json"
+    if android_meta.is_file():
+        android = json.loads(json.loads(android_meta.read_text(encoding="ascii"))["release"])
+        if (android["version"], android["commit"]) != (version, head):
+            sys.exit("APK i klient Windows z różnych budowań")
+        apk_file = out / android["file"]
+        if sha256(apk_file) != android["sha256"]:
+            sys.exit("APK różni się od opisu")
+        files.extend([apk_file, android_meta])
     # Szkic do końca wysyłania: serwery nie zobaczą wydania bez plików.
     tag = f"v{version}"
     subprocess.run(["gh", "release", "create", tag, *map(str, files), "--repo", repo, "--target", head, "--title",
@@ -216,26 +234,30 @@ def release(out: Path) -> None:
 def publish(out: Path, server: Path) -> None:
     if not (server / "server.sqlite").exists() and not (server / "store").is_dir():
         sys.exit(f"{server} nie wygląda na dane serwera")
-    meta = out / f"{PLATFORM}.json"
-    release = json.loads(json.loads(meta.read_text(encoding="ascii"))["release"])
-    clients = server / "clients"
-    clients.mkdir(exist_ok=True)
-    target = clients / release["file"]
-    part = target.with_suffix(".part")
-    shutil.copyfile(out / release["file"], part)
-    if sha256(part) != release["sha256"]:
-        part.unlink()
-        sys.exit("kopia na serwerze różni się od paczki")
-    os.replace(part, target)
-    shutil.copyfile(meta, clients / "opis.part")
-    os.replace(clients / "opis.part", clients / meta.name)  # od tej chwili serwer podaje nowe wydanie
-    for old in clients.glob(f"EmuStart-*-{PLATFORM}.zip"):
-        if old != target:
-            try:
-                old.unlink()
-            except OSError:
-                print(f"{old.name} zostaje: ktoś go właśnie pobiera")
-    print(f"serwer podaje {release['version']}")
+    for meta_name, glob_pat in ((f"{PLATFORM}.json", f"EmuStart-*-{PLATFORM}.zip"),
+                                ("android.json", "EmuStart-*-android.apk")):
+        meta = out / meta_name
+        if not meta.is_file():
+            continue
+        release = json.loads(json.loads(meta.read_text(encoding="ascii"))["release"])
+        clients = server / "clients"
+        clients.mkdir(exist_ok=True)
+        target = clients / release["file"]
+        part = target.with_suffix(".part")
+        shutil.copyfile(out / release["file"], part)
+        if sha256(part) != release["sha256"]:
+            part.unlink()
+            sys.exit("kopia na serwerze różni się od paczki")
+        os.replace(part, target)
+        shutil.copyfile(meta, clients / "opis.part")
+        os.replace(clients / "opis.part", clients / meta.name)  # od tej chwili serwer podaje nowe wydanie
+        for old in clients.glob(glob_pat):
+            if old != target:
+                try:
+                    old.unlink()
+                except OSError:
+                    print(f"{old.name} zostaje: ktoś go właśnie pobiera")
+        print(f"serwer podaje {meta_name}: {release['version']}")
 
 
 def main() -> None:
@@ -245,6 +267,7 @@ def main() -> None:
     a = sub.add_parser("pack")
     for name in ("--build", "--key", "--out"):
         a.add_argument(name, type=Path, required=True)
+    a.add_argument("--apk", type=Path, default=None)
     b = sub.add_parser("publish")
     for name in ("--out", "--server"):
         b.add_argument(name, type=Path, required=True)
@@ -253,7 +276,7 @@ def main() -> None:
     if o.cmd == "keygen":
         keygen(o.file)
     elif o.cmd == "pack":
-        pack(o.build.resolve(), o.key, o.out.resolve())
+        pack(o.build.resolve(), o.key, o.out.resolve(), o.apk.resolve() if o.apk else None)
     elif o.cmd == "release":
         release(o.out.resolve())
     else:

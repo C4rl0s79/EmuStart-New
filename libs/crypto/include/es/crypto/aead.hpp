@@ -41,6 +41,22 @@ struct Sealed {
                                                                       std::span<const std::uint8_t> aad,
                                                                       const Sealed& sealed);
 
+struct X25519Keypair {
+    std::array<std::uint8_t, kAeadKeySize> public_key{};
+    SecretKey private_key;
+};
+struct X25519Sealed {
+    std::array<std::uint8_t, kAeadKeySize> ephemeral_public{};
+    Sealed box;
+};
+[[nodiscard]] es::common::Result<X25519Keypair> x25519_keypair();
+[[nodiscard]] es::common::Result<X25519Sealed> x25519_seal(
+    std::span<const std::uint8_t, kAeadKeySize> recipient_pk, std::span<const std::uint8_t> aad,
+    std::span<const std::uint8_t> plain);
+[[nodiscard]] es::common::Result<std::vector<std::uint8_t>> x25519_open(const X25519Keypair& recipient,
+                                                                        std::span<const std::uint8_t> aad,
+                                                                        const X25519Sealed& sealed);
+
 struct Argon2Cost {
     std::uint32_t memory_kib = 65536;
     std::uint32_t iterations = 3;

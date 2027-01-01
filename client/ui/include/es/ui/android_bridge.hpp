@@ -44,6 +44,9 @@ void ask_storage();
 // nieznany.
 void show_download(const QString& title, int percent);
 
+// Uruchamia systemowy instalator pobranej aktualizacji APK; false = najpierw potrzebna zgoda w ustawieniach.
+[[nodiscard]] bool install_apk(const QString& path);
+
 struct PadAxes {
     std::int16_t x = 0;
     std::int16_t y = 0;

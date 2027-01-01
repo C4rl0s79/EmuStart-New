@@ -331,6 +331,18 @@ void connect_pads(PadEvents events) {
     env.checkAndClearExceptions();
 }
 
+bool install_apk(const QString& path) {
+    QJniEnvironment env;
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    const QJniObject jpath = QJniObject::fromString(path);
+    const jboolean ok = context.isValid() && jpath.isValid()
+                            ? QJniObject::callStaticMethod<jboolean>(
+                                  kActivity, "installApk", "(Landroid/content/Context;Ljava/lang/String;)Z",
+                                  context.object(), jpath.object<jstring>())
+                            : JNI_FALSE;
+    return !env.checkAndClearExceptions() && ok == JNI_TRUE;
+}
+
 #else
 
 bool handheld() noexcept {
@@ -356,6 +368,10 @@ QStringList storage_roots() {
 void ask_storage() {}
 
 void show_download(const QString& /*title*/, int /*percent*/) {}
+
+bool install_apk(const QString& /*path*/) {
+    return false;
+}
 
 // NOLINTNEXTLINE(performance-unnecessary-value-param): wersja dla Androida przejmuje `done`
 void scan_code(std::function<void(const QString& text, bool failed)> done) {

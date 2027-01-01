@@ -811,6 +811,33 @@ struct SecretVaultReset {
     friend bool operator==(const SecretVaultReset&, const SecretVaultReset&) = default;
 };
 
+struct VaultKeyRequest {
+    std::string public_key;  // X25519 32 bajty (base64url, 43 znaki)
+
+    friend bool operator==(const VaultKeyRequest&, const VaultKeyRequest&) = default;
+};
+
+struct VaultKeyRequestItem {
+    std::int64_t device_id = 0;
+    std::string device_name;
+    std::string public_key;
+
+    friend bool operator==(const VaultKeyRequestItem&, const VaultKeyRequestItem&) = default;
+};
+
+struct VaultKeyRequestList {
+    std::vector<VaultKeyRequestItem> items;
+
+    friend bool operator==(const VaultKeyRequestList&, const VaultKeyRequestList&) = default;
+};
+
+struct VaultKeyGrant {
+    std::string ephemeral_public;  // X25519 32 bajty (base64url, 43 znaki)
+    VaultBox box;                  // zaszyfrowany klucz sejfu (32 bajty)
+
+    friend bool operator==(const VaultKeyGrant&, const VaultKeyGrant&) = default;
+};
+
 // ------------------------------------------------------------------------------------------ sesje gry
 inline constexpr std::size_t kMaxPlaySessions = 100;  // PlaySessionsRequest.sessions
 
@@ -1515,9 +1542,15 @@ struct Problem {
 [[nodiscard]] ParseResult<AccountSettings> parse_account_settings(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SecretVault> parse_secret_vault(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<SecretVaultReset> parse_secret_vault_reset(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<VaultKeyRequest> parse_vault_key_request(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<VaultKeyRequestList> parse_vault_key_request_list(std::string_view body) noexcept;
+[[nodiscard]] ParseResult<VaultKeyGrant> parse_vault_key_grant(std::string_view body) noexcept;
 [[nodiscard]] std::string to_json(const AccountSettings& v);
 [[nodiscard]] std::string to_json(const SecretVault& v);
 [[nodiscard]] std::string to_json(const SecretVaultReset& v);
+[[nodiscard]] std::string to_json(const VaultKeyRequest& v);
+[[nodiscard]] std::string to_json(const VaultKeyRequestList& v);
+[[nodiscard]] std::string to_json(const VaultKeyGrant& v);
 [[nodiscard]] std::string to_json(const AccountPreferences& v);
 [[nodiscard]] ParseResult<ArtChoicePage> parse_art_choice_page(std::string_view body) noexcept;
 [[nodiscard]] ParseResult<ArtChoiceReport> parse_art_choice_report(std::string_view body) noexcept;

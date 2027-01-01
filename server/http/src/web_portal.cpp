@@ -372,7 +372,10 @@ Response WebPortal::handle(const Request& req, const Context& ctx, std::optional
         return me(req, query);
     }
     if (path == "/dl/emustart-windows") {
-        return download(req, stream);
+        return download(req, stream, "windows");
+    }
+    if (path == "/dl/emustart-android") {
+        return download(req, stream, "android");
     }
     for (const PortalAsset& a : portal_assets()) {
         if (path == a.path) {
@@ -690,18 +693,21 @@ Response WebPortal::me(const Request& req, std::string_view query) {
         return server_error();
     }
     const auto release = infra::find_client_release(config_.clients_dir, "windows");
+    const auto android = infra::find_client_release(config_.clients_dir, "android");
     o["state"] = "in";
     o["account"] = (*user)->login;
     o["program"] = release ? release->size : std::uint64_t{0};
+    o["android"] = android ? android->size : std::uint64_t{0};
     return reply(o);
 }
 
-Response WebPortal::download(const Request& req, std::optional<FileSlice>* stream) {
+Response WebPortal::download(const Request& req, std::optional<FileSlice>* stream,
+                             std::string_view platform) {
     const auto it = session_of(req);
     if (it == sessions_.end() || it->second.user_id == 0) {
         return redirect("/");
     }
-    const auto release = infra::find_client_release(config_.clients_dir, "windows");
+    const auto release = infra::find_client_release(config_.clients_dir, platform);
     FileSlice slice;
     if (release) {
         slice.file.in = std::make_unique<std::ifstream>(release->file, std::ios::binary);
@@ -710,7 +716,9 @@ Response WebPortal::download(const Request& req, std::optional<FileSlice>* strea
     if (stream == nullptr || !release || !*slice.file.in) {
         return refuse(bhttp::status::not_found, "Serwer nie ma jeszcze tego programu.");
     }
-    Response res = with_headers(bhttp::status::ok, "application/octet-stream", {});
+    const std::string_view mime =
+        platform == "android" ? "application/vnd.android.package-archive" : "application/octet-stream";
+    Response res = with_headers(bhttp::status::ok, mime, {});
     res.set(bhttp::field::content_disposition,
             "attachment; filename=\"" + common::utf8_of(release->file.filename()) + "\"");
     *stream = std::move(slice);

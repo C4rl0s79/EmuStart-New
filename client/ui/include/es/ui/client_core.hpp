@@ -99,7 +99,6 @@ public slots:
     // Połączenie z serwerem od nowa: ekran rejestracji; plik urządzenia zostaje do udanej rejestracji.
     void startEnroll();
     void cancelEnroll();
-    void createDeviceEnroll();
     void changeQueue(const QString& gameId, const QString& action);  // akcje: `GameQueue::change`
     void stopEnroll();                                               // przerywa łączenie, formularz zostaje
     // `dlcs`: gotowa lista, nie QVariant z QML — ten bywa żywym obiektem ekranu i nie wolno go czytać w tym
@@ -210,9 +209,7 @@ signals:
     void playedLoaded(const QVariantMap& played);  // `LibraryModel::setPlayed`
     void enrollFailed(const QString& message);
     void enrollOpened();
-    void enrollWaiting();  // z wątku zadań
-    void deviceEnrollReady(const QString& uri, const QString& qrDataUri, int expiresInS);
-    void deviceEnrollFailed(const QString& message);
+    void enrollWaiting();                           // z wątku zadań
     void installMeasured(const QVariantMap& cost);  // {package, download, disk, free, drive}
     // `state`: none / installing / installed; `package` pusty = brak pakietu.
     // `asked` w danych = gra, o którą pytał ekran (8-35).
@@ -502,7 +499,8 @@ private:
     cli::app::VaultChoices vault_choices_;
     storage::SecretValue vault_code_{""};  // pokazywany, dopóki gracz go nie zapisze
     std::optional<cli::app::PendingVaultTransfer> pending_vault_transfer_;
-    std::uint64_t device_enroll_seq_ = 0;
+    std::optional<crypto::X25519Keypair> vault_kp_;
+    QTimer* vault_poll_ = nullptr;
     bool vault_busy_ = false;
     std::deque<std::function<void()>> vault_next_;
     es::api::SystemEmulatorList system_emulators_;  // ostatnio pokazane, z nich wybiera gracz

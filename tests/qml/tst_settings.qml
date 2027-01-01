@@ -100,9 +100,9 @@ Item {
         function test_player_section() {
             AppState.setPlayer({name: "ala", pin: false, others: 0})
             var page = open("player")
-            compare(page.rows.map(function (r) { return r.key }), ["changePlayer", "setPin", "connection", "addDevice", "reconnect"])
+            compare(page.rows.map(function (r) { return r.key }), ["changePlayer", "setPin", "connection", "reconnect"])
             AppState.setPlayer({name: "ala", pin: true, others: 1})
-            compare(page.rows.map(function (r) { return r.key }), ["changePlayer", "clearPin", "removePlayer", "connection", "addDevice", "reconnect"])
+            compare(page.rows.map(function (r) { return r.key }), ["changePlayer", "clearPin", "removePlayer", "connection", "reconnect"])
             // 6d-4: usunięcie PIN-u pyta o obecny, a okno znika dopiero, gdy rdzeń go przyjmie.
             page.clearingPin = true
             var ask = findChild(page, "clearPinLoader").item
