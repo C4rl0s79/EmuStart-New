@@ -14,7 +14,7 @@ devices(id INTEGER PK, user_id → users ON DELETE CASCADE, name TEXT,
 access_tokens(token_hash BLOB PK, device_id → devices ON DELETE CASCADE, expires_at NOT NULL) WITHOUT ROWID  IDX(expires_at)
 enroll_codes(id INTEGER PK, code_hash BLOB UNIQUE NOT NULL, user_id → users ON DELETE CASCADE,
              created_by TEXT NOT NULL,                 -- local:<SID|uid> (panel lokalny, ADR 0019)
-             created_at NOT NULL, expires_at NOT NULL, used_at)  -- C-7
+             created_at NOT NULL, expires_at NOT NULL, used_at, vault_transfer TEXT)  -- C-7, A4-12
 enroll_pending(id INTEGER PK, user_id → users ON DELETE CASCADE, device_name, poll_hash BLOB UNIQUE NOT NULL,
                peer_addr TEXT, zone TEXT,              -- NetworkZone
                created_at NOT NULL, expires_at NOT NULL, decided_at, decided_by TEXT NULL, allowed INTEGER NULL,
