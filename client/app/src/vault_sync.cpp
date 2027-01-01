@@ -584,10 +584,10 @@ ClientResult<VaultSync> relay_vault_keys(Session& session, VaultState state,
                 for (const api::VaultKeyRequestItem& item : list->items) {
                     if (const auto grant =
                             seal_vault_grant(state.owner, item.device_id, item.public_key, *synced->key)) {
-                        static_cast<void>(session.send(
+                        [[maybe_unused]] const auto sent = session.send(
                             net::Request{http::verb::put, std::format("{}/grants/{}", kPath, item.device_id),
                                          api::to_json(*grant), std::nullopt},
-                            Session::Busy::yield));
+                            Session::Busy::yield);
                     }
                 }
             }
@@ -627,11 +627,11 @@ ClientResult<VaultSync> relay_vault_keys(Session& session, VaultState state,
         }
     }
     if (pending_kp) {
-        static_cast<void>(session.send(
+        [[maybe_unused]] const auto sent = session.send(
             net::Request{http::verb::post, std::string(kPath) + "/requests",
                          api::to_json(api::VaultKeyRequest{crypto::base64url_encode(pending_kp->public_key)}),
                          std::nullopt},
-            Session::Busy::yield));
+            Session::Busy::yield);
     }
     return synced;
 }

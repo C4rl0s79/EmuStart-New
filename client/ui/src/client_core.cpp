@@ -1983,7 +1983,7 @@ void ClientCore::installProgram(const QStringList& args) {
             }
 #ifdef __ANDROID__
             const fs::path apk = update::client_at(root_).dir / (release.sha256 + ".apk");
-            if (!install_apk(qs(apk.string()))) {
+            if (!install_apk(qs(common::utf8_of(apk)))) {
                 emit jobFinished(false,
                                  QStringLiteral("Zezwól w ustawieniach Androida na instalację aplikacji z "
                                                 "EmuStart i uruchom aktualizację jeszcze raz."));

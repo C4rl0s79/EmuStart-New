@@ -1,6 +1,7 @@
 #include "es/srv/emu/client_release_check.hpp"
 
 #include "es/archive/archive_extractor.hpp"
+#include "es/common/path.hpp"
 #include "es/crypto/hex.hpp"
 #include "es/srv/app/db_lock.hpp"
 #include "es/srv/emu/release_source.hpp"
@@ -24,7 +25,7 @@ void remove_old(const fs::path& dir, const std::vector<std::string>& keep) {
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         const fs::path ext = it->path().extension();
-        const std::string name = it->path().filename().string();
+        const std::string name = common::utf8_of(it->path().filename());
         if ((ext == ".zip" || ext == ".apk" || ext == ".part") && !std::ranges::contains(keep, name)) {
             old.push_back(it->path());
         }
@@ -173,7 +174,8 @@ std::expected<std::string, std::string> check_client_release(const EmuNet& net, 
     }
     // Wydanie może mieć dodatkowo paczkę Androida (android.json + APK); jej brak w starszym wydaniu nie
     // blokuje Windows.
-    static_cast<void>(check_release(net, clients_dir, android_client_kind(), server, key));
+    [[maybe_unused]] const auto android_res =
+        check_release(net, clients_dir, android_client_kind(), server, key);
     return win;
 }
 
