@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: A4-10 — większe i ostrzejsze logo serii w `SeriesTile.qml`
+
+- Zwiększenie pola powierzchni logo serii w `SeriesTile.qml` (z `0.2`/`0.4` do `0.42`/`0.65`, maksymalnej wysokości z `0.52`/`0.8` do `0.68`/`0.86` i szerokości do `0.86`/`0.92`), żeby logo na kafelkach serii (zwłaszcza na telefonie i przy logo z przezroczystym marginesem) było wyraźnie czytelne.
+- Uwzględnienie `Screen.devicePixelRatio` w `sourceSize.width`, żeby logo na ekranach o wysokiej gęstości DPI (telefon, tablet) nie było dekodowane w zaniżonej rozdzielczości.
+- Zakres: wspólny komponent `SeriesTile.qml` (telefon, tablet, TV i pulpit).
+
 ### Plan: A4-9 — automatyczne przeniesienie starszych stanów PCSX2 ze slotu `00` na wolny slot `01..10`
 
 - `promote_zero_p2s_states` w `save_states.{hpp,cpp}` przed uruchomieniem PCSX2 na PC przenosi istniejące pliki `*.00.p2s` (sprzed `A4-7`) na pierwszy wolny slot `01..10`, żeby PCSX2 od razu pokazał je w menu *Load State* bez konieczności ponownego zapisu na Androidzie.
