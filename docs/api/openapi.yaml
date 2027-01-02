@@ -2399,7 +2399,7 @@ components:
     GameFlag:
       description: (C-2, C-11). Kolejność = bity w client.sqlite library.flags.
       type: string
-      enum: [has_dlc, has_extras, multi_disc, needs_bios, multi_variant, beta, demo, prototype, program, pirate, unlicensed, bad_dump]
+      enum: [has_dlc, has_extras, multi_disc, needs_bios, multi_variant, beta, demo, prototype, program, pirate, unlicensed, bad_dump, mature, casino, mahjong, quiz, non_arcade]
     RuntimeChoiceSource:
       description: (C-2).
       type: string

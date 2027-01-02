@@ -19,6 +19,7 @@
 #include "es/srv/app/media.hpp"
 #include "es/srv/app/packages.hpp"
 #include "es/srv/app/password.hpp"
+#include "es/srv/emu/arcade_categories.hpp"
 #include "es/srv/emu/arcade_index.hpp"
 #include "es/srv/emu/catalogs.hpp"
 #include "es/srv/emu/client_release_check.hpp"
@@ -163,7 +164,16 @@ std::int64_t items_done(const std::vector<emu::NeededItem>& items, const DoneIte
 }
 
 constexpr std::string_view kRomRulesKey = "roms.rules_rev";
+constexpr std::string_view kArcadeCatKey = "arcade.categories.sig";
 constexpr std::string_view kEmuCheckedKey = "emu.checked_by";  // wersja serwera, która sprawdziła emulatory
+
+emu::ArcadeCategories load_arcade_categories_for(const std::filesystem::path& catalog_dir) {
+    auto cats = emu::load_arcade_categories(catalog_dir);
+    if (cats.signature.empty()) {
+        cats = emu::load_arcade_categories(exe_dir() / "catalog");
+    }
+    return cats;
+}
 // Chunki GOG są zapisywane bez czekania na nośnik; system oddaje je w sekundy, reszta to zapas.
 constexpr std::int64_t kUnsafeWindowMs = 10LL * 60 * 1000;
 constexpr std::int64_t kGcIntervalMs = 24LL * 60 * 60 * 1000;
@@ -381,6 +391,7 @@ struct Server::Impl {
 
     std::atomic<bool> unsaved{false};  // zmiana z klienta albo panelu czeka na zapis na nośnik
     milliseconds job_tick;
+    std::filesystem::path catalog_dir;
     std::atomic<std::uint64_t> job_steps{0};
     std::mutex wake_mu;
     std::condition_variable_any wake;
@@ -665,6 +676,7 @@ struct Server::Impl {
         saves = std::make_unique<infra::SaveStore>(db, cfg.data_dir / "saves");
         series_art = std::make_unique<infra::SeriesArt>(cfg.data_dir / "series-art");
         releases_dir = cfg.data_dir / "server-release";
+        catalog_dir = cfg.data_dir / "catalog";
         net::PublicHttpsOptions cdn_opt;
         // Hosty CDN gier i ich DLC bywają osobne (np. `gog-cdn-fastly-cp77.gog.com` dla Cyberpunka); każdy
         // adres pochodzi z odpowiedzi `content-system.gog.com`. `gog-cdn.gcdn.co`: test live 2026-12-08.
@@ -1131,6 +1143,11 @@ struct Server::Impl {
         const auto next = std::ranges::find_if(
             roots, [&](const auto& r) { return !done->contains(std::to_string(r.first)); });
         if (next == roots.end()) {
+            const auto cats = load_arcade_categories_for(catalog_dir);
+            if (!emu::apply_arcade_categories(db, cats)) {
+                return {app::JobOutcome::retry, "rom_index: kategorie arcade"};
+            }
+            std::ignore = infra::SettingsStore(db).set_text(kArcadeCatKey, cats.signature);
             // Priorytet niższy od wszystkich: pierwsze liczenie trwa godzinami, a zadanie wraca do kolejki ze
             // starym terminem, więc przy równym wyprzedzałoby skan, sprzątanie i pobieranie GOG.
             rom_packager->restart_checksums();
@@ -1563,6 +1580,17 @@ std::expected<std::unique_ptr<Server>, std::string> Server::start(const ServerCo
     auto impl = std::make_unique<Impl>(std::move(*marker), cfg, options, std::move(*db), std::move(*secrets),
                                        std::move(*tls), std::move(*id));
     Impl* raw = impl.get();
+    if (options.schedule_maintenance) {
+        const auto cats = load_arcade_categories_for(raw->catalog_dir);
+        infra::SettingsStore settings(raw->db);
+        const auto had_sig = settings.text(kArcadeCatKey);
+        if ((had_sig && *had_sig != cats.signature) || (!had_sig && !cats.signature.empty())) {
+            if (!emu::apply_arcade_categories(raw->db, cats) ||
+                !settings.set_text(kArcadeCatKey, cats.signature)) {
+                return std::unexpected("baza: kategorie arcade po zmianie catver");
+            }
+        }
+    }
     // Nowe wersje programów od razu, bez czekania na dobowy termin. Tak samo opisy: nowa wersja serwera może
     // inaczej dopasowywać gry, a bez zmian zadanie kończy się od razu.
     if (options.schedule_maintenance &&

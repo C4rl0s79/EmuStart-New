@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Każda zmiana 
 
 ## [Nieopublikowane]
 
+### Plan: A4-14 — filtrowanie kategorii i gatunków MAME z `catver.ini` i `mature.ini` (serwer i klient)
+
+- **`libs/api` + `docs/api/openapi.yaml`:** rozszerzenie `GameFlag` o `mature`, `casino`, `mahjong`, `quiz`, `non_arcade` (oraz `kMaxGameFlags = 24`).
+- **`server/emu` (`arcade_categories.{hpp,cpp}`, `rom_indexer.{hpp,cpp}`):** parser `catver.ini` i `mature.ini` z folderu `catalog` (`data_dir/catalog` lub obok `es-server.exe`), przypisywanie flag `GameFlag` w `update_hide_flags` na podstawie `arcade_set` oraz uzupełnianie pustych gatunków w `game_meta.genres_json` (bez nadpisywania istniejących z IGDB/LaunchBox).
+- **`server/main` (`server.cpp`):** wczytywanie `catver.ini` / `mature.ini` w `rom_index` i wykrywanie zmiany plików w `catalog` (zapis sygnatury w `settings`), żeby po wrzuceniu nowego pliku na serwer flagi przeliczyły się automatycznie.
+- **`client/ui` (`SettingsScreen.qml`, `tests/qml/tst_settings.qml`):** dodanie nowych kategorii (`Treści dla dorosłych (18+)`, `Automaty hazardowe i kasyno`, `Mahjong`, `Quizy i teleturnieje`, `Sprzęt, komputery i nie-automaty (MAME)`) do okna „Ukryte rodzaje gier” (`account.hide`) na PC i Androidzie.
+- **Nie dotyka:** pobierania z `progettosnaps.net`, logiki zapisów, emulatorów ani `SecretVault`.
+
 ### Plan: A4-13 — pobieranie APK ze strony serwera, automatyczna aktualizacja APK i automatyczne przekazanie `SecretVault` między urządzeniami
 
 - **Manifest i sprawdzanie wydań (`libs/manifest`, `server/infra`, `server/emu`):**
